@@ -10108,6 +10108,21 @@
     "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout はカードと Apple Pay にも対応しています",
     "Pay {{price}}": "{{price}} を支払う",
     "Pay now": "今すぐ支払う",
-    "Secured by Stripe": "Stripe による安全な決済"
+    "Secured by Stripe": "Stripe による安全な決済",
+    "Paste video link or share text": "動画リンクまたは共有テキストを貼り付け",
+    "Extract": "抽出",
+    "Clear link": "リンクをクリア",
+    "Cancel extraction": "抽出をキャンセル",
+    "Extracting…": "解析中…",
+    "Downloading…": "ダウンロード中…",
+    "Downloading {{percent}}%": "ダウンロード中 {{percent}}%",
+    "Checking…": "確認中…",
+    "Uploading {{percent}}%": "アップロード中 {{percent}}%",
+    "Insufficient balance. Please top up credits and try again.": "残高が不足しています。クレジットをチャージして再試行してください。",
+    "Unsupported video link. Paste a link from a supported platform or upload a local video.": "未対応の動画リンクです。対応プラットフォームのリンクを貼り付けるか、ローカル動画をアップロードしてください。",
+    "Photo posts are not supported. Paste a video link instead.": "画像投稿には対応していません。動画リンクを貼り付けてください。",
+    "Could not recognize a valid video link. Check the link and try again.": "有効な動画リンクを認識できませんでした。リンクを確認して再試行してください。",
+    "Too many requests. Please wait a moment and try again.": "リクエストが多すぎます。しばらくしてから再試行してください。",
+    "Could not extract this video. Please check the link or upload a local file.": "この動画を抽出できませんでした。リンクを確認するか、ローカルファイルをアップロードしてください。"
   }
 }

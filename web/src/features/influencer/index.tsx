@@ -776,6 +776,7 @@ export function InfluencerWorkbench() {
     isSubmitInFlight,
     submitGeneration,
     onTopUpTask,
+    openVideoPaywall,
     closePaywall,
     checkResumeAfterPayment,
     handleSubscribed,
@@ -2169,6 +2170,8 @@ export function InfluencerWorkbench() {
               }
             }}
             preparationPhase={motion.videoPreparationPhase}
+            preparationSource={motion.videoPreparationSource}
+            downloadProgress={motion.videoDownloadProgress}
             uploadProgress={motion.videoUploadProgress}
             preparingTaskId={motion.preparingTaskId}
             busy={motion.videoPreparing || motionSubmit.submitting}
@@ -2183,6 +2186,12 @@ export function InfluencerWorkbench() {
             onUploadFile={async (file) => {
               await motion.pickVideo(file)
             }}
+            onExtractLink={(rawInput) =>
+              motion.pickVideoFromUrl(rawInput, {
+                onInsufficientBalance: openVideoPaywall,
+              })
+            }
+            onCancelPreparation={motion.cancelVideoSelection}
             onSelectTask={(task) => {
               if (
                 motion.video?.kind === 'remote' &&

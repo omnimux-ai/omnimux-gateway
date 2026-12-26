@@ -94,6 +94,8 @@ function stubMotion(overrides: Partial<MotionForm> = {}): MotionForm {
     pickHistoryVideo: vi.fn(),
     videoPreparing: false,
     videoPreparationPhase: null,
+    videoPreparationSource: null,
+    videoDownloadProgress: undefined,
     preparingTaskId: undefined,
     cancelVideoSelection: vi.fn(),
     isVideoPreparing: vi.fn(() => false),
@@ -124,6 +126,7 @@ function stubMotion(overrides: Partial<MotionForm> = {}): MotionForm {
     dismissCharacterUpload: vi.fn(),
     isCharacterUploading: vi.fn(() => false),
     pickVideo: vi.fn().mockResolvedValue(videoMetadata),
+    pickVideoFromUrl: vi.fn().mockResolvedValue(true),
     setRemoteVideo: vi.fn(),
     style: null,
     applyStyle: vi.fn(),
@@ -900,5 +903,27 @@ describe('MotionPanel output options', () => {
 
     view.rerender(<MotionPanel isGuest={false} motion={motion} />)
     await waitFor(() => expect(fetchMotionOptions).toHaveBeenCalledTimes(1))
+  })
+
+  it('shows link extraction progress and cancel control inside the video slot when the picker is closed', async () => {
+    const cancelVideoSelection = vi.fn()
+    render(
+      <MotionPanel
+        motion={stubMotion({
+          mode: 'motion',
+          videoPreparing: true,
+          videoPickerOpen: false,
+          videoPreparationSource: 'link',
+          videoPreparationPhase: 'downloading',
+          videoDownloadProgress: 56,
+          cancelVideoSelection,
+        })}
+      />
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Downloading 56%')
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Cancel extraction' }))
+    expect(cancelVideoSelection).toHaveBeenCalledOnce()
   })
 })

@@ -29,6 +29,7 @@ import {
   type MotionForm,
 } from '../hooks/use-motion'
 import type { ToolHandoffState } from '../hooks/use-tool-handoff'
+import { formatVideoLinkStageLabel } from '../hooks/use-video-reference-selection'
 import { toastInfluencerError } from '../lib/error-copy'
 import { getAvailableMentions } from '../lib/mention'
 import { CharacterSlot } from './character-slot'
@@ -65,6 +66,23 @@ export function RecreateForm(props: Props) {
   if (source?.kind === 'upload') previewUrl = source.url
   if (source?.kind === 'remote') previewUrl = source.previewUrl ?? source.url
   const intentPrompt = motion.recreateIntentPrompt
+  const linkLoadingInSlot =
+    props.toolHandoff?.status !== 'loading' &&
+    motion.videoPreparing &&
+    !motion.videoPickerOpen &&
+    motion.videoPreparationSource === 'link'
+  const linkLoadingLabel = formatVideoLinkStageLabel(
+    t,
+    motion.videoPreparationPhase,
+    motion.videoDownloadProgress,
+    motion.videoUploadProgress
+  )
+  let slotLoadingLabel: string | undefined
+  if (props.toolHandoff?.status === 'loading') {
+    slotLoadingLabel = props.toolHandoff.loadingLabel
+  } else if (linkLoadingInSlot) {
+    slotLoadingLabel = linkLoadingLabel
+  }
   // The clip is decomposition material only, so @ mentions resolve to the
   // caller's reference images and never to a video input.
   const mentionItems = useMemo(
@@ -96,8 +114,13 @@ export function RecreateForm(props: Props) {
             previewUrl={previewUrl}
             badge={metadata ? `${metadata.durationSec}s` : undefined}
             busy={motion.videoPreparing || props.submitting}
-            loading={props.toolHandoff?.status === 'loading'}
-            loadingLabel={props.toolHandoff?.loadingLabel}
+            loading={
+              props.toolHandoff?.status === 'loading' || linkLoadingInSlot
+            }
+            loadingLabel={slotLoadingLabel}
+            onCancelLoading={
+              linkLoadingInSlot ? motion.cancelVideoSelection : undefined
+            }
             loadError={
               props.toolHandoff?.status === 'failed'
                 ? props.toolHandoff.error

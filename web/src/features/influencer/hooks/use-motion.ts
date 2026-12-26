@@ -462,6 +462,19 @@ export function useMotion() {
     },
     [pickVideoSelection]
   )
+  const pickVideoFromUrlSelection = videoSelection.pickVideoFromUrl
+  const pickVideoFromUrl = useCallback(
+    async (
+      rawInput: string,
+      options?: { onInsufficientBalance?: () => void }
+    ) => {
+      videoTargetMode.current = currentMode.current
+      const accepted = await pickVideoFromUrlSelection(rawInput, options)
+      if (accepted) setVideoPickerOpen(false)
+      return accepted
+    },
+    [pickVideoFromUrlSelection]
+  )
 
   const resolvePrecheckedMetadata = useCallback(
     (
@@ -773,6 +786,7 @@ export function useMotion() {
     dismissCharacterUpload: characterUploader.dismiss,
     isCharacterUploading: () => characterUploading,
     pickVideo,
+    pickVideoFromUrl,
     setRemoteVideo,
     clearCharacter,
     clearVideo,
@@ -791,6 +805,8 @@ export function useMotion() {
     },
     videoPreparing: videoSelection.busy,
     videoPreparationPhase: videoSelection.phase,
+    videoPreparationSource: videoSelection.source,
+    videoDownloadProgress: videoSelection.downloadProgress,
     preparingTaskId: videoSelection.preparingTaskId,
     cancelVideoSelection,
     isVideoPreparing: videoSelection.isPreparing,

@@ -324,6 +324,141 @@ For commercial licensing, please contact support@quantumnous.com
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.influencer-page .inf-character-picker .inf-character-grid-below-bar {
+  flex: 1 1 auto;
+}
+.influencer-page .inf-video-link-bar {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin-bottom: 16px;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--inf-line-2);
+  border-radius: var(--radius-chip, 8px);
+  background: var(--inf-surface);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.influencer-page .inf-video-link-bar:focus-within {
+  border-color: var(--inf-txt-3);
+  box-shadow: 0 0 0 3px var(--inf-brand-glow);
+}
+.influencer-page .inf-video-link-icon {
+  flex-shrink: 0;
+  color: var(--inf-txt-3);
+}
+.influencer-page .inf-video-link-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--inf-txt);
+  font-size: 13px;
+}
+.influencer-page .inf-video-link-input:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+}
+.influencer-page .inf-video-link-input::placeholder {
+  color: var(--inf-txt-3);
+}
+.influencer-page .inf-video-link-clear {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--inf-txt) 8%, transparent);
+  color: var(--inf-txt-2);
+}
+.influencer-page .inf-video-link-clear:hover {
+  background: color-mix(in srgb, var(--inf-txt) 16%, transparent);
+  color: var(--inf-txt);
+}
+.influencer-page .inf-video-link-submit {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-chip, 8px);
+  background: var(--inf-ink);
+  color: var(--inf-option-ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.influencer-page .inf-video-link-submit:hover:not(:disabled) {
+  background: var(--inf-ink-hover);
+}
+.influencer-page .inf-video-link-submit:disabled {
+  background: color-mix(in srgb, var(--inf-txt) 8%, transparent);
+  color: var(--inf-txt-3);
+  opacity: 1;
+}
+.influencer-page .inf-video-link-submit.is-busy {
+  border: 1px solid var(--inf-line-2);
+  background: var(--inf-surface-soft);
+  color: var(--inf-txt);
+}
+.influencer-page .inf-video-link-cancel {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  border-radius: var(--radius-chip, 8px);
+  background: color-mix(in srgb, var(--inf-txt) 8%, transparent);
+  color: var(--inf-txt-2);
+}
+.influencer-page .inf-video-link-cancel:hover {
+  background: color-mix(in srgb, var(--inf-txt) 16%, transparent);
+  color: var(--inf-txt);
+}
+.influencer-page .inf-video-link-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--inf-txt) 8%, transparent);
+  pointer-events: none;
+}
+.influencer-page .inf-video-link-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--inf-brand);
+  transition: width 0.16s linear;
+}
+@media (max-width: 767px) {
+  .influencer-page .inf-video-link-bar {
+    height: 46px;
+  }
+  .influencer-page .inf-video-link-input {
+    font-size: 16px;
+  }
+  .influencer-page .inf-video-link-submit {
+    height: 34px;
+    padding: 0 12px;
+  }
+  .influencer-page .inf-video-link-cancel {
+    width: 34px;
+    height: 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .influencer-page .inf-video-link-progress > i {
+    transition: none;
+  }
+}
 .influencer-page .inf-character-card-wrap {
   position: relative;
   min-width: 0;

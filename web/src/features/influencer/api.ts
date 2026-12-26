@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isCancel } from 'axios'
 import i18next from 'i18next'
 
 import type { ReferenceTemplatePin } from '@/features/reference-templates'
@@ -918,4 +919,329 @@ export async function deletePublishedPreset(id: string): Promise<void> {
     skipErrorHandler: true,
   } as Record<string, unknown>)
   requireServerSuccess(res.data as Record<string, unknown>)
+}
+
+const RESEARCH_VIDEO_PATH = '/api/research/v1/video'
+const RESEARCH_MEDIA_PREFIX = '/api/research/v1/media?'
+const RESEARCH_EXTRACT_TIMEOUT_MS = 60_000
+const RESEARCH_DOWNLOAD_TOTAL_TIMEOUT_MS = 60_000
+const RESEARCH_DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
+const RESEARCH_VIDEO_TRAILING_PUNCT = /[.,!?;:)'"\]】）》》，。！？；、]+$/g
+
+export interface ResearchVideoExtractResult {
+  platform: string
+  id: string
+  url: string
+  title: string
+  duration_sec?: number | null
+  file_size_bytes?: number | null
+  stream_url: string
+  download_url?: string
+  expires_at?: string
+  import_id?: string
+}
+
+export class ResearchVideoExtractError extends Error {
+  readonly code: string
+  readonly httpStatus?: number
+  readonly retryable?: boolean
+
+  constructor(
+    code: string,
+    message = '',
+    httpStatus?: number,
+    retryable?: boolean
+  ) {
+    super(message || code || 'upstream_unavailable')
+    this.name = 'ResearchVideoExtractError'
+    this.code = code || 'upstream_unavailable'
+    this.httpStatus = httpStatus
+    this.retryable = retryable
+  }
+}
+
+export function extractFirstHttpUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const match = trimmed.match(/https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/i)
+  if (!match) return ''
+  const candidate = match[0].replace(RESEARCH_VIDEO_TRAILING_PUNCT, '')
+  try {
+    const parsed = new URL(candidate)
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      !parsed.hostname
+    ) {
+      return ''
+    }
+    return candidate
+  } catch {
+    return ''
+  }
+}
+
+export function researchExtractErrorKey(
+  error: ResearchVideoExtractError
+): string {
+  if (error.code === 'unauthorized') {
+    return 'Login flow expired. Please sign in again.'
+  }
+  if (error.code === 'insufficient_balance') {
+    return 'Insufficient balance. Please top up credits and try again.'
+  }
+  if (error.code === 'unsupported_platform') {
+    return 'Unsupported video link. Paste a link from a supported platform or upload a local video.'
+  }
+  if (error.code === 'invalid_request') {
+    if (/photo/i.test(error.message)) {
+      return 'Photo posts are not supported. Paste a video link instead.'
+    }
+    return 'Could not recognize a valid video link. Check the link and try again.'
+  }
+  if (error.code === 'rate_limited') {
+    return 'Too many requests. Please wait a moment and try again.'
+  }
+  if (error.code === 'file_too_large') {
+    return 'Video file exceeds 200 MB limit.'
+  }
+  return 'Could not extract this video. Please check the link or upload a local file.'
+}
+
+type ResearchEnvelope<T> = {
+  success?: boolean
+  code?: string
+  message?: string
+  retryable?: boolean
+  data?: T
+}
+
+function isAbortLikeError(error: unknown): boolean {
+  if (isCancel(error)) return true
+  const value = error as { name?: string; code?: string } | null
+  return (
+    value?.name === 'AbortError' ||
+    value?.name === 'CanceledError' ||
+    value?.code === 'ERR_CANCELED'
+  )
+}
+
+export async function extractResearchVideo(
+  url: string,
+  signal?: AbortSignal
+): Promise<ResearchVideoExtractResult> {
+  let envelope: ResearchEnvelope<ResearchVideoExtractResult> | undefined
+  let status: number | undefined
+  try {
+    const response = await api.post<ResearchEnvelope<ResearchVideoExtractResult>>(
+      RESEARCH_VIDEO_PATH,
+      { url, quality: 'highest' },
+      {
+        skipErrorHandler: true,
+        signal,
+        timeout: RESEARCH_EXTRACT_TIMEOUT_MS,
+        headers: { 'X-Client-Surface': 'web' },
+      } as ApiRequestConfig
+    )
+    status = response.status
+    envelope = response.data
+  } catch (error) {
+    if (isAbortLikeError(error)) throw error
+    const err = error as {
+      response?: {
+        status?: number
+        data?: ResearchEnvelope<ResearchVideoExtractResult>
+      }
+    }
+    status = err.response?.status
+    envelope = err.response?.data
+    if (status === 401) {
+      throw new ResearchVideoExtractError(
+        'unauthorized',
+        envelope?.message || '',
+        401
+      )
+    }
+    if (!envelope) {
+      throw new ResearchVideoExtractError('upstream_unavailable', '', status)
+    }
+  }
+  if (envelope?.success && envelope.data?.stream_url) {
+    return envelope.data
+  }
+  throw new ResearchVideoExtractError(
+    status === 401 ? 'unauthorized' : envelope?.code || 'upstream_unavailable',
+    envelope?.message || '',
+    status,
+    envelope?.retryable
+  )
+}
+
+function normalizeDownloadedFileName(rawName: string, ext: '.mp4' | '.mov'): string {
+  const cleaned = rawName
+    .trim()
+    .replaceAll(/[^A-Za-z0-9._-]+/g, '-')
+    .replaceAll(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 64)
+  const base = cleaned.replace(/\.(mp4|mov)$/i, '') || 'reference-video'
+  return `${base}${ext}`
+}
+
+export async function downloadResearchVideoFile(options: {
+  streamUrl: string
+  fileName: string
+  maxBytes: number
+  signal?: AbortSignal
+  timeoutMs?: number
+  idleTimeoutMs?: number
+  onProgress?: (loaded: number, total: number) => void
+}): Promise<File> {
+  if (!options.streamUrl.startsWith(RESEARCH_MEDIA_PREFIX)) {
+    throw new ResearchVideoExtractError(
+      'upstream_unavailable',
+      'invalid media proxy path'
+    )
+  }
+  const totalTimeoutMs =
+    options.timeoutMs ?? RESEARCH_DOWNLOAD_TOTAL_TIMEOUT_MS
+  const idleTimeoutMs =
+    options.idleTimeoutMs ?? RESEARCH_DOWNLOAD_IDLE_TIMEOUT_MS
+  const controller = new AbortController()
+  let timedOut = false
+  const onExternalAbort = () => controller.abort()
+  if (options.signal?.aborted) {
+    controller.abort()
+  } else {
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true })
+  }
+  const totalTimer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, totalTimeoutMs)
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, idleTimeoutMs)
+  }
+  const cleanupTimers = () => {
+    clearTimeout(totalTimer)
+    if (idleTimer) {
+      clearTimeout(idleTimer)
+      idleTimer = undefined
+    }
+    options.signal?.removeEventListener('abort', onExternalAbort)
+  }
+  const throwIfTimedOut = (error: unknown): never => {
+    if (timedOut && !options.signal?.aborted) {
+      throw new ResearchVideoExtractError(
+        'upstream_unavailable',
+        'download timeout',
+        undefined,
+        true
+      )
+    }
+    throw error
+  }
+
+  try {
+    resetIdleTimer()
+    let response: Response
+    try {
+      response = await fetch(options.streamUrl, {
+        method: 'GET',
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal: controller.signal,
+      })
+    } catch (error) {
+      return throwIfTimedOut(error)
+    }
+    if (!response.ok) {
+      if (response.status === 413) {
+        throw new ResearchVideoExtractError('file_too_large', '', 413)
+      }
+      if (response.status === 429) {
+        throw new ResearchVideoExtractError('rate_limited', '', 429, true)
+      }
+      if (response.status === 401) {
+        throw new ResearchVideoExtractError('unauthorized', '', 401)
+      }
+      throw new ResearchVideoExtractError(
+        'upstream_unavailable',
+        '',
+        response.status
+      )
+    }
+    const contentTypeHeader = (
+      response.headers.get('content-type') || ''
+    )
+      .trim()
+      .toLowerCase()
+    if (contentTypeHeader && !contentTypeHeader.startsWith('video/')) {
+      throw new ResearchVideoExtractError(
+        'upstream_unavailable',
+        'invalid video content type',
+        response.status
+      )
+    }
+    const isQuickTime = contentTypeHeader.startsWith('video/quicktime')
+    const mime = isQuickTime ? 'video/quicktime' : 'video/mp4'
+    const ext = isQuickTime ? '.mov' : '.mp4'
+    const safeName = normalizeDownloadedFileName(options.fileName, ext)
+
+    const contentLengthHeader = Number(response.headers.get('content-length'))
+    const total =
+      Number.isFinite(contentLengthHeader) && contentLengthHeader > 0
+        ? contentLengthHeader
+        : 0
+    if (total > options.maxBytes) {
+      throw new ResearchVideoExtractError('file_too_large', '', 413)
+    }
+
+    const reader = response.body?.getReader?.()
+    if (!reader) {
+      let blob: Blob
+      try {
+        resetIdleTimer()
+        blob = await response.blob()
+      } catch (error) {
+        return throwIfTimedOut(error)
+      }
+      if (blob.size > options.maxBytes) {
+        throw new ResearchVideoExtractError('file_too_large', '', 413)
+      }
+      options.onProgress?.(blob.size, total || blob.size)
+      return new File([blob], safeName, { type: mime })
+    }
+
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let loaded = 0
+    try {
+      for (;;) {
+        resetIdleTimer()
+        let chunk: ReadableStreamReadResult<Uint8Array>
+        try {
+          chunk = await reader.read()
+        } catch (error) {
+          return throwIfTimedOut(error)
+        }
+        if (chunk.done) break
+        if (!chunk.value) continue
+        loaded += chunk.value.byteLength
+        if (loaded > options.maxBytes) {
+          await reader.cancel().catch(() => undefined)
+          throw new ResearchVideoExtractError('file_too_large', '', 413)
+        }
+        chunks.push(new Uint8Array(chunk.value))
+        options.onProgress?.(loaded, total)
+      }
+    } finally {
+      reader.releaseLock?.()
+    }
+    return new File(chunks, safeName, { type: mime })
+  } finally {
+    cleanupTimers()
+  }
 }

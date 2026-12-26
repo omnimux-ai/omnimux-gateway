@@ -10108,6 +10108,21 @@
     "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout cũng hỗ trợ thẻ và Apple Pay",
     "Pay {{price}}": "Thanh toán {{price}}",
     "Pay now": "Thanh toán ngay",
-    "Secured by Stripe": "Thanh toán an toàn qua Stripe"
+    "Secured by Stripe": "Thanh toán an toàn qua Stripe",
+    "Paste video link or share text": "Dán liên kết video hoặc văn bản chia sẻ",
+    "Extract": "Trích xuất",
+    "Clear link": "Xóa liên kết",
+    "Cancel extraction": "Hủy trích xuất",
+    "Extracting…": "Đang trích xuất…",
+    "Downloading…": "Đang tải xuống…",
+    "Downloading {{percent}}%": "Đang tải xuống {{percent}}%",
+    "Checking…": "Đang kiểm tra…",
+    "Uploading {{percent}}%": "Đang tải lên {{percent}}%",
+    "Insufficient balance. Please top up credits and try again.": "Số dư không đủ. Vui lòng nạp thêm tín dụng rồi thử lại.",
+    "Unsupported video link. Paste a link from a supported platform or upload a local video.": "Liên kết video không được hỗ trợ. Vui lòng dán liên kết từ nền tảng được hỗ trợ hoặc tải lên video cục bộ.",
+    "Photo posts are not supported. Paste a video link instead.": "Không hỗ trợ bài đăng ảnh. Vui lòng dán liên kết video.",
+    "Could not recognize a valid video link. Check the link and try again.": "Không nhận diện được liên kết video hợp lệ. Vui lòng kiểm tra và thử lại.",
+    "Too many requests. Please wait a moment and try again.": "Quá nhiều yêu cầu. Vui lòng đợi một lát rồi thử lại.",
+    "Could not extract this video. Please check the link or upload a local file.": "Không thể trích xuất video này. Vui lòng kiểm tra liên kết hoặc tải lên tệp cục bộ."
   }
 }

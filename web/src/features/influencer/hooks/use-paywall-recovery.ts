@@ -309,6 +309,10 @@ export function usePaywallRecovery({
     [openPaywall]
   )
 
+  const openVideoPaywall = useCallback(() => {
+    openPaywall({ origin: 'video', required: null })
+  }, [openPaywall])
+
   const paywallTarget = useMemo(() => {
     if (!paywall) return null
     const request = paywall.request
@@ -531,6 +535,7 @@ export function usePaywallRecovery({
     isSubmitInFlight,
     submitGeneration,
     onTopUpTask,
+    openVideoPaywall,
     closePaywall,
     checkResumeAfterPayment,
     handleSubscribed,

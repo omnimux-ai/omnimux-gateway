@@ -35,6 +35,7 @@ import {
   type MotionForm,
 } from '../hooks/use-motion'
 import type { ToolHandoffState } from '../hooks/use-tool-handoff'
+import { formatVideoLinkStageLabel } from '../hooks/use-video-reference-selection'
 import { toastInfluencerError } from '../lib/error-copy'
 import { getAvailableMentions } from '../lib/mention'
 import { MOTION_MODES, presetsForMode } from '../lib/motion'
@@ -268,6 +269,16 @@ export function MotionPanel(props: Props) {
   const metadata =
     videoSource?.kind !== 'preset' ? videoSource?.metadata : undefined
   const videoBadge = metadata ? `${metadata.durationSec}s` : undefined
+  const linkLoadingInSlot =
+    motion.videoPreparing &&
+    !motion.videoPickerOpen &&
+    motion.videoPreparationSource === 'link'
+  const linkLoadingLabel = formatVideoLinkStageLabel(
+    t,
+    motion.videoPreparationPhase,
+    motion.videoDownloadProgress,
+    motion.videoUploadProgress
+  )
 
   /** The clip the slot previews: a local upload or a library clip's URL. */
   let videoPreviewUrl: string | undefined
@@ -348,6 +359,11 @@ export function MotionPanel(props: Props) {
                 badge={videoBadge}
                 caption={videoCaption}
                 busy={motion.videoPreparing || props.submitting}
+                loading={linkLoadingInSlot}
+                loadingLabel={linkLoadingInSlot ? linkLoadingLabel : undefined}
+                onCancelLoading={
+                  linkLoadingInSlot ? motion.cancelVideoSelection : undefined
+                }
                 onPreviewVideo={props.onPreviewVideo}
                 onBeforePick={props.onBeforeVideoPick}
                 onOpenPicker={motion.openVideoPicker}

@@ -10108,6 +10108,21 @@
     "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout также поддерживает карты и Apple Pay",
     "Pay {{price}}": "Оплатить {{price}}",
     "Pay now": "Оплатить",
-    "Secured by Stripe": "Безопасная оплата через Stripe"
+    "Secured by Stripe": "Безопасная оплата через Stripe",
+    "Paste video link or share text": "Вставьте ссылку на видео или текст для отправки",
+    "Extract": "Извлечь",
+    "Clear link": "Очистить ссылку",
+    "Cancel extraction": "Отменить извлечение",
+    "Extracting…": "Извлечение…",
+    "Downloading…": "Загрузка…",
+    "Downloading {{percent}}%": "Загрузка {{percent}}%",
+    "Checking…": "Проверка…",
+    "Uploading {{percent}}%": "Отправка {{percent}}%",
+    "Insufficient balance. Please top up credits and try again.": "Недостаточно средств. Пополните баланс и повторите попытку.",
+    "Unsupported video link. Paste a link from a supported platform or upload a local video.": "Эта ссылка не поддерживается. Вставьте ссылку поддерживаемой платформы или загрузите локальное видео.",
+    "Photo posts are not supported. Paste a video link instead.": "Публикации с фото не поддерживаются. Вставьте ссылку на видео.",
+    "Could not recognize a valid video link. Check the link and try again.": "Не удалось распознать корректную ссылку на видео. Проверьте ссылку и повторите попытку.",
+    "Too many requests. Please wait a moment and try again.": "Слишком много запросов. Подождите немного и повторите попытку.",
+    "Could not extract this video. Please check the link or upload a local file.": "Не удалось извлечь это видео. Проверьте ссылку или загрузите локальный файл."
   }
 }

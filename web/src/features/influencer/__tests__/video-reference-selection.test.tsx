@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { handleServerError } from '@/lib/handle-server-error'
 
-import { fetchTaskRecord, inspectMotionVideo } from '../api'
+import {
+  downloadResearchVideoFile,
+  extractFirstHttpUrl,
+  extractResearchVideo,
+  fetchTaskRecord,
+  inspectMotionVideo,
+  researchExtractErrorKey,
+  ResearchVideoExtractError,
+} from '../api'
 import { useVideoReferenceSelection } from '../hooks/use-video-reference-selection'
 import {
   readBrowserVideoMetadata,
@@ -12,10 +20,18 @@ import {
 import { validateBrowserMotionMetadata } from '../lib/motion'
 import type { MotionVideoMetadata } from '../types'
 
-vi.mock('../api', () => ({
-  fetchTaskRecord: vi.fn(),
-  inspectMotionVideo: vi.fn(),
-}))
+vi.mock('../api', async () => {
+  const actual = await vi.importActual<typeof import('../api')>('../api')
+  return {
+    fetchTaskRecord: vi.fn(),
+    inspectMotionVideo: vi.fn(),
+    extractResearchVideo: vi.fn(),
+    downloadResearchVideoFile: vi.fn(),
+    extractFirstHttpUrl: actual.extractFirstHttpUrl,
+    researchExtractErrorKey: actual.researchExtractErrorKey,
+    ResearchVideoExtractError: actual.ResearchVideoExtractError,
+  }
+})
 vi.mock('../lib/browser-video-metadata', () => ({
   readBrowserVideoMetadata: vi.fn(),
 }))
@@ -531,5 +547,298 @@ describe('browser-only video selection', () => {
     expect(onCommit).not.toHaveBeenCalled()
     expect(readBrowserVideoMetadata).not.toHaveBeenCalled()
     expect(handleServerError).toHaveBeenCalledOnce()
+  })
+})
+
+describe('video link extraction selection', () => {
+  const extracted = {
+    platform: 'douyin',
+    id: '741234',
+    url: 'https://v.douyin.com/abc/',
+    title: 'Sample clip',
+    duration_sec: 10,
+    file_size_bytes: 1024,
+    stream_url: '/api/research/v1/media?p=douyin&t=video&u=abc&s=sig',
+  }
+
+  it('extracts URL from share text, downloads via proxy, validates, uploads, and commits', async () => {
+    const downloaded = new File(['clip'], 'douyin-741234.mp4', {
+      type: 'video/mp4',
+    })
+    vi.mocked(extractResearchVideo).mockResolvedValueOnce(extracted)
+    vi.mocked(downloadResearchVideoFile).mockResolvedValueOnce(downloaded)
+    const onCommit = vi.fn()
+    const { result } = renderHook(() =>
+      useVideoReferenceSelection({ onCommit, upload: uploadReference })
+    )
+
+    let accepted = false
+    await act(async () => {
+      accepted = await result.current.pickVideoFromUrl(
+        '复制打开抖音看看这条 https://v.douyin.com/abc/，超好看'
+      )
+    })
+
+    expect(accepted).toBe(true)
+    expect(extractResearchVideo).toHaveBeenCalledWith(
+      'https://v.douyin.com/abc/',
+      expect.any(AbortSignal)
+    )
+    expect(downloadResearchVideoFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        streamUrl: extracted.stream_url,
+        fileName: 'douyin-741234.mp4',
+      })
+    )
+    expect(readBrowserVideoMetadata).toHaveBeenCalledWith(
+      downloaded,
+      expect.any(AbortSignal)
+    )
+    expect(uploadReference).toHaveBeenCalledOnce()
+    expect(onCommit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'upload',
+        fileName: 'douyin-741234.mp4',
+      })
+    )
+  })
+
+  it('rejects text with no valid HTTP URL before calling the server', async () => {
+    const onCommit = vi.fn()
+    const { result } = renderHook(() =>
+      useVideoReferenceSelection({ onCommit, upload: uploadReference })
+    )
+
+    let accepted = true
+    await act(async () => {
+      accepted = await result.current.pickVideoFromUrl('没有链接的纯文本')
+    })
+
+    expect(accepted).toBe(false)
+    expect(extractResearchVideo).not.toHaveBeenCalled()
+    expect(handleServerError).toHaveBeenCalledOnce()
+  })
+
+  it('fast-fails oversized and out-of-range videos before downloading media bytes', async () => {
+    vi.mocked(extractResearchVideo)
+      .mockResolvedValueOnce({ ...extracted, duration_sec: 45 })
+      .mockResolvedValueOnce({ ...extracted, file_size_bytes: 250 * 1024 * 1024 })
+    const onCommit = vi.fn()
+    const { result } = renderHook(() =>
+      useVideoReferenceSelection({ onCommit, upload: uploadReference })
+    )
+
+    await act(async () => {
+      expect(
+        await result.current.pickVideoFromUrl('https://v.douyin.com/long/')
+      ).toBe(false)
+      expect(
+        await result.current.pickVideoFromUrl('https://v.douyin.com/big/')
+      ).toBe(false)
+    })
+
+    expect(downloadResearchVideoFile).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(handleServerError).toHaveBeenCalledTimes(2)
+  })
+
+  it('maps unsupported platform and photo post errors and routes insufficient balance to callback without duplicate toast', async () => {
+    vi.mocked(extractResearchVideo)
+      .mockRejectedValueOnce(
+        new ResearchVideoExtractError('unsupported_platform', 'unsupported')
+      )
+      .mockRejectedValueOnce(
+        new ResearchVideoExtractError(
+          'invalid_request',
+          'TikTok photo posts cannot be extracted as MP4'
+        )
+      )
+      .mockRejectedValueOnce(
+        new ResearchVideoExtractError('insufficient_balance', 'low balance', 402)
+      )
+    const onInsufficientBalance = vi.fn()
+    const { result } = renderHook(() =>
+      useVideoReferenceSelection({ onCommit: vi.fn(), upload: uploadReference })
+    )
+
+    await act(async () => {
+      await result.current.pickVideoFromUrl('https://example.com/a')
+      await result.current.pickVideoFromUrl('https://www.tiktok.com/@a/photo/12345678')
+      await result.current.pickVideoFromUrl('https://v.douyin.com/pay/', {
+        onInsufficientBalance,
+      })
+    })
+
+    expect(onInsufficientBalance).toHaveBeenCalledOnce()
+    expect(handleServerError).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects non-proxy stream_url fail-closed inside the real downloader and aborts cleanly on cancel', async () => {
+    const actualApi =
+      await vi.importActual<typeof import('../api')>('../api')
+    await expect(
+      actualApi.downloadResearchVideoFile({
+        streamUrl: 'https://evil.example/video.mp4',
+        fileName: 'video.mp4',
+        maxBytes: 1024,
+      })
+    ).rejects.toMatchObject({ code: 'upstream_unavailable' })
+
+    const pending = deferred<typeof extracted>()
+    vi.mocked(extractResearchVideo).mockReturnValueOnce(pending.promise)
+    const onCommit = vi.fn()
+    const { result } = renderHook(() =>
+      useVideoReferenceSelection({ onCommit, upload: uploadReference })
+    )
+    let callPromise!: Promise<boolean>
+    act(() => {
+      callPromise = result.current.pickVideoFromUrl('https://v.douyin.com/slow/')
+    })
+    act(() => {
+      result.current.cancel()
+    })
+    await act(async () => {
+      pending.resolve(extracted)
+      expect(await callPromise).toBe(false)
+    })
+    expect(downloadResearchVideoFile).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(handleServerError).not.toHaveBeenCalled()
+  })
+
+  it('exports expected helper URL extraction and error key mapping', () => {
+    expect(
+      extractFirstHttpUrl('看这里 https://xhslink.com/o/abc123）】快来')
+    ).toBe('https://xhslink.com/o/abc123')
+    expect(
+      researchExtractErrorKey(
+        new ResearchVideoExtractError('rate_limited', '')
+      )
+    ).toBe('Too many requests. Please wait a moment and try again.')
+    expect(
+      researchExtractErrorKey(
+        new ResearchVideoExtractError('unauthorized', '', 401)
+      )
+    ).toBe('Login flow expired. Please sign in again.')
+  })
+
+  it('enforces same-origin, video content-type, size limits, chunk progress, and timeouts in downloadResearchVideoFile', async () => {
+    const actualApi =
+      await vi.importActual<typeof import('../api')>('../api')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    try {
+      const chunks = [new Uint8Array([1, 2]), new Uint8Array([3, 4, 5])]
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const part of chunks) controller.enqueue(part)
+          controller.close()
+        },
+      })
+      fetchSpy.mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: {
+            'content-type': 'video/quicktime',
+            'content-length': '5',
+          },
+        })
+      )
+      const progress: Array<[number, number]> = []
+      const downloaded = await actualApi.downloadResearchVideoFile({
+        streamUrl: '/api/research/v1/media?p=douyin&t=video&u=ok&s=sig',
+        fileName: 'douyin-1.mp4',
+        maxBytes: 10,
+        onProgress: (loaded, total) => progress.push([loaded, total]),
+      })
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/research/v1/media?p=douyin&t=video&u=ok&s=sig',
+        expect.objectContaining({
+          method: 'GET',
+          credentials: 'same-origin',
+          redirect: 'error',
+        })
+      )
+      expect(downloaded.name).toBe('douyin-1.mov')
+      expect(downloaded.type).toBe('video/quicktime')
+      expect(progress).toEqual([
+        [2, 5],
+        [5, 5],
+      ])
+
+      fetchSpy.mockResolvedValueOnce(
+        new Response('<html>oops</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=html&s=sig',
+          fileName: 'bad.mp4',
+          maxBytes: 1024,
+        })
+      ).rejects.toMatchObject({ code: 'upstream_unavailable' })
+
+      fetchSpy.mockResolvedValueOnce(
+        new Response(new Uint8Array(4), {
+          status: 200,
+          headers: {
+            'content-type': 'video/mp4',
+            'content-length': '999',
+          },
+        })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=big&s=sig',
+          fileName: 'big.mp4',
+          maxBytes: 100,
+        })
+      ).rejects.toMatchObject({ code: 'file_too_large' })
+
+      const oversizedStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(6))
+          controller.enqueue(new Uint8Array(6))
+          controller.close()
+        },
+      })
+      fetchSpy.mockResolvedValueOnce(
+        new Response(oversizedStream, {
+          status: 200,
+          headers: { 'content-type': 'video/mp4' },
+        })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=over&s=sig',
+          fileName: 'over.mp4',
+          maxBytes: 10,
+        })
+      ).rejects.toMatchObject({ code: 'file_too_large' })
+
+      fetchSpy.mockImplementationOnce(
+        (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'))
+            })
+          })
+      )
+      await expect(
+        actualApi.downloadResearchVideoFile({
+          streamUrl: '/api/research/v1/media?p=douyin&t=video&u=hang&s=sig',
+          fileName: 'hang.mp4',
+          maxBytes: 1024,
+          timeoutMs: 25,
+          idleTimeoutMs: 25,
+        })
+      ).rejects.toMatchObject({
+        code: 'upstream_unavailable',
+        retryable: true,
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
