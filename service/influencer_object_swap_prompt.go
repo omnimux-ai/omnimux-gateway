@@ -38,8 +38,14 @@ const (
 	InfluencerObjectSwapFrameBox      = 512
 )
 
-// ResolveInfluencerObjectSwapPlannerModel returns the configured model for
-// object-swap understanding, defaulting to gemini-4-hydrogen.
+// ResolveInfluencerObjectSwapPlannerModels returns the ordered candidate models
+// for object-swap understanding, defaulting to gemini-4-hydrogen.
+func ResolveInfluencerObjectSwapPlannerModels() []string {
+	return resolveInfluencerPlannerModels(InfluencerObjectSwapPlannerModel, influencerObjectSwapPlannerModelEnv, influencerPlannerModelEnv)
+}
+
+// ResolveInfluencerObjectSwapPlannerModel returns the configured primary model
+// for object-swap understanding, defaulting to gemini-4-hydrogen.
 func ResolveInfluencerObjectSwapPlannerModel() string {
 	return resolveInfluencerPlannerModel(InfluencerObjectSwapPlannerModel, influencerObjectSwapPlannerModelEnv, influencerPlannerModelEnv)
 }
@@ -453,7 +459,13 @@ func influencerObjectSwapReplyUsable(reply string) error {
 // multimodal planner transport, never falling back across groups.
 func influencerObjectSwapChatViaChannel(ctx context.Context, system string, content []map[string]any) (InfluencerObjectSwapChatResult, error) {
 	group, err := influencerObjectSwapPlannerGroup()
-	resolvedModel := ResolveInfluencerObjectSwapPlannerModel()
+	models := ResolveInfluencerObjectSwapPlannerModels()
+	resolvedModel := ""
+	var fallbackModels []string
+	if len(models) > 0 {
+		resolvedModel = models[0]
+		fallbackModels = models[1:]
+	}
 	if err != nil {
 		common.SysError(common.LogText("influencer object swap planner invalid group config: %v", err))
 		return InfluencerObjectSwapChatResult{
@@ -476,7 +488,7 @@ func influencerObjectSwapChatViaChannel(ctx context.Context, system string, cont
 			common.SysLog(fmt.Sprintf("influencer object swap planner inferred %s observation: channel_id=%d prompt_tokens=%d min_tokens=%d collapsed_text=%t", requiredModality, exchange.ChannelID, obs.PromptTokens, obs.MinTokens, obs.CollapsedText))
 		}
 		return influencerObjectSwapReplyUsable(exchange.Text)
-	}, nil)
+	}, nil, fallbackModels...)
 	modelName := exchange.Model
 	if modelName == "" {
 		modelName = resolvedModel

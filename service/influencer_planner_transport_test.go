@@ -1237,3 +1237,424 @@ func TestInfluencerPlannerGeminiNativeResponseMIMEAndFileURIParts(t *testing.T) 
 		}
 	})
 }
+
+func TestInfluencerPlannerMultiModelAndThinkingLevelResolution(t *testing.T) {
+	t.Run("parses ordered deduplicated model lists with env precedence", func(t *testing.T) {
+		t.Setenv(influencerPlannerModelEnv, " gemini-helium , gemini-4-neon, , gemini-helium, gemini-4-hydrogen ")
+		t.Setenv(influencerMotionPlannerModelEnv, "")
+		t.Setenv(influencerRecreatePlannerModelEnv, "gemini-4-neon, gemini-4-carbon")
+		t.Setenv(influencerObjectSwapPlannerModelEnv, "")
+		t.Setenv(tiktokToolAIModelEnv, "")
+
+		expected := []string{"gemini-helium", "gemini-4-neon", "gemini-4-hydrogen"}
+		assert.Equal(t, expected, ResolveInfluencerMotionPlannerModels())
+		assert.Equal(t, "gemini-helium", ResolveInfluencerMotionPlannerModel())
+		assert.Equal(t, []string{"gemini-4-neon", "gemini-4-carbon"}, ResolveInfluencerRecreatePlannerModels())
+		assert.Equal(t, "gemini-4-neon", ResolveInfluencerRecreatePlannerModel())
+		assert.Equal(t, expected, ResolveInfluencerObjectSwapPlannerModels())
+		assert.Equal(t, "gemini-helium", ResolveInfluencerObjectSwapPlannerModel())
+		assert.Equal(t, expected, ResolveTikTokToolAIModels())
+		assert.Equal(t, "gemini-helium", ResolveTikTokToolAIModel())
+
+		t.Setenv(influencerMotionPlannerModelEnv, " , , ")
+		assert.Equal(t, expected, ResolveInfluencerMotionPlannerModels())
+	})
+
+	t.Run("resolves per-model thinking level overrides safely", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			env      string
+			upstream string
+			logical  string
+			want     string
+		}{
+			{name: "unset defaults to low", env: "", upstream: "gemini-helium", logical: "gemini-helium", want: "low"},
+			{name: "bare valid default", env: "medium", upstream: "gemini-4-neon", logical: "gemini-4-neon", want: "medium"},
+			{name: "per-model override keeps others low", env: "gemini-helium=high", upstream: "gemini-helium", logical: "gemini-helium", want: "high"},
+			{name: "non-matching model falls back to low", env: "gemini-helium=high", upstream: "gemini-4-neon", logical: "gemini-4-neon", want: "low"},
+			{name: "upstream mapped id beats logical alias", env: "gemini-helium=high,gemini-4-helium=medium", upstream: "gemini-4-helium", logical: "gemini-helium", want: "medium"},
+			{name: "bare default plus override", env: "high,gemini-4-neon=low", upstream: "gemini-4-neon", logical: "gemini-4-neon", want: "low"},
+			{name: "minimal and xhigh supported", env: "gemini-helium=xhigh,gemini-4-neon=minimal", upstream: "gemini-helium", logical: "gemini-helium", want: "xhigh"},
+			{name: "valid entry followed by invalid entry keeps valid", env: "gemini-helium=high,gemini-helium=ultra", upstream: "gemini-helium", logical: "gemini-helium", want: "high"},
+			{name: "invalid entries ignored", env: "bogus,gemini-helium=ultra,=high", upstream: "gemini-helium", logical: "gemini-helium", want: "low"},
+			{name: "case insensitive matching", env: "Gemini-Helium=HIGH", upstream: "gemini-helium", logical: "gemini-helium", want: "high"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv(influencerPlannerThinkingLevelEnv, tc.env)
+				assert.Equal(t, tc.want, resolveInfluencerPlannerThinkingLevel(tc.upstream, tc.logical))
+			})
+		}
+	})
+}
+
+func TestInfluencerPlannerMultiModelFailover(t *testing.T) {
+	readThinkingLevel := func(r *http.Request) (string, error) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			return "", err
+		}
+		var body map[string]any
+		if err := common.Unmarshal(raw, &body); err != nil {
+			return "", err
+		}
+		genCfg, ok := body["generationConfig"].(map[string]any)
+		if !ok {
+			return "", fmt.Errorf("missing generationConfig")
+		}
+		thinkCfg, ok := genCfg["thinkingConfig"].(map[string]any)
+		if !ok {
+			return "", fmt.Errorf("missing thinkingConfig")
+		}
+		level, _ := thinkCfg["thinkingLevel"].(string)
+		return level, nil
+	}
+
+	t.Run("fails over across ordered models and equal-priority channels with per-model thinking level", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		t.Setenv(influencerPlannerThinkingLevelEnv, "gemini-helium=high")
+
+		var calls []string
+		ch1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			level, err := readThinkingLevel(r)
+			assert.NoError(t, err)
+			calls = append(calls, r.URL.Path+"|"+level)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
+		}))
+		defer ch1.Close()
+		ch2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			level, err := readThinkingLevel(r)
+			assert.NoError(t, err)
+			calls = append(calls, r.URL.Path+"|"+level)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"message":"temporarily unavailable"}}`)
+		}))
+		defer ch2.Close()
+		ch3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			level, err := readThinkingLevel(r)
+			assert.NoError(t, err)
+			calls = append(calls, r.URL.Path+"|"+level)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer ch3.Close()
+
+		p120 := int64(120)
+		p90 := int64(90)
+		line1 := plannerLine(1, ch1.URL, "k1")
+		line1.Priority = &p120
+		line2 := plannerLine(2, ch2.URL, "k2")
+		line2.Priority = &p120
+		line3 := plannerLine(3, ch3.URL, "k3")
+		line3.Priority = &p90
+
+		byModel := map[string][]*model.Channel{
+			"gemini-helium": {line1},
+			"gemini-4-neon": {line2, line3},
+		}
+		session := newInfluencerPlannerSession()
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      influencerMotionPlannerMaxRoutes,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			Session:        session,
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(byModel[modelName], retry, filters), nil
+			},
+			LogPrefix: "multi-model failover",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "gemini-4-neon", ex.Model)
+		assert.Equal(t, 3, ex.ChannelID)
+		assert.Equal(t, "planned answer", ex.Text)
+		assert.Equal(t, []string{
+			"/v1beta/models/gemini-helium:generateContent|high",
+			"/v1beta/models/gemini-4-neon:generateContent|low",
+			"/v1beta/models/gemini-4-neon:generateContent|low",
+		}, calls)
+
+		traces := session.snapshotTraces()
+		require.Len(t, traces, 3)
+		assert.Equal(t, "gemini-helium", traces[0].Model)
+		assert.Equal(t, 1, traces[0].ChannelID)
+		assert.Equal(t, "gemini-4-neon", traces[1].Model)
+		assert.Equal(t, 2, traces[1].ChannelID)
+		assert.Equal(t, "gemini-4-neon", traces[2].Model)
+		assert.Equal(t, 3, traces[2].ChannelID)
+	})
+
+	t.Run("preserves primary sentinel error when fallback selection fails", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer badSrv.Close()
+
+		line1 := plannerLine(1, badSrv.URL, "k1")
+		_, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      2,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			UserSafeErrors: true,
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				if modelName == "gemini-helium" {
+					return selectTestPlannerChannel([]*model.Channel{line1}, retry, filters), nil
+				}
+				return nil, fmt.Errorf("no channel for %s", modelName)
+			},
+			Check: func(influencerPlannerExchange) error {
+				return ErrInfluencerRecreateVideoUnobserved
+			},
+			LogPrefix: "preserve sentinel err",
+		})
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+	})
+
+	t.Run("zero-id equal-priority channels isolate routeKey by model in shared session", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
+		}))
+		defer failSrv.Close()
+		okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer okSrv.Close()
+
+		p120 := int64(120)
+		line1 := plannerLine(0, failSrv.URL, "k1")
+		line1.Priority = &p120
+		line2 := plannerLine(0, okSrv.URL, "k2")
+		line2.Priority = &p120
+		byModel := map[string][]*model.Channel{
+			"gemini-helium": {line1},
+			"gemini-4-neon": {line2},
+		}
+		session := newInfluencerPlannerSession()
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      2,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			Session:        session,
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(byModel[modelName], retry, filters), nil
+			},
+			LogPrefix: "zero-id model routeKey",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "gemini-4-neon", ex.Model)
+		assert.True(t, session.isFailed(influencerPlannerRouteKey{group: "inf-planner-multimodal", model: "gemini-helium", priority: 120}))
+		assert.True(t, session.isFailed(influencerPlannerRouteKey{group: "inf-planner-multimodal", priority: 120}))
+		assert.False(t, session.isFailed(influencerPlannerRouteKey{group: "inf-planner-multimodal", model: "gemini-4-neon", priority: 120}))
+	})
+
+	t.Run("skips unavailable primary model without consuming attempt budget", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer srv.Close()
+
+		line2 := plannerLine(2, srv.URL, "k2")
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      1,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				if modelName == "gemini-helium" {
+					return nil, fmt.Errorf("no channel for %s", modelName)
+				}
+				return selectTestPlannerChannel([]*model.Channel{line2}, retry, filters), nil
+			},
+			LogPrefix: "skip unavailable primary",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "gemini-4-neon", ex.Model)
+		assert.Equal(t, 2, ex.ChannelID)
+	})
+
+	t.Run("falls back when primary reply fails validator check", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"bad"}]},"finishReason":"STOP"}]}`)
+		}))
+		defer badSrv.Close()
+		goodSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer goodSrv.Close()
+
+		byModel := map[string][]*model.Channel{
+			"gemini-helium": {plannerLine(1, badSrv.URL, "k1")},
+			"gemini-4-neon": {plannerLine(2, goodSrv.URL, "k2")},
+		}
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      2,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(byModel[modelName], retry, filters), nil
+			},
+			Check: func(ex influencerPlannerExchange) error {
+				if ex.Text != "planned answer" {
+					return fmt.Errorf("unexpected reply")
+				}
+				return nil
+			},
+			LogPrefix: "validator fallback",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "gemini-4-neon", ex.Model)
+		assert.Equal(t, 2, ex.ChannelID)
+	})
+
+	t.Run("fails closed on non-handoff HTTP 400 without calling fallback model", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		var fallbackCalled bool
+		primarySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"invalid request"}}`)
+		}))
+		defer primarySrv.Close()
+		fallbackSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fallbackCalled = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer fallbackSrv.Close()
+
+		byModel := map[string][]*model.Channel{
+			"gemini-helium": {plannerLine(1, primarySrv.URL, "k1")},
+			"gemini-4-neon": {plannerLine(2, fallbackSrv.URL, "k2")},
+		}
+		_, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      2,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(byModel[modelName], retry, filters), nil
+			},
+			LogPrefix: "fail closed 400",
+		})
+		require.Error(t, err)
+		assert.False(t, fallbackCalled)
+	})
+
+	t.Run("caller wrappers forward configured fallback models", func(t *testing.T) {
+		stubPlannerSyncHealthHooks(t, false)
+		t.Setenv(influencerPlannerModelEnv, "gemini-helium,gemini-4-neon")
+		t.Setenv(influencerPlannerGroupEnv, "inf-planner-multimodal")
+		t.Setenv(tiktokToolAIModelEnv, "")
+		t.Setenv(tiktokToolAIGroupEnv, "inf-planner-multimodal")
+		t.Setenv(influencerPlannerThinkingLevelEnv, "gemini-helium=high")
+
+		var gotModels []string
+		primarySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			level, err := readThinkingLevel(r)
+			assert.NoError(t, err)
+			gotModels = append(gotModels, r.URL.Path+"|"+level)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
+		}))
+		defer primarySrv.Close()
+		fallbackSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			level, err := readThinkingLevel(r)
+			assert.NoError(t, err)
+			gotModels = append(gotModels, r.URL.Path+"|"+level)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"{\"ok\":true}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":500,"promptTokensDetails":[{"modality":"IMAGE","tokenCount":500}]}}`)
+		}))
+		defer fallbackSrv.Close()
+
+		byModel := map[string][]*model.Channel{
+			"gemini-helium": {plannerLine(1, primarySrv.URL, "k1")},
+			"gemini-4-neon": {plannerLine(2, fallbackSrv.URL, "k2")},
+		}
+		selector := func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+			return selectTestPlannerChannel(byModel[modelName], retry, filters), nil
+		}
+		prevMotionSel := influencerMotionSelectChannel
+		prevRecreateSel := influencerRecreateSelectChannel
+		t.Cleanup(func() {
+			influencerMotionSelectChannel = prevMotionSel
+			influencerRecreateSelectChannel = prevRecreateSel
+		})
+		influencerMotionSelectChannel = selector
+		influencerRecreateSelectChannel = selector
+
+		textContent := []map[string]any{{"type": "text", "text": "hello"}}
+
+		gotModels = nil
+		out, err := influencerMotionChatViaChannel(context.Background(), "sys", textContent, nil, newInfluencerMotionPlanSession())
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, out)
+		assert.Equal(t, []string{
+			"/v1beta/models/gemini-helium:generateContent|high",
+			"/v1beta/models/gemini-4-neon:generateContent|low",
+		}, gotModels)
+
+		gotModels = nil
+		out, err = influencerRecreateChatViaChannel(context.Background(), "sys", textContent, 256, nil, newInfluencerRecreatePlanSession())
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, out)
+		assert.Equal(t, []string{
+			"/v1beta/models/gemini-helium:generateContent|high",
+			"/v1beta/models/gemini-4-neon:generateContent|low",
+		}, gotModels)
+
+		gotModels = nil
+		swapRes, err := influencerObjectSwapChatViaChannel(context.Background(), "sys", textContent)
+		require.NoError(t, err)
+		assert.Equal(t, "gemini-4-neon", swapRes.Trace.Model)
+		assert.Equal(t, []string{
+			"/v1beta/models/gemini-helium:generateContent|high",
+			"/v1beta/models/gemini-4-neon:generateContent|low",
+		}, gotModels)
+
+		gotModels = nil
+		out, err = tiktokToolAIChatViaChannel(context.Background(), ResolveTikTokToolAIModel(), "inf-planner-multimodal", "sys", "hello", nil)
+		require.NoError(t, err)
+		assert.Equal(t, `{"ok":true}`, out)
+		assert.Equal(t, []string{
+			"/v1beta/models/gemini-helium:generateContent|high",
+			"/v1beta/models/gemini-4-neon:generateContent|low",
+		}, gotModels)
+
+		gotModels = nil
+		_, err = tiktokToolAIChatViaChannel(context.Background(), "gemini-helium-explicit", "inf-planner-multimodal", "sys", "hello", nil)
+		require.Error(t, err)
+		assert.Empty(t, gotModels)
+	})
+}
