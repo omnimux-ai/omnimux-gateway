@@ -36,17 +36,81 @@ const (
 	// fork: pin internal unbilled multimodal planners and tools to a dedicated
 	// low-cost group so they never inherit or fall back to general groups'
 	// higher-cost channels.
-	InfluencerPlannerDefaultModel = "gemini-4-hydrogen"
-	InfluencerPlannerDefaultGroup = "inf-planner-multimodal"
+	InfluencerPlannerDefaultModel         = "gemini-4-hydrogen"
+	InfluencerPlannerDefaultGroup         = "inf-planner-multimodal"
+	influencerPlannerThinkingLevelEnv     = "INFLUENCER_PLANNER_THINKING_LEVEL"
+	influencerPlannerDefaultThinkingLevel = "low"
 )
 
-func resolveInfluencerPlannerModel(defaultModel string, envKeys ...string) string {
+func parseInfluencerPlannerModelList(raw string) []string {
+	var models []string
+	for part := range strings.SplitSeq(raw, ",") {
+		modelName := strings.TrimSpace(part)
+		if modelName == "" || slices.Contains(models, modelName) {
+			continue
+		}
+		models = append(models, modelName)
+	}
+	return models
+}
+
+func resolveInfluencerPlannerModels(defaultModel string, envKeys ...string) []string {
 	for _, envKey := range envKeys {
-		if modelName := strings.TrimSpace(os.Getenv(envKey)); modelName != "" {
-			return modelName
+		if models := parseInfluencerPlannerModelList(os.Getenv(envKey)); len(models) > 0 {
+			return models
 		}
 	}
-	return strings.TrimSpace(defaultModel)
+	return parseInfluencerPlannerModelList(defaultModel)
+}
+
+func resolveInfluencerPlannerModel(defaultModel string, envKeys ...string) string {
+	if models := resolveInfluencerPlannerModels(defaultModel, envKeys...); len(models) > 0 {
+		return models[0]
+	}
+	return ""
+}
+
+func isValidGeminiThinkingLevel(level string) bool {
+	switch level {
+	case "minimal", "low", "medium", "high", "xhigh":
+		return true
+	default:
+		return false
+	}
+}
+
+// resolveInfluencerPlannerThinkingLevel resolves the Gemini Native thinking
+// level from INFLUENCER_PLANNER_THINKING_LEVEL, accepting an optional bare
+// default and comma-separated model=level overrides (e.g. "gemini-helium=high").
+// Upstream mapped model IDs take precedence over logical model aliases; invalid
+// or unset values fall back to "low".
+func resolveInfluencerPlannerThinkingLevel(upstreamModel, logicalModel string) string {
+	defaultLevel := influencerPlannerDefaultThinkingLevel
+	overrides := make(map[string]string)
+	for rawEntry := range strings.SplitSeq(os.Getenv(influencerPlannerThinkingLevelEnv), ",") {
+		entry := strings.TrimSpace(rawEntry)
+		if entry == "" {
+			continue
+		}
+		if key, val, ok := strings.Cut(entry, "="); ok {
+			normKey := strings.ToLower(strings.TrimSpace(key))
+			normVal := strings.ToLower(strings.TrimSpace(val))
+			if normKey != "" && isValidGeminiThinkingLevel(normVal) {
+				overrides[normKey] = normVal
+			}
+			continue
+		}
+		normLevel := strings.ToLower(entry)
+		if isValidGeminiThinkingLevel(normLevel) {
+			defaultLevel = normLevel
+		}
+	}
+	for _, candidate := range []string{upstreamModel, logicalModel} {
+		if level, ok := overrides[strings.ToLower(strings.TrimSpace(candidate))]; ok {
+			return level
+		}
+	}
+	return defaultLevel
 }
 
 func validateInfluencerPlannerGroup(raw string) (string, error) {
@@ -127,6 +191,7 @@ func influencerPlannerProtocolForModel(modelName string) influencerPlannerProtoc
 
 type influencerPlannerRouteKey struct {
 	group    string
+	model    string
 	priority int64
 }
 
@@ -220,7 +285,17 @@ func (s *influencerPlannerSession) isFailed(key influencerPlannerRouteKey) bool 
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.failed[key]
+	if s.failed[key] {
+		return true
+	}
+	if key.model == "" {
+		for k, failed := range s.failed {
+			if failed && k.group == key.group && k.priority == key.priority {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *influencerPlannerSession) markFailed(key influencerPlannerRouteKey) {
@@ -310,6 +385,7 @@ type influencerPlannerChannelSelector func(group, modelName string, retry int, f
 
 type influencerPlannerDispatchConfig struct {
 	Model            string
+	FallbackModels   []string
 	Group            string
 	MaxRoutes        int
 	Protocol         influencerPlannerProtocol
@@ -533,9 +609,19 @@ func influencerPlannerHandleDoError(
 }
 
 func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatchConfig) (influencerPlannerExchange, error) {
+	candidateModels := parseInfluencerPlannerModelList(cfg.Model)
+	for _, fallback := range cfg.FallbackModels {
+		for _, part := range parseInfluencerPlannerModelList(fallback) {
+			if !slices.Contains(candidateModels, part) {
+				candidateModels = append(candidateModels, part)
+			}
+		}
+	}
 	result := influencerPlannerExchange{
-		Model:   cfg.Model,
 		Outcome: "not_sent",
+	}
+	if len(candidateModels) > 0 {
+		result.Model = candidateModels[0]
 	}
 	group, groupErr := validateInfluencerPlannerGroup(cfg.Group)
 	if groupErr != nil {
@@ -546,6 +632,12 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		return result, groupErr
 	}
 	result.Group = group
+	if len(candidateModels) == 0 {
+		if cfg.UserSafeErrors {
+			return result, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		}
+		return result, errors.New("no planner model is configured")
+	}
 	if cfg.SelectChannel == nil || cfg.MaxRoutes <= 0 {
 		if cfg.UserSafeErrors {
 			return result, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
@@ -553,27 +645,19 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		return result, errors.New("no planner channel is available")
 	}
 
-	var preparedParts []map[string]any
-	if cfg.Protocol == influencerPlannerProtocolGeminiNative {
-		var err error
-		preparedParts, err = influencerMotionNativeParts(cfg.Content)
-		if err != nil {
-			common.SysError(common.LogText("%s failed to build native parts: %v", cfg.LogPrefix, err))
-			if cfg.UserSafeErrors {
-				return result, errors.New("视频分析请求构造失败，请重试")
-			}
-			return result, err
-		}
-	} else if len(cfg.Content) == 0 {
-		if cfg.UserSafeErrors {
-			return result, errors.New("视频分析请求内容为空，请重试")
-		}
-		return result, errors.New("planner content is empty")
+	type modelPriorityKey struct {
+		model    string
+		priority int64
 	}
-
-	var lastErr error
+	var (
+		preparedParts      []map[string]any
+		preparedPartsReady bool
+		lastErr            error
+		hasAttemptErr      bool
+		attemptsUsed       int
+	)
 	seenChannelID := make(map[int]bool, cfg.MaxRoutes)
-	seenPriority := make(map[int64]bool, cfg.MaxRoutes)
+	seenPriority := make(map[modelPriorityKey]bool, cfg.MaxRoutes)
 	excludedSet := make(map[int]bool, cfg.MaxRoutes)
 	for _, id := range cfg.Session.failedChannelIDs() {
 		excludedSet[id] = true
@@ -598,116 +682,164 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		}}
 	}
 
-	for range cfg.MaxRoutes {
-		// Pass retry=0 with FilterExcludeChannels so removing or auto-disabling
-		// a higher-priority channel never skips the next priority tier and allows
-		// failing over across channels sharing the same priority.
-		channel, selectErr := cfg.SelectChannel(group, cfg.Model, 0, buildFilters())
-		if selectErr != nil {
-			common.SysError(common.LogText("%s selection failed for group %s: %v", cfg.LogPrefix, group, selectErr))
+	for modelIdx, candidateModel := range candidateModels {
+		if attemptsUsed >= cfg.MaxRoutes {
+			break
+		}
+		protocol := influencerPlannerProtocolForModel(candidateModel)
+		if modelIdx == 0 && cfg.Protocol != "" {
+			protocol = cfg.Protocol
+		}
+		if protocol == influencerPlannerProtocolGeminiNative && !preparedPartsReady {
+			var err error
+			preparedParts, err = influencerMotionNativeParts(cfg.Content)
+			if err != nil {
+				common.SysError(common.LogText("%s failed to build native parts: %v", cfg.LogPrefix, err))
+				buildErr := err
+				if cfg.UserSafeErrors {
+					buildErr = errors.New("视频分析请求构造失败，请重试")
+				}
+				if modelIdx == 0 {
+					return result, buildErr
+				}
+				if !hasAttemptErr {
+					lastErr = buildErr
+				}
+				continue
+			}
+			preparedPartsReady = true
+		} else if protocol != influencerPlannerProtocolGeminiNative && len(cfg.Content) == 0 {
+			emptyErr := errors.New("planner content is empty")
 			if cfg.UserSafeErrors {
-				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
-			} else {
-				lastErr = selectErr
+				emptyErr = errors.New("视频分析请求内容为空，请重试")
 			}
-			break
-		}
-		if channel == nil {
-			break
-		}
-		priority := channel.GetPriority()
-		if channel.Id > 0 {
-			if seenChannelID[channel.Id] || excludedSet[channel.Id] {
-				break
+			if modelIdx == 0 {
+				return result, emptyErr
 			}
-			seenChannelID[channel.Id] = true
-		} else {
-			if seenPriority[priority] {
-				break
+			if !hasAttemptErr {
+				lastErr = emptyErr
 			}
-			seenPriority[priority] = true
-		}
-		routeKey := influencerPlannerRouteKey{group: group, priority: priority}
-		if channel.Id <= 0 && cfg.Session.isFailed(routeKey) {
-			break
+			continue
 		}
 
-		key, _, keyErr := channel.GetNextEnabledKey()
-		if keyErr != nil || key == "" {
-			if cfg.UserSafeErrors {
-				common.SysError(common.LogText("%s channel %d has no usable key", cfg.LogPrefix, channel.Id))
-				lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		for attemptsUsed < cfg.MaxRoutes {
+			// Pass retry=0 with FilterExcludeChannels so removing or auto-disabling
+			// a higher-priority channel never skips the next priority tier and allows
+			// failing over across channels sharing the same priority.
+			channel, selectErr := cfg.SelectChannel(group, candidateModel, 0, buildFilters())
+			if selectErr != nil {
+				common.SysError(common.LogText("%s selection failed for group %s model %s: %v", cfg.LogPrefix, group, candidateModel, selectErr))
+				if !hasAttemptErr {
+					if cfg.UserSafeErrors {
+						lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+					} else {
+						lastErr = selectErr
+					}
+				}
+				break
+			}
+			if channel == nil {
+				break
+			}
+			priority := channel.GetPriority()
+			if channel.Id > 0 {
+				if seenChannelID[channel.Id] || excludedSet[channel.Id] {
+					break
+				}
+				seenChannelID[channel.Id] = true
 			} else {
-				lastErr = errors.New("planner channel has no usable key")
+				mpk := modelPriorityKey{model: candidateModel, priority: priority}
+				if seenPriority[mpk] {
+					break
+				}
+				seenPriority[mpk] = true
+			}
+			routeKey := influencerPlannerRouteKey{group: group, model: candidateModel, priority: priority}
+			if channel.Id <= 0 && cfg.Session.isFailed(routeKey) {
+				break
+			}
+
+			attemptsUsed++
+			key, _, keyErr := channel.GetNextEnabledKey()
+			if keyErr != nil || key == "" {
+				if cfg.UserSafeErrors {
+					common.SysError(common.LogText("%s channel %d has no usable key", cfg.LogPrefix, channel.Id))
+					lastErr = errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+				} else {
+					lastErr = errors.New("planner channel has no usable key")
+				}
+				hasAttemptErr = true
+				cfg.Session.markFailed(routeKey)
+				cfg.Session.markChannelFailed(channel.Id)
+				excludeChannel(channel.Id)
+				continue
+			}
+
+			started := time.Now()
+			var (
+				exchange    influencerPlannerExchange
+				handOff     bool
+				upstreamErr *types.NewAPIError
+				callErr     error
+			)
+			if protocol == influencerPlannerProtocolGeminiNative {
+				exchange, handOff, upstreamErr, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, candidateModel, group, channel, key, preparedParts)
+			} else {
+				exchange, handOff, upstreamErr, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, candidateModel, group, channel, key)
+			}
+			exchange.Model = candidateModel
+			exchange.Group = group
+			exchange.Transport = string(protocol)
+			exchange.LatencyMs = time.Since(started).Milliseconds()
+			if len(exchange.Usage) > 0 {
+				if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported {
+					exchange.Media = modalities
+				}
+			}
+
+			if callErr == nil {
+				if cfg.Check != nil {
+					if checkErr := cfg.Check(exchange); checkErr != nil {
+						if cfg.UserSafeErrors {
+							common.SysError(common.LogText("%s reply on channel %d rejected by validator: %v", cfg.LogPrefix, channel.Id, checkErr))
+							if errors.Is(checkErr, ErrInfluencerRecreateVideoUnobserved) {
+								lastErr = checkErr
+							} else {
+								lastErr = errors.New("视频分析结果不可用，请稍后重试")
+							}
+						} else {
+							common.SysLog(fmt.Sprintf("%s rejected channel %d: %v", cfg.LogPrefix, channel.Id, checkErr))
+							lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
+						}
+						hasAttemptErr = true
+						cfg.Session.recordExchange(exchange)
+						result = exchange
+						cfg.Session.markFailed(routeKey)
+						cfg.Session.markChannelFailed(channel.Id)
+						excludeChannel(channel.Id)
+						continue
+					}
+				}
+				resetInfluencerPlannerFailureStreak(channel.Id)
+				cfg.Session.recordExchange(exchange)
+				common.SysLog(common.LogText("%s used channel %d in %s", cfg.LogPrefix, channel.Id, time.Since(started).Round(time.Millisecond)))
+				return exchange, nil
+			}
+
+			if !cfg.SkipAutoDisable {
+				handleInfluencerPlannerAttemptHealth(channel, key, handOff, upstreamErr)
+			}
+			cfg.Session.recordExchange(exchange)
+			result = exchange
+			lastErr = callErr
+			hasAttemptErr = true
+			if !handOff {
+				return result, callErr
 			}
 			cfg.Session.markFailed(routeKey)
 			cfg.Session.markChannelFailed(channel.Id)
 			excludeChannel(channel.Id)
-			continue
 		}
-
-		started := time.Now()
-		var (
-			exchange    influencerPlannerExchange
-			handOff     bool
-			upstreamErr *types.NewAPIError
-			callErr     error
-		)
-		if cfg.Protocol == influencerPlannerProtocolGeminiNative {
-			exchange, handOff, upstreamErr, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, group, channel, key, preparedParts)
-		} else {
-			exchange, handOff, upstreamErr, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, group, channel, key)
-		}
-		exchange.Model = cfg.Model
-		exchange.Group = group
-		exchange.Transport = string(cfg.Protocol)
-		exchange.LatencyMs = time.Since(started).Milliseconds()
-		if len(exchange.Usage) > 0 {
-			if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported {
-				exchange.Media = modalities
-			}
-		}
-
-		if callErr == nil {
-			if cfg.Check != nil {
-				if checkErr := cfg.Check(exchange); checkErr != nil {
-					if cfg.UserSafeErrors {
-						common.SysError(common.LogText("%s reply on channel %d rejected by validator: %v", cfg.LogPrefix, channel.Id, checkErr))
-						if errors.Is(checkErr, ErrInfluencerRecreateVideoUnobserved) {
-							lastErr = checkErr
-						} else {
-							lastErr = errors.New("视频分析结果不可用，请稍后重试")
-						}
-					} else {
-						common.SysLog(fmt.Sprintf("%s rejected channel %d: %v", cfg.LogPrefix, channel.Id, checkErr))
-						lastErr = fmt.Errorf("planner reply on channel %d was unusable: %w", channel.Id, checkErr)
-					}
-					cfg.Session.recordExchange(exchange)
-					result = exchange
-					cfg.Session.markFailed(routeKey)
-					cfg.Session.markChannelFailed(channel.Id)
-					excludeChannel(channel.Id)
-					continue
-				}
-			}
-			resetInfluencerPlannerFailureStreak(channel.Id)
-			cfg.Session.recordExchange(exchange)
-			common.SysLog(common.LogText("%s used channel %d in %s", cfg.LogPrefix, channel.Id, time.Since(started).Round(time.Millisecond)))
-			return exchange, nil
-		}
-
-		if !cfg.SkipAutoDisable {
-			handleInfluencerPlannerAttemptHealth(channel, key, handOff, upstreamErr)
-		}
-		cfg.Session.recordExchange(exchange)
-		result = exchange
-		lastErr = callErr
-		if !handOff {
-			return result, callErr
-		}
-		cfg.Session.markFailed(routeKey)
-		cfg.Session.markChannelFailed(channel.Id)
-		excludeChannel(channel.Id)
 	}
 
 	if lastErr == nil {
@@ -723,13 +855,14 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 func influencerPlannerGeminiNativeGenerate(
 	ctx context.Context,
 	cfg influencerPlannerDispatchConfig,
+	modelName string,
 	group string,
 	channel *model.Channel,
 	key string,
 	parts []map[string]any,
 ) (influencerPlannerExchange, bool, *types.NewAPIError, error) {
 	result := influencerPlannerExchange{
-		Model:     cfg.Model,
+		Model:     modelName,
 		Group:     group,
 		ChannelID: channel.Id,
 		Outcome:   "not_sent",
@@ -740,16 +873,17 @@ func influencerPlannerGeminiNativeGenerate(
 		return result, true, nil, plannerTransportError(cfg.UserSafeErrors, "视频分析服务暂未配置可用线路，请稍后重试", errors.New("planner channel has invalid base url"))
 	}
 
-	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, cfg.Model)
+	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, modelName)
 	maxTokens := cfg.MaxOutputTokens
 	if maxTokens <= 0 {
 		maxTokens = influencerMotionPlannerMaxOutputTokens
 	}
+	thinkingLevel := resolveInfluencerPlannerThinkingLevel(upstreamModel, modelName)
 	generationConfig := map[string]any{
 		"maxOutputTokens": maxTokens,
-		// Low effort keeps the planner inside the queue's time budget; thinking
-		// tokens still count against maxOutputTokens.
-		"thinkingConfig": map[string]any{"thinkingLevel": "low"},
+		// Keep default thinking effort low inside the queue's time budget while
+		// allowing per-model overrides via INFLUENCER_PLANNER_THINKING_LEVEL.
+		"thinkingConfig": map[string]any{"thinkingLevel": thinkingLevel},
 	}
 	if mimeType := strings.TrimSpace(cfg.ResponseMIMEType); mimeType != "" {
 		generationConfig["responseMimeType"] = mimeType
@@ -835,12 +969,13 @@ func plannerTransportError(userSafe bool, safeMsg string, internalErr error) err
 func influencerPlannerOpenAIChatGenerate(
 	ctx context.Context,
 	cfg influencerPlannerDispatchConfig,
+	modelName string,
 	group string,
 	channel *model.Channel,
 	key string,
 ) (influencerPlannerExchange, bool, *types.NewAPIError, error) {
 	result := influencerPlannerExchange{
-		Model:     cfg.Model,
+		Model:     modelName,
 		Group:     group,
 		ChannelID: channel.Id,
 		Outcome:   "not_sent",
@@ -859,7 +994,7 @@ func influencerPlannerOpenAIChatGenerate(
 		return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
 
-	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, cfg.Model)
+	upstreamModel := resolveInfluencerPlannerUpstreamModel(channel, modelName)
 	maxTokens := cfg.MaxOutputTokens
 	if maxTokens <= 0 {
 		maxTokens = influencerMotionPlannerMaxOutputTokens

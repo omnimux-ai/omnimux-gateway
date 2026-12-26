@@ -64,8 +64,14 @@ const (
 	influencerMotionPlannerMaxOutputTokens = 16384
 )
 
-// ResolveInfluencerMotionPlannerModel returns the configured model for internal
-// motion planning, defaulting to gemini-4-hydrogen.
+// ResolveInfluencerMotionPlannerModels returns the ordered candidate models for
+// internal motion planning, defaulting to gemini-4-hydrogen.
+func ResolveInfluencerMotionPlannerModels() []string {
+	return resolveInfluencerPlannerModels(InfluencerMotionPlannerModel, influencerMotionPlannerModelEnv, influencerPlannerModelEnv)
+}
+
+// ResolveInfluencerMotionPlannerModel returns the configured primary model for
+// internal motion planning, defaulting to gemini-4-hydrogen.
 func ResolveInfluencerMotionPlannerModel() string {
 	return resolveInfluencerPlannerModel(InfluencerMotionPlannerModel, influencerMotionPlannerModelEnv, influencerPlannerModelEnv)
 }
@@ -848,14 +854,21 @@ func influencerMotionChatViaChannel(ctx context.Context, system string, content 
 		common.SysError(common.LogText("influencer planner invalid group config: %v", err))
 		return "", err
 	}
-	modelName := ResolveInfluencerMotionPlannerModel()
-	result, err := influencerPlannerChatViaChannel(ctx, modelName, group, system, content, exchangeCheck, session)
+	models := ResolveInfluencerMotionPlannerModels()
+	primaryModel := ""
+	var fallbackModels []string
+	if len(models) > 0 {
+		primaryModel = models[0]
+		fallbackModels = models[1:]
+	}
+	result, err := influencerPlannerChatViaChannel(ctx, primaryModel, group, system, content, exchangeCheck, session, fallbackModels...)
 	return result.Text, err
 }
 
-// influencerPlannerChatViaChannel calls one planner model strictly within a
-// single configured group via the shared multimodal planner transport.
-func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession) (influencerPlannerChatResult, error) {
+// influencerPlannerChatViaChannel calls one planner model (plus optional ordered
+// fallback models) strictly within a single configured group via the shared
+// multimodal planner transport.
+func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, system string, content []map[string]any, check func(influencerPlannerChatResult) error, session *influencerMotionPlanSession, fallbackModels ...string) (influencerPlannerChatResult, error) {
 	transportSession := session.ensureTransport()
 	validatedGroup, groupErr := validateInfluencerPlannerGroup(group)
 	if groupErr == nil {
@@ -879,6 +892,7 @@ func influencerPlannerChatViaChannel(ctx context.Context, modelName, group, syst
 	}
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
 		Model:           modelName,
+		FallbackModels:  fallbackModels,
 		Group:           group,
 		MaxRoutes:       influencerMotionPlannerMaxRoutes,
 		Protocol:        influencerPlannerProtocolForModel(modelName),

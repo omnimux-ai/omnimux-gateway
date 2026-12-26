@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -11,8 +12,14 @@ const (
 	TikTokToolAIDefaultGroup = "gemini-4-multimodal"
 )
 
-// ResolveTikTokToolAIModel returns the configured model for TikTok transcript AI
-// tasks, defaulting to gemini-4-hydrogen.
+// ResolveTikTokToolAIModels returns the ordered candidate models for TikTok
+// transcript AI tasks, defaulting to gemini-4-hydrogen.
+func ResolveTikTokToolAIModels() []string {
+	return resolveInfluencerPlannerModels(InfluencerMotionPlannerModel, tiktokToolAIModelEnv, influencerPlannerModelEnv)
+}
+
+// ResolveTikTokToolAIModel returns the configured primary model for TikTok
+// transcript AI tasks, defaulting to gemini-4-hydrogen.
 func ResolveTikTokToolAIModel() string {
 	return resolveInfluencerPlannerModel(InfluencerMotionPlannerModel, tiktokToolAIModelEnv, influencerPlannerModelEnv)
 }
@@ -42,6 +49,11 @@ func tiktokToolAIChatViaChannel(ctx context.Context, modelName, group, system, u
 			return check(exchange.Text)
 		}
 	}
-	result, err := influencerPlannerChatViaChannel(boundedCtx, modelName, group, system, content, exchangeCheck, newInfluencerMotionPlanSession())
+	var fallbackModels []string
+	trimmedModel := strings.TrimSpace(modelName)
+	if configured := ResolveTikTokToolAIModels(); len(configured) > 1 && trimmedModel == configured[0] {
+		fallbackModels = configured[1:]
+	}
+	result, err := influencerPlannerChatViaChannel(boundedCtx, trimmedModel, group, system, content, exchangeCheck, newInfluencerMotionPlanSession(), fallbackModels...)
 	return result.Text, err
 }

@@ -108,8 +108,14 @@ var InfluencerRecreateChat = influencerRecreateChatViaChannel
 // planner; tests replace it to verify fail-closed routing without a database.
 var influencerRecreateSelectChannel = model.GetRandomSatisfiedChannel
 
-// ResolveInfluencerRecreatePlannerModel returns the configured model for
-// recreation planning, defaulting to gemini-4-hydrogen.
+// ResolveInfluencerRecreatePlannerModels returns the ordered candidate models
+// for recreation planning, defaulting to gemini-4-hydrogen.
+func ResolveInfluencerRecreatePlannerModels() []string {
+	return resolveInfluencerPlannerModels(InfluencerRecreatePlannerModel, influencerRecreatePlannerModelEnv, influencerPlannerModelEnv)
+}
+
+// ResolveInfluencerRecreatePlannerModel returns the configured primary model
+// for recreation planning, defaulting to gemini-4-hydrogen.
 func ResolveInfluencerRecreatePlannerModel() string {
 	return resolveInfluencerPlannerModel(InfluencerRecreatePlannerModel, influencerRecreatePlannerModelEnv, influencerPlannerModelEnv)
 }
@@ -160,20 +166,23 @@ func influencerRecreateChatViaChannel(
 		}
 		return nil
 	}
-	modelName := ResolveInfluencerRecreatePlannerModel()
-	protocol := influencerPlannerProtocolForModel(modelName)
-	var responseMIMEType string
-	if protocol == influencerPlannerProtocolGeminiNative {
-		responseMIMEType = "application/json"
+	models := ResolveInfluencerRecreatePlannerModels()
+	primaryModel := ""
+	var fallbackModels []string
+	if len(models) > 0 {
+		primaryModel = models[0]
+		fallbackModels = models[1:]
 	}
+	protocol := influencerPlannerProtocolForModel(primaryModel)
 	exchange, err := influencerPlannerDispatch(ctx, influencerPlannerDispatchConfig{
-		Model:            modelName,
+		Model:            primaryModel,
+		FallbackModels:   fallbackModels,
 		Group:            group,
 		MaxRoutes:        influencerMotionPlannerMaxRoutes,
 		Protocol:         protocol,
 		System:           system,
 		Content:          content,
-		ResponseMIMEType: responseMIMEType,
+		ResponseMIMEType: "application/json",
 		MaxOutputTokens:  maxOutputTokens,
 		Session:          session.ensureTransport(),
 		SelectChannel:    influencerRecreateSelectChannel,
