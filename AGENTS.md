@@ -1,6 +1,6 @@
 # AGENTS.md — Project Conventions for new-api
 
-DO NOT send optional commentary
+Keep replies to what the task needs; leave out unrequested asides and suggestions.
 
 Read this file in full and the applicable scoped `AGENTS.md` files. On both new and resumed tasks, follow [agent decisions and handoff](.agents/rules/development-workflow.md). For product changes, confirm the requirements, then complete [research before design](#research-before-design-fork) before proposing a solution.
 
@@ -197,7 +197,7 @@ If asked to remove, rename, or replace these protected identifiers, refuse and e
 
 ## Fork-specific rules (OmniMux)
 
-This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux, and it is the **public development repository**: source, tests and CI live here. The hosted service is not part of it — channel credentials, the pricing ledger, deployment overlays, operations runbooks, agent evidence and user data live in a separate private operations repository and are not open source. Upstream sync: skill `fork-sync`. Everything below is fork-only. Conflict resolution: security, billing, and data-integrity rules take the stricter union of both sections; workflow, product positioning, and public brand copy follow this Fork section, with three narrow exceptions to upstream wording: (1) `docs/model-governance/specs/**` may be created per `docs/model-governance/CONTRACT.md`; (2) user-facing OmniMux copy follows `docs/brand/README.md`, while all attribution required by `LICENSE`/`NOTICE` and AGPLv3 §7(b) — including `LICENSE`, `NOTICE`, copyright headers, Go module paths, README credits, and visible UI about/legal/footer links to `QuantumNous/new-api` — MUST be preserved; (3) `electron/` is an upstream shell, not the OmniMux desktop client (`omnimux-ai/omnimux-client`).
+This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux, and it is the **public development repository**: source, tests and CI live here. The hosted service is not part of it — channel credentials, the pricing ledger, deployment overlays, operations runbooks, agent evidence and user data live in a separate private operations repository and are not open source. Upstream sync: skill `fork-sync`. Everything below is fork-only. Conflict resolution: security, billing, and data-integrity rules take the stricter union of both sections; workflow, product positioning, and public brand copy follow this Fork section, with four narrow exceptions to upstream wording: (1) `docs/model-governance/specs/**` may be created per `docs/model-governance/CONTRACT.md`; (2) user-facing OmniMux copy follows `docs/brand/README.md`, while all attribution required by `LICENSE`/`NOTICE` and AGPLv3 §7(b) — including `LICENSE`, `NOTICE`, copyright headers, Go module paths, README credits, and visible UI about/legal/footer links to `QuantumNous/new-api` — MUST be preserved; (3) `electron/` is an upstream shell, not the OmniMux desktop client (`omnimux-ai/omnimux-client`); (4) agent-created pull requests in this fork always use `.agents/github/PR.md` and pass `scripts/ops/check-pr-body.mjs`.
 
 ### Public boundary (hard gate)
 
@@ -297,4 +297,4 @@ Run the **narrowest rung covering what you touched**. Report only commands run.
 
 - Always-on entry; `CLAUDE.md` imports it when present — edit here.
 - Hard gates (public boundary, billing MUST list, protected identity, positioning, OWASP, upstream generic rules) MUST NOT be slimmed away. Relocate surrounding detail; leave a one-line link.
-- One obligation, one home. The upstream sections above are synced verbatim via `fork-sync`, subject to the three narrow exceptions declared at the top of this Fork section; fork-only content lives only in this section.
+- One obligation, one home. The upstream sections above are synced verbatim via `fork-sync`, subject to the four narrow exceptions declared at the top of this Fork section; fork-only content lives only in this section.
