@@ -84,20 +84,26 @@ export function Channels() {
 
   return (
     <ChannelsProvider>
-      <SectionPageLayout fixedContent>
-        <SectionPageLayout.Title>
-          <span className='flex min-w-0 items-center gap-2'>
-            <span className='truncate'>{t('Channels')}</span>
-            {retryBadge}
-          </span>
-        </SectionPageLayout.Title>
-        <SectionPageLayout.Actions>
-          <ChannelsPrimaryButtons />
-        </SectionPageLayout.Actions>
-        <SectionPageLayout.Content>
-          <ChannelsTable />
-        </SectionPageLayout.Content>
-      </SectionPageLayout>
+      {/* Let the shared header wrap at the title's natural width before truncating it. */}
+      <div className='contents [--channel-target:max(2.25rem,var(--spacing)*8)] [&_div:has(>[data-channel-actions])]:max-w-full [&_div:has(>h2>[data-channel-title])]:basis-auto [@media(max-width:640px)]:[--channel-target:max(2.75rem,var(--spacing)*11)]'>
+        <SectionPageLayout fixedContent>
+          <SectionPageLayout.Title>
+            <span
+              data-channel-title
+              className='flex min-w-0 flex-wrap items-center gap-2'
+            >
+              <span className='truncate'>{t('Channels')}</span>
+              {retryBadge}
+            </span>
+          </SectionPageLayout.Title>
+          <SectionPageLayout.Actions>
+            <ChannelsPrimaryButtons />
+          </SectionPageLayout.Actions>
+          <SectionPageLayout.Content>
+            <ChannelsTable />
+          </SectionPageLayout.Content>
+        </SectionPageLayout>
+      </div>
 
       <ChannelsDialogs />
     </ChannelsProvider>

@@ -105,48 +105,47 @@ export function ChannelsPrimaryButtons() {
   }
 
   return (
-    <>
-      <div className='flex items-center gap-2'>
-        {/* Desktop: Toggle switches visible */}
-        <div className='hidden items-center gap-2 rounded-md border px-3 py-1.5 sm:flex'>
-          <ListChecks className='text-muted-foreground h-4 w-4' />
-          <Label
-            htmlFor='channel-batch-mode'
-            className='cursor-pointer text-sm'
-          >
-            {t('Batch Operations')}
-          </Label>
-          <Switch
-            id='channel-batch-mode'
-            checked={batchMode}
-            onCheckedChange={handleBatchModeToggle}
-          />
-        </div>
+    <div
+      data-channel-actions
+      className='flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2'
+    >
+      <div className='hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 lg:flex'>
+        <ListChecks className='text-muted-foreground h-4 w-4' />
+        <Label htmlFor='channel-batch-mode' className='cursor-pointer text-sm'>
+          {t('Batch Operations')}
+        </Label>
+        <Switch
+          id='channel-batch-mode'
+          checked={batchMode}
+          onCheckedChange={handleBatchModeToggle}
+        />
+      </div>
 
-        <div className='hidden items-center gap-2 rounded-md border px-3 py-1.5 sm:flex'>
-          <Tags className='text-muted-foreground h-4 w-4' />
-          <Label htmlFor='tag-mode' className='cursor-pointer text-sm'>
-            {t('Tag Mode')}
-          </Label>
-          <Switch
-            id='tag-mode'
-            checked={enableTagMode}
-            onCheckedChange={handleTagModeToggle}
-          />
-        </div>
+      <div className='hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 lg:flex'>
+        <Tags className='text-muted-foreground h-4 w-4' />
+        <Label htmlFor='tag-mode' className='cursor-pointer text-sm'>
+          {t('Tag Mode')}
+        </Label>
+        <Switch
+          id='tag-mode'
+          checked={enableTagMode}
+          onCheckedChange={handleTagModeToggle}
+        />
+      </div>
 
-        <div className='hidden items-center gap-2 rounded-md border px-3 py-1.5 sm:flex'>
-          <SortAsc className='text-muted-foreground h-4 w-4' />
-          <Label htmlFor='id-sort' className='cursor-pointer text-sm'>
-            {t('Sort by ID')}
-          </Label>
-          <Switch
-            id='id-sort'
-            checked={idSort}
-            onCheckedChange={handleIdSortToggle}
-          />
-        </div>
+      <div className='hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 lg:flex'>
+        <SortAsc className='text-muted-foreground h-4 w-4' />
+        <Label htmlFor='id-sort' className='cursor-pointer text-sm'>
+          {t('Sort by ID')}
+        </Label>
+        <Switch
+          id='id-sort'
+          checked={idSort}
+          onCheckedChange={handleIdSortToggle}
+        />
+      </div>
 
+      <div className='flex shrink-0 items-center gap-2'>
         {/* Create Channel */}
         <Tooltip>
           <TooltipTrigger render={<span className='inline-flex' />}>
@@ -158,7 +157,7 @@ export function ChannelsPrimaryButtons() {
               }}
               size='sm'
               disabled={!canEditSensitive}
-              className='max-sm:h-11'
+              className='min-h-(--channel-target) max-sm:h-11'
             >
               <Plus className='h-4 w-4' />
               <span className='max-sm:hidden'>{t('Create Channel')}</span>
@@ -177,7 +176,11 @@ export function ChannelsPrimaryButtons() {
           <DropdownMenuTrigger
             aria-label={t('More actions')}
             render={
-              <Button variant='outline' size='sm' className='max-sm:size-11' />
+              <Button
+                variant='outline'
+                size='sm'
+                className='min-h-(--channel-target) min-w-(--channel-target) max-sm:size-11'
+              />
             }
           >
             <MoreHorizontal className='size-4' aria-hidden />
@@ -186,9 +189,8 @@ export function ChannelsPrimaryButtons() {
             align='end'
             className='w-56 max-sm:[&_[role^=menuitem]]:min-h-11'
           >
-            {/* Mobile-only: toggle switches */}
             <DropdownMenuCheckboxItem
-              className='sm:hidden'
+              className='lg:hidden'
               checked={batchMode}
               onCheckedChange={handleBatchModeToggle}
             >
@@ -197,7 +199,7 @@ export function ChannelsPrimaryButtons() {
             </DropdownMenuCheckboxItem>
 
             <DropdownMenuCheckboxItem
-              className='sm:hidden'
+              className='lg:hidden'
               checked={enableTagMode}
               onCheckedChange={handleTagModeToggle}
             >
@@ -206,7 +208,7 @@ export function ChannelsPrimaryButtons() {
             </DropdownMenuCheckboxItem>
 
             <DropdownMenuCheckboxItem
-              className='sm:hidden'
+              className='lg:hidden'
               checked={idSort}
               onCheckedChange={handleIdSortToggle}
             >
@@ -214,7 +216,7 @@ export function ChannelsPrimaryButtons() {
               {t('Sort by ID')}
             </DropdownMenuCheckboxItem>
 
-            <DropdownMenuSeparator className='sm:hidden' />
+            <DropdownMenuSeparator className='lg:hidden' />
 
             <DropdownMenuItem
               onClick={() => {
@@ -334,6 +336,6 @@ export function ChannelsPrimaryButtons() {
           }
         }}
       />
-    </>
+    </div>
   )
 }
