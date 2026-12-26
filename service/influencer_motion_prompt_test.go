@@ -19,7 +19,9 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -262,7 +264,7 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		"以上文字仅作动作对照，时序、幅度与转身方向与@视频1冲突时以@视频1逐帧为准。",
 		"成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底",
 		"轻抿浅笑 / 微张唇轻对口型",
-		"贴纸或水印遮挡处保持平整连续衣物面料，不凭空添补蝴蝶结、徽章等贴片装饰",
+		"贴纸或水印遮挡处保持平整连续衣物面料，严禁残留轮廓或添补多余装饰贴片",
 	}
 	for _, clause := range v41Clauses {
 		assert.Contains(t, influencerMotionDepthJointSystem, clause)
@@ -1763,5 +1765,347 @@ func TestInfluencerMotionFetchStatusClassification(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorIs(t, err, context.Canceled)
 		assert.False(t, errors.Is(err, ErrInfluencerMotionReferenceUnavailable))
+	})
+}
+
+func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
+	t.Run("rewrites concrete sticker negation clauses while preserving garment descriptions and trailing clauses", func(t *testing.T) {
+		cases := []struct {
+			name string
+			in   string
+			want string
+		}{
+			{
+				name: "concrete sticker negations and trailing text",
+				in:   "领口系着米色蝴蝶结丝带，腰侧无兔耳文字贴纸且衣物平整，不凭空添补蝴蝶结、徽章等贴片装饰以及额外金属扣，严禁出现蝴蝶结贴纸，无粉色兔耳造型文字贴纸但保持自然笑容，避免出现卡通贴纸。",
+				want: "领口系着米色蝴蝶结丝带，腰侧无贴纸水印与多余贴片装饰且衣物平整，无贴纸水印与多余贴片装饰以及额外金属扣，无贴纸水印与多余贴片装饰但保持自然笑容，无贴纸水印与多余贴片装饰。",
+			},
+			{
+				name: "positive garments with 无袖 无领 不含 不带 无",
+				in:   "身穿白色无袖连衣裙配蝴蝶结，无袖蝴蝶结连衣裙，无领针织衫胸口饰有爱心纽扣，无袖上衣印有卡通图案，不带帽兜的猫耳连帽卫衣，不含亮片的爱心毛衣，身穿无徽章的深蓝色外套，无兔耳发箍的长发女孩，不出现人物的墙上挂着卡通画。",
+				want: "身穿白色无袖连衣裙配蝴蝶结，无袖蝴蝶结连衣裙，无领针织衫胸口饰有爱心纽扣，无袖上衣印有卡通图案，不带帽兜的猫耳连帽卫衣，不含亮片的爱心毛衣，身穿无徽章的深蓝色外套，无兔耳发箍的长发女孩，不出现人物的墙上挂着卡通画。",
+			},
+			{
+				name: "abstract sticker phrase and 无袖 prefix before sticker left untouched",
+				in:   "无多余贴纸水印，无袖上衣贴着可爱卡通贴纸。",
+				want: "无多余贴纸水印，无袖上衣贴着可爱卡通贴纸。",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				draft := "【素材分工】@视频1驱动动作，@图片1锁定人物。\n" +
+					"【主体与服饰】" + tc.in + "\n" +
+					"【场景与光线】户外阴天漫射光。\n" +
+					"【首帧与动作时间轴】全程同步@视频1。\n" +
+					"【画质、声音与锁定项】本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+				got, err := GuardInfluencerMotionDepthPrompt(draft)
+				require.NoError(t, err)
+				assert.Contains(t, got, "【主体与服饰】"+tc.want)
+			})
+		}
+	})
+
+	t.Run("leaves clean prompts unchanged", func(t *testing.T) {
+		clean := "【素材分工】@视频1驱动动作，@图片1锁定人物。\n" +
+			"【主体与服饰】身穿浅绿色连衣裙，衣物表面平整连续。\n" +
+			"【场景与光线】阴天户外自然光。\n" +
+			"【首帧与动作时间轴】同步@视频1动作。\n" +
+			"【画质、声音与锁定项】本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+		got, err := GuardInfluencerMotionDepthPrompt(clean)
+		require.NoError(t, err)
+		assert.Equal(t, clean, got)
+	})
+
+	t.Run("motion_depth_joint prompt carries upgraded schema without concrete negative examples or middle dots", func(t *testing.T) {
+		assert.Contains(t, influencerMotionDepthJointSystem, "lighting_and_optical_events")
+		assert.Contains(t, influencerMotionDepthJointSystem, "overlay_artifacts")
+		assert.Contains(t, influencerMotionDepthJointSystem, "opening_glitch_sec")
+		assert.NotContains(t, influencerMotionDepthJointSystem, "蝴蝶结、徽章")
+		assert.NotContains(t, influencerMotionDepthJointSystem, "·")
+	})
+}
+
+func TestMotionMannequinDriverHeaderAndPromptAdaptation(t *testing.T) {
+	oldClient, oldValidate, oldStore := influencerMotionDepthHTTPClient, influencerMotionDepthValidateURL, influencerMotionDepthStore
+	t.Cleanup(func() {
+		influencerMotionDepthHTTPClient = oldClient
+		influencerMotionDepthValidateURL = oldValidate
+		influencerMotionDepthStore = oldStore
+	})
+	var sendHeader string
+	mp4Bytes := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x01, 0x02}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		if sendHeader != "" {
+			w.Header().Set("X-Motion-Driver", sendHeader)
+		}
+		_, _ = w.Write(mp4Bytes)
+	}))
+	defer srv.Close()
+	influencerMotionDepthHTTPClient = func() *http.Client { return srv.Client() }
+	influencerMotionDepthValidateURL = func(string) error { return nil }
+	influencerMotionDepthStore = func(_ context.Context, _ int, _ []byte) (string, func(), error) {
+		return "https://files.example/mannequin.mp4", func() {}, nil
+	}
+	t.Setenv("INFLUENCER_MOTION_DEPTH_URL", srv.URL)
+
+	for _, tc := range []struct {
+		header string
+		want   string
+	}{
+		{header: "mannequin", want: MotionDriverMannequin},
+		{header: "mannequin_25d", want: MotionDriverMannequin},
+		{header: "MANNEQUIN_3D_HEAD", want: MotionDriverMannequin},
+		{header: "pose", want: MotionDriverPose},
+		{header: "", want: MotionDriverDepth},
+	} {
+		sendHeader = tc.header
+		var gotDriver string
+		ctx := WithInfluencerMotionDepthOptions(context.Background(), InfluencerMotionDepthOptions{
+			DriverOut: &gotDriver,
+		})
+		_, _, err := ConvertInfluencerMotionDepthVideo(ctx, 41, "https://files.example/in.mp4")
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, gotDriver, "header=%q", tc.header)
+	}
+
+	basePrompt := "【素材分工】\n采用深度运动交换模式，遵循灰度深度视频动作。\n\n" +
+		"【主体与服饰】\n人物锁定@图片1。\n\n" +
+		"【场景与光线】\n室内柔和自然光。\n\n" +
+		"【首帧与动作时间轴】\n同步灰度深度动作与深度轮廓和深度图。\n\n" +
+		"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。"
+	adapted := AdaptInfluencerMotionPromptForMannequinDriver(basePrompt)
+	assert.Contains(t, adapted, "哑光纯白人偶动作驱动视频")
+	assert.Contains(t, adapted, "严禁出现纯白石膏人偶质感或纯色驱动背景")
+	assert.Contains(t, adapted, "成片为真实实拍画面，严禁出现纯白石膏人偶轮廓或纯色驱动背景。")
+	assert.NotContains(t, adapted, "白模动作图白模轮廓")
+	assert.NotContains(t, adapted, "驱动黑底")
+	assert.Contains(t, adapted, "白模动作")
+	assert.NotContains(t, adapted, "灰度深度")
+	assert.NotContains(t, adapted, "深度轮廓")
+	assert.NotContains(t, adapted, "深度图")
+	assert.NotContains(t, adapted, "无面孔")
+	assert.NotContains(t, adapted, "假人头")
+	assert.NotContains(t, adapted, "·")
+	assert.False(t, ScreenInfluencerMotionModeration(adapted).HighRisk)
+	styled, ok := AdaptInfluencerMotionPromptForStyleVideo(adapted, MotionDriverMannequin)
+	require.True(t, ok)
+	guarded, guardErr := GuardInfluencerMotionDepthPrompt(styled)
+	require.NoError(t, guardErr)
+	assert.Equal(t, styled, guarded)
+}
+
+func TestPlanInfluencerMotionDepthPromptCache(t *testing.T) {
+	resetInfluencerMotionPlanCache()
+	prevChat := InfluencerMotionChat
+	prevFetch := influencerMotionFetchMedia
+	prevPrepare := influencerMotionPrepareVideo
+	t.Cleanup(func() {
+		InfluencerMotionChat = prevChat
+		influencerMotionFetchMedia = prevFetch
+		influencerMotionPrepareVideo = prevPrepare
+		resetInfluencerMotionPlanCache()
+	})
+	t.Setenv(influencerMotionPlannerGroupEnv, "inf-planner-multimodal")
+
+	validReply := `{"final_prompt":"【素材分工】@视频1驱动动作，@图片1锁定人物。\n【主体与服饰】身穿白衬衫。\n【场景与光线】户外阴天漫射光。\n【首帧与动作时间轴】同步@视频1。\n【画质、声音与锁定项】本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"}`
+	var chatCalls, fetchCalls int
+	InfluencerMotionChat = func(_ context.Context, _ string, _ []map[string]any, check func(string) error, _ *influencerMotionPlanSession) (string, error) {
+		chatCalls++
+		if check != nil {
+			require.NoError(t, check(validReply))
+		}
+		return validReply, nil
+	}
+	influencerMotionFetchMedia = func(_ context.Context, u string, _ int64) ([]byte, error) {
+		fetchCalls++
+		if strings.HasSuffix(u, ".mp4") {
+			return []byte("video-bytes-v1"), nil
+		}
+		return []byte("image-bytes-v1"), nil
+	}
+	influencerMotionPrepareVideo = func(_ context.Context, raw []byte) ([]byte, error) {
+		return raw, nil
+	}
+
+	t.Run("pre-download hit via VideoSHA256 and PublicCatalogVideo URI, tenant isolation, and input sensitivity", func(t *testing.T) {
+		resetInfluencerMotionPlanCache()
+		chatCalls, fetchCalls = 0, 0
+		base := InfluencerMotionPlanInput{
+			UserID:             101,
+			VideoURL:           "https://files.example/frozen/clip.mp4",
+			SourceVideoURL:     "https://cdn.example/templates/look1.mp4",
+			VideoSHA256:        "abc123",
+			PublicCatalogVideo: true,
+			DurationSec:        8,
+			ImageURLs:          []string{"https://files.example/char.png"},
+			ImageTags:          []string{"角色"},
+		}
+		first, err := PlanInfluencerMotionDepthPrompt(context.Background(), base)
+		require.NoError(t, err)
+		assert.False(t, first.CacheHit)
+		assert.Equal(t, 1, chatCalls)
+		assert.Equal(t, 2, fetchCalls)
+
+		// Exact repeat hits pre-download SHA256 key and skips both fetch and chat.
+		second, err := PlanInfluencerMotionDepthPrompt(context.Background(), base)
+		require.NoError(t, err)
+		assert.True(t, second.CacheHit)
+		assert.Equal(t, first.Prompt, second.Prompt)
+		assert.Equal(t, 1, chatCalls)
+		assert.Equal(t, 2, fetchCalls)
+
+		// Public catalog URI hit with empty SHA256 also skips download and chat.
+		uriHitIn := base
+		uriHitIn.VideoSHA256 = ""
+		third, err := PlanInfluencerMotionDepthPrompt(context.Background(), uriHitIn)
+		require.NoError(t, err)
+		assert.True(t, third.CacheHit)
+		assert.Equal(t, 1, chatCalls)
+		assert.Equal(t, 2, fetchCalls)
+
+		// Strict tenant isolation: different UserID misses even for PublicCatalogVideo.
+		otherUser := base
+		otherUser.UserID = 202
+		fourth, err := PlanInfluencerMotionDepthPrompt(context.Background(), otherUser)
+		require.NoError(t, err)
+		assert.False(t, fourth.CacheHit)
+		assert.Equal(t, 2, chatCalls)
+
+		// Changing tags, user prompt, image URL, duration, image order, or planner model misses.
+		twoImg := base
+		twoImg.ImageURLs = []string{"https://files.example/a.png", "https://files.example/b.png"}
+		twoImg.ImageTags = []string{"角色", "服装"}
+		r1, err := PlanInfluencerMotionDepthPrompt(context.Background(), twoImg)
+		require.NoError(t, err)
+		assert.False(t, r1.CacheHit)
+		twoImgSwapped := twoImg
+		twoImgSwapped.ImageURLs = []string{"https://files.example/b.png", "https://files.example/a.png"}
+		r2, err := PlanInfluencerMotionDepthPrompt(context.Background(), twoImgSwapped)
+		require.NoError(t, err)
+		assert.False(t, r2.CacheHit)
+		callsBeforeModel := chatCalls
+		for _, mutate := range []func(*InfluencerMotionPlanInput){
+			func(in *InfluencerMotionPlanInput) { in.ImageTags = []string{"定妆锚点"} },
+			func(in *InfluencerMotionPlanInput) { in.UserPrompt = "暖黄夕阳" },
+			func(in *InfluencerMotionPlanInput) { in.ImageURLs = []string{"https://files.example/char2.png"} },
+			func(in *InfluencerMotionPlanInput) { in.DurationSec = 10 },
+		} {
+			variant := base
+			mutate(&variant)
+			res, varErr := PlanInfluencerMotionDepthPrompt(context.Background(), variant)
+			require.NoError(t, varErr)
+			assert.False(t, res.CacheHit)
+		}
+		assert.Equal(t, callsBeforeModel+4, chatCalls)
+
+		t.Setenv(influencerMotionPlannerModelEnv, "gemini-4-argon")
+		modelVariant, err := PlanInfluencerMotionDepthPrompt(context.Background(), base)
+		require.NoError(t, err)
+		assert.False(t, modelVariant.CacheHit)
+		assert.Equal(t, callsBeforeModel+5, chatCalls)
+
+		// UserID <= 0 disables cache read/write completely.
+		for _, badUID := range []int{0, -1} {
+			anon := base
+			anon.UserID = badUID
+			res, anonErr := PlanInfluencerMotionDepthPrompt(context.Background(), anon)
+			require.NoError(t, anonErr)
+			assert.False(t, res.CacheHit)
+		}
+		assert.Equal(t, callsBeforeModel+7, chatCalls)
+	})
+
+	t.Run("post-download SHA256 hit and env toggle disable", func(t *testing.T) {
+		resetInfluencerMotionPlanCache()
+		chatCalls, fetchCalls = 0, 0
+		in := InfluencerMotionPlanInput{
+			UserID:      303,
+			VideoURL:    "https://files.example/signed/a.mp4?token=1",
+			DurationSec: 8,
+			ImageURLs:   []string{"https://files.example/char.png"},
+		}
+		first, err := PlanInfluencerMotionDepthPrompt(context.Background(), in)
+		require.NoError(t, err)
+		assert.False(t, first.CacheHit)
+		assert.Equal(t, 1, chatCalls)
+
+		inRotated := in
+		inRotated.VideoURL = "https://files.example/signed/a.mp4?token=2"
+		second, err := PlanInfluencerMotionDepthPrompt(context.Background(), inRotated)
+		require.NoError(t, err)
+		assert.True(t, second.CacheHit)
+		assert.Equal(t, 1, chatCalls)
+		assert.Equal(t, 3, fetchCalls, "second call fetches video bytes to compute SHA256, then skips image fetch and LLM")
+
+		t.Setenv(influencerMotionPlanCacheEnabledEnv, "false")
+		disabled, err := PlanInfluencerMotionDepthPrompt(context.Background(), inRotated)
+		require.NoError(t, err)
+		assert.False(t, disabled.CacheHit)
+		assert.Equal(t, 2, chatCalls)
+	})
+
+	t.Run("redis stores 7d TTL for public catalog, round-trips hits, and falls back on corrupt entries", func(t *testing.T) {
+		resetInfluencerMotionPlanCache()
+		chatCalls, fetchCalls = 0, 0
+		mr := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		prevRDB, prevEnabled := common.RDB, common.RedisEnabled
+		common.RDB, common.RedisEnabled = client, true
+		t.Cleanup(func() {
+			common.RDB, common.RedisEnabled = prevRDB, prevEnabled
+			_ = client.Close()
+		})
+
+		pubIn := InfluencerMotionPlanInput{
+			UserID:             401,
+			VideoURL:           "https://files.example/frozen/pub.mp4",
+			SourceVideoURL:     "https://cdn.example/templates/pub.mp4",
+			VideoSHA256:        "pubsha",
+			PublicCatalogVideo: true,
+			DurationSec:        8,
+			ImageURLs:          []string{"https://files.example/char.png"},
+		}
+		first, err := PlanInfluencerMotionDepthPrompt(context.Background(), pubIn)
+		require.NoError(t, err)
+		assert.False(t, first.CacheHit)
+		assert.Equal(t, 1, chatCalls)
+		assert.Equal(t, 2, fetchCalls)
+
+		pubKey := influencerMotionDepthCacheKey(pubIn, ResolveInfluencerMotionPlannerModel(), "sha256:pubsha")
+		pubTTL := mr.TTL(pubKey)
+		assert.Greater(t, pubTTL, 6*24*time.Hour)
+		assert.LessOrEqual(t, pubTTL, influencerMotionPlanPublicCacheTTL)
+
+		// Second call hits Redis directly, skipping download and LLM.
+		second, err := PlanInfluencerMotionDepthPrompt(context.Background(), pubIn)
+		require.NoError(t, err)
+		assert.True(t, second.CacheHit)
+		assert.Equal(t, first.Prompt, second.Prompt)
+		assert.Equal(t, 1, chatCalls)
+		assert.Equal(t, 2, fetchCalls)
+
+		// Corrupt JSON in Redis falls back cleanly to live planning.
+		uriKey := influencerMotionDepthCacheKey(pubIn, ResolveInfluencerMotionPlannerModel(), "uri:"+pubIn.SourceVideoURL)
+		require.NoError(t, mr.Set(pubKey, "{not-json"))
+		require.NoError(t, mr.Set(uriKey, `{"prompt":"missing sections"}`))
+		rebuilt, err := PlanInfluencerMotionDepthPrompt(context.Background(), pubIn)
+		require.NoError(t, err)
+		assert.False(t, rebuilt.CacheHit)
+		assert.Equal(t, 2, chatCalls)
+
+		privIn := InfluencerMotionPlanInput{
+			UserID:      401,
+			VideoURL:    "https://files.example/frozen/priv.mp4",
+			VideoSHA256: "privsha",
+			DurationSec: 8,
+			ImageURLs:   []string{"https://files.example/char.png"},
+		}
+		_, err = PlanInfluencerMotionDepthPrompt(context.Background(), privIn)
+		require.NoError(t, err)
+		privKey := influencerMotionDepthCacheKey(privIn, ResolveInfluencerMotionPlannerModel(), "sha256:privsha")
+		privTTL := mr.TTL(privKey)
+		assert.Greater(t, privTTL, 23*time.Hour)
+		assert.LessOrEqual(t, privTTL, influencerMotionPlanCacheTTL)
 	})
 }

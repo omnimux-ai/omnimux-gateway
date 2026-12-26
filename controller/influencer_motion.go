@@ -741,6 +741,7 @@ func influencerMediaURLs(out map[string]any, primary, fallback string) ([]string
 type influencerMotionPlanDetails struct {
 	DepthEnabled    bool                             `json:"depth_enabled"`
 	DepthUsed       bool                             `json:"depth_used"`
+	PlanCacheHit    bool                             `json:"plan_cache_hit,omitempty"`
 	MotionDriver    string                           `json:"motion_driver,omitempty"`
 	StyleVideoUsed  bool                             `json:"style_video_used,omitempty"`
 	Path            string                           `json:"path,omitempty"`
@@ -855,12 +856,14 @@ func applyExplicitSilentDepthAudio(out map[string]any, task *model.Task) {
 // failures fail closed unless INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK opts in.
 func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[string]any, scanner *model.SystemTask, runnerID string) error {
 	var meta struct {
-		Mode              string   `json:"mode"`
-		Prompt            string   `json:"prompt"`
-		DurationSec       int      `json:"duration_sec"`
-		SourceDurationSec float64  `json:"source_duration_sec"`
-		ImageTags         []string `json:"subject_image_tags"`
-		CharacterType     string   `json:"subject_character_type"`
+		Mode                string   `json:"mode"`
+		Prompt              string   `json:"prompt"`
+		DurationSec         int      `json:"duration_sec"`
+		SourceDurationSec   float64  `json:"source_duration_sec"`
+		VideoURL            string   `json:"video_url"`
+		PreparedVideoSHA256 string   `json:"prepared_video_sha256"`
+		ImageTags           []string `json:"subject_image_tags"`
+		CharacterType       string   `json:"subject_character_type"`
 	}
 	if task == nil || common.UnmarshalJsonStr(task.Properties.Input, &meta) != nil || meta.Mode != "motion" {
 		return errors.New("动作规划信息不可读取，视频生成未开始")
@@ -889,7 +892,18 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 		return errors.New("动作规划未完成或结果待核对，视频生成未开始，不会自动重复规划")
 	}
 
-	in := service.InfluencerMotionPlanInput{DurationSec: meta.DurationSec, ImageTags: meta.ImageTags, UserPrompt: meta.Prompt, VideoURL: videos[0], ImageURLs: images}
+	_, _, publicCatalogVideo := referencetemplates.IsTrustedTemplateAssetURL(meta.VideoURL)
+	in := service.InfluencerMotionPlanInput{
+		UserID:             task.UserId,
+		DurationSec:        meta.DurationSec,
+		ImageTags:          meta.ImageTags,
+		UserPrompt:         meta.Prompt,
+		VideoURL:           videos[0],
+		SourceVideoURL:     meta.VideoURL,
+		VideoSHA256:        meta.PreparedVideoSHA256,
+		PublicCatalogVideo: publicCatalogVideo,
+		ImageURLs:          images,
+	}
 	allowFallback := influencerMotionAllowStaticFallback()
 	detailsObj := influencerMotionPlanDetails{
 		DepthEnabled:    influencerMotionDepthEnabled() && task.UserId > 0,
@@ -959,8 +973,11 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 			detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
 			if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
 				finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
-				if motionDriver == service.MotionDriverPose {
+				switch motionDriver {
+				case service.MotionDriverPose:
 					finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
+				case service.MotionDriverMannequin:
+					finalPrompt = service.AdaptInfluencerMotionPromptForMannequinDriver(finalPrompt)
 				}
 				if strings.TrimSpace(styleVideoURL) != "" {
 					if styledPrompt, applied := service.AdaptInfluencerMotionPromptForStyleVideo(finalPrompt, motionDriver); applied {
@@ -976,6 +993,7 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 					}
 				}
 				detailsObj.DepthUsed = true
+				detailsObj.PlanCacheHit = depthPlan.CacheHit
 				detailsObj.MotionDriver = motionDriver
 				detailsObj.Path = model.GenerationMotionPathDepth
 				detailsObj.DepthOutcome = "received"

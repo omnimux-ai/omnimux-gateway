@@ -27,8 +27,9 @@ const (
 	influencerMotionDepthMaxTimeoutSec     = 600
 	influencerMotionDepthStoragePrefix     = model.InternalUploadPathInfluencerReferenceDepth + "/"
 
-	MotionDriverDepth = "depth"
-	MotionDriverPose  = "pose"
+	MotionDriverDepth     = "depth"
+	MotionDriverPose      = "pose"
+	MotionDriverMannequin = "mannequin"
 )
 
 // InfluencerMotionDepthOptions toggles Wholebody-guided head/hair decoupling and
@@ -317,9 +318,12 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 	}
 
 	if opts.DriverOut != nil {
-		if strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-Motion-Driver")), MotionDriverPose) {
+		switch strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Motion-Driver"))) {
+		case MotionDriverPose:
 			*opts.DriverOut = MotionDriverPose
-		} else {
+		case MotionDriverMannequin, "mannequin_25d", "mannequin_3d_head":
+			*opts.DriverOut = MotionDriverMannequin
+		default:
 			*opts.DriverOut = MotionDriverDepth
 		}
 	}

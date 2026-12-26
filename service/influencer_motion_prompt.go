@@ -85,11 +85,15 @@ func ResolveInfluencerMotionPlannerGroup() (string, error) {
 // InfluencerMotionPlanInput is everything the planner may read. VideoURL is
 // the frozen reference clip; images keep the caller's order (image 1 = 图片1).
 type InfluencerMotionPlanInput struct {
-	VideoURL    string
-	DurationSec int
-	ImageURLs   []string
-	ImageTags   []string
-	UserPrompt  string
+	UserID             int
+	VideoURL           string
+	SourceVideoURL     string
+	VideoSHA256        string
+	PublicCatalogVideo bool
+	DurationSec        int
+	ImageURLs          []string
+	ImageTags          []string
+	UserPrompt         string
 }
 
 // InfluencerMotionPlan is the planner's accepted result plus credential-free
@@ -97,6 +101,7 @@ type InfluencerMotionPlanInput struct {
 type InfluencerMotionPlan struct {
 	Prompt          string
 	NegationRemoved bool
+	CacheHit        bool
 	Traces          []InfluencerPlannerTrace
 }
 
@@ -313,12 +318,44 @@ var influencerMotionDepthSections = []string{
 	"【画质、声音与锁定项】",
 }
 
+var (
+	influencerMotionStickerNegationRe = regexp.MustCompile(`(?:(?:严禁|禁止|避免)(?:出现|添补|带入)|不凭空添补|不添补|不含|不带|无)[^，,。；;\n【】的且但并]{0,18}(?:贴纸|贴片|标签|水印|徽标)(?:装饰|水印|贴纸|贴片|标签|徽标)*`)
+	influencerMotionStickerMotifs     = []string{"兔耳", "兔子", "猫耳", "熊耳", "蝴蝶结", "徽章", "爱心", "卡通", "昵称", "花字"}
+	influencerMotionGarmentNoPrefixes = []string{"无袖", "无领", "无肩", "无痕", "无框", "无缝"}
+	influencerMotionDupStickerSafeRe  = regexp.MustCompile(`无贴纸水印与多余贴片装饰(?:[，,；;、\s]*无贴纸水印与多余贴片装饰)+`)
+)
+
+// sanitizeInfluencerMotionStickerNegations rewrites negative clauses that name
+// concrete sticker/motif shapes paired with an overlay noun into abstract
+// positive wording so downstream video models do not hallucinate the named
+// patch onto clothing or backgrounds while preserving garment descriptions.
+func sanitizeInfluencerMotionStickerNegations(prompt string) string {
+	if !influencerMotionStickerNegationRe.MatchString(prompt) {
+		return prompt
+	}
+	cleaned := influencerMotionStickerNegationRe.ReplaceAllStringFunc(prompt, func(match string) string {
+		for _, prefix := range influencerMotionGarmentNoPrefixes {
+			if strings.HasPrefix(match, prefix) {
+				return match
+			}
+		}
+		for _, motif := range influencerMotionStickerMotifs {
+			if strings.Contains(match, motif) {
+				return "无贴纸水印与多余贴片装饰"
+			}
+		}
+		return match
+	})
+	return influencerMotionDupStickerSafeRe.ReplaceAllString(cleaned, "无贴纸水印与多余贴片装饰")
+}
+
 // GuardInfluencerMotionDepthPrompt deterministically neutralizes high-risk phrasing
 // and rejects prompts that omit/reorder any required depth-motion section or
 // contain upstream video-edit trigger words.
 func GuardInfluencerMotionDepthPrompt(prompt string) (string, error) {
 	cleaned := strings.TrimSpace(prompt)
 	cleaned, _ = NeutralizeInfluencerMotionPrompt(cleaned)
+	cleaned = sanitizeInfluencerMotionStickerNegations(cleaned)
 	if cleaned == "" || len([]rune(cleaned)) > 6000 {
 		return "", errors.New("motion depth prompt is empty or too long")
 	}
@@ -351,9 +388,35 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 		return InfluencerMotionPlan{}, fmt.Errorf("motion depth planner group config invalid: %w", err)
 	}
 
+	modelName := ResolveInfluencerMotionPlannerModel()
+	var shaKey, publicURIKey string
+	if trimmedSHA := strings.ToLower(strings.TrimSpace(in.VideoSHA256)); trimmedSHA != "" {
+		shaKey = influencerMotionDepthCacheKey(in, modelName, "sha256:"+trimmedSHA)
+	}
+	if in.PublicCatalogVideo {
+		if uriID, ok := influencerRecreateStaticVideoCacheURI(in.SourceVideoURL); ok {
+			publicURIKey = influencerMotionDepthCacheKey(in, modelName, uriID)
+		}
+	}
+	for _, key := range []string{shaKey, publicURIKey} {
+		if cached, hit := influencerMotionPlanCacheGet(ctx, key); hit {
+			if guarded, guardErr := GuardInfluencerMotionDepthPrompt(cached.Prompt); guardErr == nil {
+				return InfluencerMotionPlan{Prompt: guarded, CacheHit: true}, nil
+			}
+		}
+	}
+
 	video, err := influencerMotionFetchMedia(ctx, in.VideoURL, InfluencerVideoMaxBytes)
 	if err != nil {
 		return InfluencerMotionPlan{}, err
+	}
+	if shaKey == "" {
+		shaKey = influencerMotionDepthCacheKey(in, modelName, "sha256:"+influencerRecreateBytesSHA256Hex(video))
+		if cached, hit := influencerMotionPlanCacheGet(ctx, shaKey); hit {
+			if guarded, guardErr := GuardInfluencerMotionDepthPrompt(cached.Prompt); guardErr == nil {
+				return InfluencerMotionPlan{Prompt: guarded, CacheHit: true}, nil
+			}
+		}
 	}
 	video, err = influencerMotionPrepareVideo(ctx, video)
 	if err != nil {
@@ -418,6 +481,11 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 			GuardInfluencerMotionDepthPrompt,
 			session,
 		)
+	}
+	entry := influencerMotionCachedDepthPlan{Prompt: validatedPrompt}
+	influencerMotionPlanCacheSet(ctx, shaKey, entry, in.PublicCatalogVideo)
+	if publicURIKey != "" && publicURIKey != shaKey {
+		influencerMotionPlanCacheSet(ctx, publicURIKey, entry, true)
 	}
 	return InfluencerMotionPlan{Prompt: validatedPrompt, Traces: session.traces()}, nil
 }
@@ -1071,6 +1139,35 @@ func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
 		return poseCue + "\n" + strings.TrimLeft(rest, "\n")
 	}
 	return poseCue + "\n\n" + cleaned
+}
+
+// AdaptInfluencerMotionPromptForMannequinDriver rewrites depth-driver wording when
+// the motion sidecar selected a matte-white mannequin driver so the video model
+// ignores the solid-color driver backdrop and plaster surface while locking face
+// shape, skin tone, and default hairstyle strictly to the identity reference images.
+func AdaptInfluencerMotionPromptForMannequinDriver(prompt string) string {
+	trimmed := strings.TrimSpace(prompt)
+	if trimmed == "" {
+		return ""
+	}
+	const mannequinCue = "【素材分工】\n@视频1为纯色背景下的哑光纯白人偶动作驱动视频（仅提供三维躯干、头部朝向、手势与肢体轨迹及景别运镜，不含人脸五官、肤色或发型细节），严格跟随其动作节拍、转身方向、手势与取景运镜；人物脸型、下颌轮廓、五官、自然肤质与默认发型严格锁定@图片1与其余人物参考图。成片为真实实拍画面，严禁出现纯白石膏人偶质感或纯色驱动背景。"
+	cleaned := strings.ReplaceAll(trimmed, "灰度深度图白模轮廓或驱动黑底", "纯白石膏人偶轮廓或纯色驱动背景")
+	cleaned = strings.ReplaceAll(cleaned, "灰度深度视频", "纯白人偶动作参考视频")
+	cleaned = strings.ReplaceAll(cleaned, "灰度深度", "白模动作")
+	cleaned = strings.ReplaceAll(cleaned, "深度运动交换模式", "白模动作驱动模式")
+	cleaned = strings.ReplaceAll(cleaned, "深度视频", "白模动作参考视频")
+	cleaned = strings.ReplaceAll(cleaned, "深度轮廓", "动作参考轮廓")
+	cleaned = strings.ReplaceAll(cleaned, "深度图", "白模动作参考图")
+	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
+		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
+			return mannequinCue + "\n\n" + afterSection
+		}
+		if _, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
+			return mannequinCue + "\n\n【" + afterHeader
+		}
+		return mannequinCue + "\n" + strings.TrimLeft(rest, "\n")
+	}
+	return mannequinCue + "\n\n" + cleaned
 }
 
 // AdaptInfluencerMotionPromptForStyleVideo augments a planned five-section motion
