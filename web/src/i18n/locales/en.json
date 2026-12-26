@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
     "For content that sells,": "For content that sells,",
@@ -10108,6 +10108,21 @@
     "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout also supports cards and Apple Pay",
     "Pay {{price}}": "Pay {{price}}",
     "Pay now": "Pay now",
-    "Secured by Stripe": "Secured by Stripe"
+    "Secured by Stripe": "Secured by Stripe",
+    "Paste video link or share text": "Paste video link or share text",
+    "Extract": "Extract",
+    "Clear link": "Clear link",
+    "Cancel extraction": "Cancel extraction",
+    "Extracting…": "Extracting…",
+    "Downloading…": "Downloading…",
+    "Downloading {{percent}}%": "Downloading {{percent}}%",
+    "Checking…": "Checking…",
+    "Uploading {{percent}}%": "Uploading {{percent}}%",
+    "Insufficient balance. Please top up credits and try again.": "Insufficient balance. Please top up credits and try again.",
+    "Unsupported video link. Paste a link from a supported platform or upload a local video.": "Unsupported video link. Paste a link from a supported platform or upload a local video.",
+    "Photo posts are not supported. Paste a video link instead.": "Photo posts are not supported. Paste a video link instead.",
+    "Could not recognize a valid video link. Check the link and try again.": "Could not recognize a valid video link. Check the link and try again.",
+    "Too many requests. Please wait a moment and try again.": "Too many requests. Please wait a moment and try again.",
+    "Could not extract this video. Please check the link or upload a local file.": "Could not extract this video. Please check the link or upload a local file."
   }
 }

@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
     "For content that sells,": "Pour des contenus qui vendent,",
@@ -10108,6 +10108,21 @@
     "Stripe Checkout also supports cards and Apple Pay": "Stripe Checkout prend aussi en charge les cartes et Apple Pay",
     "Pay {{price}}": "Payer {{price}}",
     "Pay now": "Payer maintenant",
-    "Secured by Stripe": "Sécurisé par Stripe"
+    "Secured by Stripe": "Sécurisé par Stripe",
+    "Paste video link or share text": "Collez un lien vidéo ou un texte de partage",
+    "Extract": "Extraire",
+    "Clear link": "Effacer le lien",
+    "Cancel extraction": "Annuler l’extraction",
+    "Extracting…": "Extraction…",
+    "Downloading…": "Téléchargement…",
+    "Downloading {{percent}}%": "Téléchargement {{percent}} %",
+    "Checking…": "Vérification…",
+    "Uploading {{percent}}%": "Envoi {{percent}} %",
+    "Insufficient balance. Please top up credits and try again.": "Solde insuffisant. Veuillez recharger vos crédits puis réessayer.",
+    "Unsupported video link. Paste a link from a supported platform or upload a local video.": "Lien vidéo non pris en charge. Collez un lien compatible ou importez une vidéo locale.",
+    "Photo posts are not supported. Paste a video link instead.": "Les publications photo ne sont pas prises en charge. Collez un lien vidéo.",
+    "Could not recognize a valid video link. Check the link and try again.": "Lien vidéo valide introuvable. Vérifiez le lien et réessayez.",
+    "Too many requests. Please wait a moment and try again.": "Trop de requêtes. Veuillez patienter un instant avant de réessayer.",
+    "Could not extract this video. Please check the link or upload a local file.": "Impossible d’extraire cette vidéo. Vérifiez le lien ou importez un fichier local."
   }
 }

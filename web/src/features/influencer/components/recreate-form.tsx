@@ -65,6 +65,38 @@ export function RecreateForm(props: Props) {
   if (source?.kind === 'upload') previewUrl = source.url
   if (source?.kind === 'remote') previewUrl = source.previewUrl ?? source.url
   const intentPrompt = motion.recreateIntentPrompt
+  const linkLoadingInSlot =
+    props.toolHandoff?.status !== 'loading' &&
+    motion.videoPreparing &&
+    !motion.videoPickerOpen &&
+    motion.videoPreparationSource === 'link'
+  let linkLoadingLabel = t('Extracting…')
+  if (motion.videoPreparationPhase === 'downloading') {
+    linkLoadingLabel =
+      motion.videoDownloadProgress !== undefined
+        ? t('Downloading {{percent}}%', {
+            percent: Math.round(motion.videoDownloadProgress),
+          })
+        : t('Downloading…')
+  } else if (
+    motion.videoPreparationPhase === 'reading' ||
+    motion.videoPreparationPhase === 'checking'
+  ) {
+    linkLoadingLabel = t('Checking…')
+  } else if (motion.videoPreparationPhase === 'uploading') {
+    linkLoadingLabel =
+      motion.videoUploadProgress !== undefined
+        ? t('Uploading {{percent}}%', {
+            percent: Math.round(motion.videoUploadProgress),
+          })
+        : t('Uploading…')
+  }
+  let slotLoadingLabel: string | undefined
+  if (props.toolHandoff?.status === 'loading') {
+    slotLoadingLabel = props.toolHandoff.loadingLabel
+  } else if (linkLoadingInSlot) {
+    slotLoadingLabel = linkLoadingLabel
+  }
   // The clip is decomposition material only, so @ mentions resolve to the
   // caller's reference images and never to a video input.
   const mentionItems = useMemo(
@@ -96,8 +128,10 @@ export function RecreateForm(props: Props) {
             previewUrl={previewUrl}
             badge={metadata ? `${metadata.durationSec}s` : undefined}
             busy={motion.videoPreparing || props.submitting}
-            loading={props.toolHandoff?.status === 'loading'}
-            loadingLabel={props.toolHandoff?.loadingLabel}
+            loading={
+              props.toolHandoff?.status === 'loading' || linkLoadingInSlot
+            }
+            loadingLabel={slotLoadingLabel}
             loadError={
               props.toolHandoff?.status === 'failed'
                 ? props.toolHandoff.error

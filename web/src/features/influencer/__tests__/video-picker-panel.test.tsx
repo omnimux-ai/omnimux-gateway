@@ -406,4 +406,67 @@ describe('video reference picker', () => {
     await user.click(screen.getByRole('button', { name: 'Walk' }))
     expect(onSelectTask).toHaveBeenLastCalledWith(secondVideo)
   })
+
+  it('hides the link extraction bar when no handler is provided (upscale parity)', () => {
+    render(<VideoPickerPanel {...baseProps} />)
+    expect(
+      screen.queryByPlaceholderText('Paste video link or share text')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Extract' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('submits links by click or Enter, clears on success, retains text on failure, and supports clear button', async () => {
+    const user = userEvent.setup()
+    const onExtractLink = vi
+      .fn<(raw: string) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+    render(
+      <VideoPickerPanel {...baseProps} onExtractLink={onExtractLink} />
+    )
+    const input = screen.getByPlaceholderText('Paste video link or share text')
+    const submit = screen.getByRole('button', { name: 'Extract' })
+    expect(submit).toBeDisabled()
+
+    await user.type(input, '  https://v.douyin.com/bad/  ')
+    expect(submit).toBeEnabled()
+    await user.click(submit)
+    expect(onExtractLink).toHaveBeenLastCalledWith('https://v.douyin.com/bad/')
+    expect(input).toHaveValue('  https://v.douyin.com/bad/  ')
+
+    await user.click(screen.getByRole('button', { name: 'Clear link' }))
+    expect(input).toHaveValue('')
+
+    await user.type(input, 'https://v.douyin.com/ok/{Enter}')
+    expect(onExtractLink).toHaveBeenLastCalledWith('https://v.douyin.com/ok/')
+    expect(input).toHaveValue('')
+  })
+
+  it('shows link extraction progress and cancel inside the link bar without altering the upload tile', async () => {
+    const onCancelPreparation = vi.fn()
+    render(
+      <VideoPickerPanel
+        {...baseProps}
+        busy
+        preparationSource='link'
+        preparationPhase='downloading'
+        downloadProgress={42}
+        onExtractLink={vi.fn(async () => true)}
+        onCancelPreparation={onCancelPreparation}
+      />
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Downloading 42%')
+    const uploadCard = screen.getByRole('button', {
+      name: 'Upload local video',
+    })
+    expect(within(uploadCard).queryByRole('status')).not.toBeInTheDocument()
+    expect(uploadCard).toBeDisabled()
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Cancel extraction' }))
+    expect(onCancelPreparation).toHaveBeenCalledOnce()
+  })
 })

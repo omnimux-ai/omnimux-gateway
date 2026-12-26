@@ -16,16 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2 } from 'lucide-react'
+import { Link2, Loader2, X } from 'lucide-react'
 import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { useAutoLoadMore } from '../hooks/use-auto-load-more'
 import { useUploadThumbnails } from '../hooks/use-upload-thumbnails'
+import type {
+  VideoPreparationPhase,
+  VideoPreparationSource,
+} from '../hooks/use-video-reference-selection'
 import { toastInfluencerError } from '../lib/error-copy'
 import { taskVideoUrl } from '../lib/history'
 import { referenceVideoCandidate, taskTitle } from '../lib/reference-candidates'
@@ -53,7 +58,9 @@ interface VideoPickerPanelProps {
   selectedTaskId?: string
   selectedVideoUrl?: string
   selectedArtifactKey?: string
-  preparationPhase?: 'reading' | 'checking' | 'uploading' | null
+  preparationPhase?: VideoPreparationPhase | null
+  preparationSource?: VideoPreparationSource | null
+  downloadProgress?: number
   uploadProgress?: number
   busy?: boolean
   preparingTaskId?: string
@@ -65,6 +72,8 @@ interface VideoPickerPanelProps {
   onLoadMore: () => void
   onRetry?: () => void
   onUploadFile: (file: File) => Promise<void>
+  onExtractLink?: (rawInput: string) => Promise<boolean>
+  onCancelPreparation?: () => void
   onSelectTask: (task: TaskRecord) => void
   /** Opens the shared playback window; the picker itself never plays media. */
   onPreviewVideo: (url: string) => void
@@ -85,11 +94,35 @@ function formatDuration(seconds: number | undefined): string | undefined {
   return `${minutes}:${String(rest).padStart(2, '0')}`
 }
 
+function linkProgressPercent(
+  phase: VideoPreparationPhase | null | undefined,
+  downloadProgress: number | undefined,
+  uploadProgress: number | undefined
+): number {
+  if (phase === 'downloading') {
+    const pct =
+      downloadProgress !== undefined
+        ? Math.min(100, Math.max(0, downloadProgress))
+        : 0
+    return Math.round(20 + pct * 0.45)
+  }
+  if (phase === 'reading' || phase === 'checking') return 72
+  if (phase === 'uploading') {
+    const pct =
+      uploadProgress !== undefined
+        ? Math.min(100, Math.max(0, uploadProgress))
+        : 0
+    return Math.round(75 + pct * 0.25)
+  }
+  return 20
+}
+
 function VideoPickerContent(props: VideoPickerPanelProps) {
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState<ReferenceFilter>('all')
+  const [linkInput, setLinkInput] = useState('')
   const ownerId = useAuthStore((state) => state.auth.user?.id)
   const uploads = useMemo(
     () =>
@@ -104,16 +137,47 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
   )
   const uploadPosters = useUploadThumbnails(ownerId, uploadUrls)
   const history = filter === 'uploaded' ? [] : props.historyItems
-  const uploadStatus =
-    props.preparationPhase && !props.preparingTaskId
-      ? t(
-          {
-            reading: 'Reading reference video…',
-            checking: 'Checking reference video…',
-            uploading: 'Uploading reference video…',
-          }[props.preparationPhase]
-        )
-      : undefined
+  const isLinkBusy = Boolean(props.busy && props.preparationSource === 'link')
+  let uploadStatus: string | undefined
+  if (
+    props.preparationPhase &&
+    !props.preparingTaskId &&
+    props.preparationSource !== 'link'
+  ) {
+    if (props.preparationPhase === 'reading') {
+      uploadStatus = t('Reading reference video…')
+    } else if (props.preparationPhase === 'checking') {
+      uploadStatus = t('Checking reference video…')
+    } else if (props.preparationPhase === 'uploading') {
+      uploadStatus = t('Uploading reference video…')
+    }
+  }
+  let linkStageLabel = t('Extracting…')
+  if (props.preparationPhase === 'downloading') {
+    linkStageLabel =
+      props.downloadProgress !== undefined
+        ? t('Downloading {{percent}}%', {
+            percent: Math.round(props.downloadProgress),
+          })
+        : t('Downloading…')
+  } else if (
+    props.preparationPhase === 'reading' ||
+    props.preparationPhase === 'checking'
+  ) {
+    linkStageLabel = t('Checking…')
+  } else if (props.preparationPhase === 'uploading') {
+    linkStageLabel =
+      props.uploadProgress !== undefined
+        ? t('Uploading {{percent}}%', {
+            percent: Math.round(props.uploadProgress),
+          })
+        : t('Uploading…')
+  }
+  const linkProgress = linkProgressPercent(
+    props.preparationPhase,
+    props.downloadProgress,
+    props.uploadProgress
+  )
   const canAutoLoad =
     filter !== 'uploaded' && Boolean(props.hasMore) && !props.isFetchingMore
   const sentinelRef = useAutoLoadMore({
@@ -133,6 +197,12 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
       .catch((failure) =>
         toastInfluencerError(t, failure, 'Could not prepare video')
       )
+  }
+  const submitLink = async () => {
+    const trimmed = linkInput.trim()
+    if (!props.onExtractLink || props.busy || !trimmed) return
+    const accepted = await props.onExtractLink(trimmed)
+    if (accepted) setLinkInput('')
   }
   if (!props.open) return null
   return (
@@ -164,12 +234,91 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
           event.target.value = ''
         }}
       />
-      <div ref={gridRef} className='inf-character-grid'>
+      {props.onExtractLink ? (
+        <form
+          className='inf-video-link-bar'
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submitLink()
+          }}
+        >
+          <Link2 className='inf-video-link-icon size-4' aria-hidden='true' />
+          <Input
+            type='text'
+            value={linkInput}
+            onChange={(event) => setLinkInput(event.target.value)}
+            placeholder={t('Paste video link or share text')}
+            aria-label={t('Paste video link or share text')}
+            disabled={props.busy}
+            className='inf-video-link-input'
+          />
+          {linkInput.length > 0 && !props.busy ? (
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              className='inf-video-link-clear'
+              aria-label={t('Clear link')}
+              onClick={() => setLinkInput('')}
+            >
+              <X className='size-3.5' aria-hidden='true' />
+            </Button>
+          ) : null}
+          {isLinkBusy ? (
+            <>
+              <Button
+                type='button'
+                variant='ghost'
+                disabled
+                className='inf-video-link-submit is-busy'
+              >
+                <Loader2
+                  className='size-3.5 animate-spin'
+                  aria-hidden='true'
+                />
+                <span role='status'>{linkStageLabel}</span>
+              </Button>
+              {props.onCancelPreparation ? (
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon'
+                  className='inf-video-link-cancel'
+                  aria-label={t('Cancel extraction')}
+                  onClick={props.onCancelPreparation}
+                >
+                  <X className='size-3.5' aria-hidden='true' />
+                </Button>
+              ) : null}
+              <span className='inf-video-link-progress' aria-hidden='true'>
+                <i style={{ width: `${linkProgress}%` }} />
+              </span>
+            </>
+          ) : (
+            <Button
+              type='submit'
+              className='inf-video-link-submit'
+              disabled={props.busy || !linkInput.trim()}
+            >
+              {t('Extract')}
+            </Button>
+          )}
+        </form>
+      ) : null}
+      <div
+        ref={gridRef}
+        className={
+          props.onExtractLink
+            ? 'inf-character-grid inf-character-grid-below-bar'
+            : 'inf-character-grid'
+        }
+      >
         <ReferenceUploadCard
           label={t('Upload local video')}
           status={uploadStatus}
           progress={
-            props.preparationPhase === 'uploading'
+            props.preparationPhase === 'uploading' &&
+            props.preparationSource !== 'link'
               ? props.uploadProgress
               : undefined
           }

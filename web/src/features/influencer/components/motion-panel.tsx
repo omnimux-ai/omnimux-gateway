@@ -268,6 +268,31 @@ export function MotionPanel(props: Props) {
   const metadata =
     videoSource?.kind !== 'preset' ? videoSource?.metadata : undefined
   const videoBadge = metadata ? `${metadata.durationSec}s` : undefined
+  const linkLoadingInSlot =
+    motion.videoPreparing &&
+    !motion.videoPickerOpen &&
+    motion.videoPreparationSource === 'link'
+  let linkLoadingLabel = t('Extracting…')
+  if (motion.videoPreparationPhase === 'downloading') {
+    linkLoadingLabel =
+      motion.videoDownloadProgress !== undefined
+        ? t('Downloading {{percent}}%', {
+            percent: Math.round(motion.videoDownloadProgress),
+          })
+        : t('Downloading…')
+  } else if (
+    motion.videoPreparationPhase === 'reading' ||
+    motion.videoPreparationPhase === 'checking'
+  ) {
+    linkLoadingLabel = t('Checking…')
+  } else if (motion.videoPreparationPhase === 'uploading') {
+    linkLoadingLabel =
+      motion.videoUploadProgress !== undefined
+        ? t('Uploading {{percent}}%', {
+            percent: Math.round(motion.videoUploadProgress),
+          })
+        : t('Uploading…')
+  }
 
   /** The clip the slot previews: a local upload or a library clip's URL. */
   let videoPreviewUrl: string | undefined
@@ -348,6 +373,8 @@ export function MotionPanel(props: Props) {
                 badge={videoBadge}
                 caption={videoCaption}
                 busy={motion.videoPreparing || props.submitting}
+                loading={linkLoadingInSlot}
+                loadingLabel={linkLoadingInSlot ? linkLoadingLabel : undefined}
                 onPreviewVideo={props.onPreviewVideo}
                 onBeforePick={props.onBeforeVideoPick}
                 onOpenPicker={motion.openVideoPicker}
