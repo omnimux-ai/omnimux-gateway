@@ -218,8 +218,11 @@ func GetPricing(c *gin.Context) {
 	}
 
 	var rows []pricingResponseRow
+	var brandPricing []model.Pricing
+	aliasesActive := common.HasModelDisplayAliases()
 	if pricing != nil {
 		rows = make([]pricingResponseRow, 0, len(pricing))
+		brandPricing = make([]model.Pricing, 0, len(pricing))
 	}
 	var fallbackRows uint64
 	videoManaged := modelcontracts.ActiveVideoCapabilities() != nil
@@ -242,6 +245,24 @@ func GetPricing(c *gin.Context) {
 			item.EffectiveVideo = item.VideoCapabilitiesForGroups(groupRatio)
 		}
 		item.BillingQuote = item.BillingQuoteForGroups(groupRatio)
+		if aliasesActive {
+			if alias := common.ModelDisplayAlias(item.ModelName); alias != "" {
+				item.DisplayName = alias
+				item.BrandID = ""
+				item.BrandName = ""
+				item.OwnerBy = ""
+				item.Icon = ""
+				item.VendorID = 0
+				if item.Contract != nil {
+					contractCopy := *item.Contract
+					contractCopy.DisplayName = alias
+					contractCopy.BrandID = ""
+					contractCopy.BrandName = ""
+					item.Contract = &contractCopy
+				}
+			}
+		}
+		brandPricing = append(brandPricing, item)
 		rows = append(rows, pricingResponseRow{
 			Pricing:      item,
 			DefaultGroup: pricingDefaultGroup(entry.DefaultGroup, group, visibleGroups, visibleOrder, usableGroup),
@@ -253,20 +274,37 @@ func GetPricing(c *gin.Context) {
 	}
 	usableGroup, groupRatio = filterPricingGroupMaps(rows, usableGroup, groupRatio)
 
+	vendors := model.GetVendors()
+	if aliasesActive {
+		referencedVendors := make(map[int]struct{}, len(rows))
+		for _, row := range rows {
+			if row.VendorID > 0 {
+				referencedVendors[row.VendorID] = struct{}{}
+			}
+		}
+		filteredVendors := make([]model.PricingVendor, 0, len(vendors))
+		for _, v := range vendors {
+			if _, ok := referencedVendors[v.ID]; ok {
+				filteredVendors = append(filteredVendors, v)
+			}
+		}
+		vendors = filteredVendors
+	}
+
 	response := gin.H{
 		"success":            true,
 		"data":               rows,
-		"vendors":            model.GetVendors(),
+		"vendors":            vendors,
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        filterPricingAutoGroups(service.GetUserAutoGroup(group), usableGroup),
 		"pricing_version":    "model-group-display-v1",
 	}
-	if defaults := filterPricingDefaults(pricing, modelcontracts.All().Defaults); len(defaults) > 0 {
+	if defaults := filterPricingDefaults(brandPricing, modelcontracts.All().Defaults); len(defaults) > 0 {
 		response["defaults"] = defaults
 	}
-	if brands := filterPricingBrands(pricing, modelcontracts.All().Brands); len(brands) > 0 {
+	if brands := filterPricingBrands(brandPricing, modelcontracts.All().Brands); len(brands) > 0 {
 		response["brands"] = brands
 	}
 	c.JSON(200, response)

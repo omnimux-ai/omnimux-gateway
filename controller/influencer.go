@@ -42,6 +42,7 @@ type influencerSheetRequest struct {
 }
 
 func influencerError(c *gin.Context, status int, code, message string) {
+	message = common.ApplyModelDisplayAliases(message)
 	if c.GetBool("influencer_creation_api") {
 		c.JSON(status, gin.H{"success": false, "code": code, "message": message})
 		return
