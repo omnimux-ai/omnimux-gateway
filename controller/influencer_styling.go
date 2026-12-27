@@ -376,6 +376,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		// Preserve the chosen variant across a publication between selection
 		// and submission. Legacy callers still submit URL-only references.
 		var upstreamURL, metaURL, tplID, tplVariant, resolvedTitle string
+		promptSlot := slot
 		promptOnly := false
 		if ref.Revision != "" {
 			pin := referencetemplates.AssetRef{
@@ -396,13 +397,18 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			upstreamURL, metaURL, tplID, tplVariant, resolvedTitle = pinnedURL, resolved.URL, resolved.AssetID, resolved.Variant, strings.TrimSpace(resolved.Title)
 			hasCatalogPins = true
 
-			if slot == "style" && pin.Usage == "style" {
+			if slot == "style" {
+				if pin.Usage == "lighting" {
+					promptSlot = "lighting"
+				}
 				if directory, dirErr := referencetemplates.CurrentCatalog(ctx); dirErr == nil {
 					asset, found := directory.FindVisible(resolved.AssetID, surface)
 					if !found && surface == "web" {
 						asset, found = directory.FindVisible(resolved.AssetID, "app")
 					}
-					if found && strings.EqualFold(asset.Facets["style_kind"], "art_style") && strings.TrimSpace(asset.Description) != "" {
+					if found && strings.EqualFold(asset.Facets["style_kind"], "lighting") {
+						promptSlot = "lighting"
+					} else if pin.Usage == "style" && found && strings.EqualFold(asset.Facets["style_kind"], "art_style") && strings.TrimSpace(asset.Description) != "" {
 						promptOnly = true
 						styleDescription = strings.TrimSpace(asset.Description)
 						styleIsNonPhotoreal = slices.Contains([]string{"anime_illustration", "traditional_art", "stylized_3d"}, asset.SubCategory)
@@ -433,7 +439,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		if !promptOnly {
 			upstreamURLs = append(upstreamURLs, upstreamURL)
 			promptRefs = append(promptRefs, influencer.StylingReferenceSlot{
-				Slot:       slot,
+				Slot:       promptSlot,
 				TemplateID: tplID,
 				Variant:    tplVariant,
 				Title:      title,

@@ -1131,8 +1131,8 @@ func TestInfluencerStylingOrthogonalStyleAndLighting(t *testing.T) {
 	req := &model.GenerationQueueRequest{Body: bodyBytes}
 	assert.True(t, prepareInfluencerStylingDispatch(ctx, c, task, req))
 
-	// Legacy pin sending lighting item under slot "style" remains accepted.
-	_, legacyMeta, _, err := buildInfluencerStyling(ctx, 7, "gpt-image-2.6", "default", influencerStylingRequest{
+	// Legacy pin sending lighting item under slot "style" remains accepted and still compiles as lighting.
+	legacyOut, legacyMeta, _, err := buildInfluencerStyling(ctx, 7, "gpt-image-2.6", "default", influencerStylingRequest{
 		Model:         "gpt-image-2.6",
 		SubjectImages: []string{portraitURL},
 		References: []influencerStylingRefInput{
@@ -1141,4 +1141,6 @@ func TestInfluencerStylingOrthogonalStyleAndLighting(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Len(t, legacyMeta["references"].([]influencerStylingMetaRef), 1)
+	assert.Contains(t, legacyOut["prompt"].(string), "- Lighting: match the light direction")
+	assert.Contains(t, legacyOut["prompt"].(string), "do not copy the mannequin, gray sphere, or studio backdrop.")
 }
