@@ -214,6 +214,11 @@ body:has([data-channel-page]):has(
   }
 }
 
+/* Expanded group and model lists are mounted outside the page. */
+.channel-list-value > .truncate {
+  color: color-mix(in oklab, currentColor 45%, var(--foreground));
+}
+
 /* Light surfaces need opaque secondary text and darker generated badge colors. */
 :root:not(.dark)
   body:has([data-channel-page])

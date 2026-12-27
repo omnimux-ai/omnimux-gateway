@@ -1182,7 +1182,7 @@ export function useChannelsColumns(
                   label={model}
                   autoColor={model}
                   size='sm'
-                  className='font-mono'
+                  className='channel-list-value font-mono'
                 />
               ))}
             />
@@ -1210,6 +1210,7 @@ export function useChannelsColumns(
                 <GroupBadge
                   key={g}
                   group={g}
+                  className='channel-list-value'
                   label={sensitiveVisible ? undefined : SENSITIVE_MASK}
                   size='sm'
                 />
