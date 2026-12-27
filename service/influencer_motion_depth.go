@@ -87,13 +87,13 @@ func InfluencerMotionDepthCloseupPoseEnabled() bool {
 
 // InfluencerMotionDepthStyleBlurEnabled reports whether default human remakes
 // request a face-desensitized style-reference video alongside the motion driver
-// (defaults to true unless explicitly turned off).
+// (opt-in: defaults to false unless explicitly enabled).
 func InfluencerMotionDepthStyleBlurEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR"))) {
-	case "0", "false", "no", "off":
-		return false
-	default:
+	case "1", "true", "yes", "on":
 		return true
+	default:
+		return false
 	}
 }
 

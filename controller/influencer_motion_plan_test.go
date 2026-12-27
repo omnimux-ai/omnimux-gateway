@@ -1157,6 +1157,9 @@ func TestPreflightInfluencerFrozenMediaRejectsExpiredManagedImage(t *testing.T) 
 }
 
 func TestShouldAttachInfluencerMotionStyleBlur(t *testing.T) {
+	t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "")
+	assert.False(t, shouldAttachInfluencerMotionStyleBlur("", 8.0, 1, []string{"角色"}, ""))
+
 	t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "true")
 	cases := []struct {
 		name        string
@@ -1207,6 +1210,50 @@ func TestShouldAttachInfluencerMotionStyleBlur(t *testing.T) {
 func TestPrepareInfluencerMotionPromptStyleBlurEndToEndAndOverrideIsolation(t *testing.T) {
 	t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "true")
 	const validDepthPrompt = "【素材分工】\n参考@视频1与@图片1。\n【主体与服饰】\n人物锁定@图片1。\n【场景与光线】\n延续原片室内光影。\n【首帧与动作时间轴】\n同步@视频1。\n【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+
+	t.Run("default env unset disables face-blur style video and keeps single depth driver", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "")
+		var seenOpts service.InfluencerMotionDepthOptions
+		stubMotionDepthPipeline(
+			t,
+			true,
+			func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
+				return service.InfluencerMotionPlan{Prompt: validDepthPrompt}, nil
+			},
+			func(ctx context.Context, _ int, _ string) (string, func(), error) {
+				seenOpts = service.InfluencerMotionDepthOptionsFromContext(ctx)
+				if seenOpts.DriverOut != nil {
+					*seenOpts.DriverOut = service.MotionDriverDepth
+				}
+				return "https://files.example/depth.mp4", func() {}, nil
+			},
+		)
+
+		out := map[string]any{
+			"prompt":     "fixed",
+			"video_urls": []any{"https://files.example/orig.mp4"},
+			"image_urls": []any{"https://files.example/char.png"},
+		}
+		meta := map[string]any{
+			"mode":               "motion",
+			"duration_sec":       8,
+			"subject_image_tags": []string{"角色"},
+		}
+		_, task, scanner := motionPlanClaimedFixture(t, out, meta)
+
+		require.NoError(t, prepareInfluencerMotionPrompt(context.Background(), task, out, scanner, "correction"))
+		assert.False(t, seenOpts.ReturnFaceBlurStyle)
+		assert.Equal(t, []string{"https://files.example/depth.mp4"}, out["video_urls"])
+		assert.NotContains(t, out["prompt"], "@视频2")
+
+		var stored model.Task
+		require.NoError(t, model.DB.First(&stored, task.ID).Error)
+		require.NotNil(t, stored.PrivateData.MotionPreparation)
+		assert.Empty(t, stored.PrivateData.MotionPreparation.StyleVideoURL)
+		var details influencerMotionPlanDetails
+		require.NoError(t, common.Unmarshal(stored.PrivateData.MotionPreparation.Details, &details))
+		assert.False(t, details.StyleVideoUsed)
+	})
 
 	t.Run("default remake attaches driver plus face-blur style video and replays both", func(t *testing.T) {
 		var seenOpts service.InfluencerMotionDepthOptions

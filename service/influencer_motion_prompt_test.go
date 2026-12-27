@@ -1329,9 +1329,16 @@ func TestInfluencerMotionDepthSoftHeadOptionsAndFaceLockClient(t *testing.T) {
 	})
 
 	t.Run("style_blur multipart parsing, fallback, dual cleanup, and upload degrade", func(t *testing.T) {
-		assert.True(t, InfluencerMotionDepthStyleBlurEnabled())
-		t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "off")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "")
 		assert.False(t, InfluencerMotionDepthStyleBlurEnabled())
+		for _, onVal := range []string{"1", "true", "yes", "on"} {
+			t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", onVal)
+			assert.True(t, InfluencerMotionDepthStyleBlurEnabled(), "val=%q", onVal)
+		}
+		for _, offVal := range []string{"0", "false", "no", "off", "maybe"} {
+			t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", offVal)
+			assert.False(t, InfluencerMotionDepthStyleBlurEnabled(), "val=%q", offVal)
+		}
 		t.Setenv("INFLUENCER_MOTION_DEPTH_STYLE_BLUR", "true")
 		assert.True(t, InfluencerMotionDepthStyleBlurEnabled())
 
@@ -1816,10 +1823,106 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 		assert.Equal(t, clean, got)
 	})
 
+	t.Run("rewrites named accessory and pattern negations while preserving positive wording and modifiers", func(t *testing.T) {
+		cases := []struct {
+			name string
+			in   string
+			want string
+		}{
+			{
+				name: "accessory and pattern negations rewritten to positive phrasing",
+				in:   "衣面无任何刺绣印花或多余贴片，不佩戴耳饰与手镯，双耳不戴耳环。",
+				want: "衣面纯色素面平整，保持素净留白，双耳保持素净留白。",
+			},
+			{
+				name: "consecutive duplicate and emphatic negations collapse",
+				in:   "衣面绝无刺绣印花，双耳并无耳饰。衣面毫无印花，双耳均无耳环。",
+				want: "衣面纯色素面平整，双耳保持素净留白。衣面纯色素面平整，双耳保持素净留白。",
+			},
+			{
+				name: "chained accessory and pattern negations rewrite cleanly",
+				in:   "衣面无多余刺绣、印花或贴片，避免出现刺绣印花，双耳不佩戴多余金属耳坠、发夹与项链。",
+				want: "衣面纯色素面平整，双耳保持素净留白。",
+			},
+			{
+				name: "positive descriptions and negated adjectival modifiers remain untouched",
+				in:   "佩戴珍珠耳坠与细银项链，身穿碎花印花连衣裙，胸前有刺绣花纹，无袖上衣印有卡通图案，无兔耳发箍的长发女孩，身穿无徽章的深蓝色外套，不带帽兜的猫耳连帽卫衣，无花纹的白衬衫。",
+				want: "佩戴珍珠耳坠与细银项链，身穿碎花印花连衣裙，胸前有刺绣花纹，无袖上衣印有卡通图案，无兔耳发箍的长发女孩，身穿无徽章的深蓝色外套，不带帽兜的猫耳连帽卫衣，无花纹的白衬衫。",
+			},
+			{
+				name: "isolation clauses and non-negated garment prefixes remain untouched",
+				in:   "严禁出现灰度深度图白模轮廓或印花，保持自然实拍。严禁带入原人物五官、发型与耳饰。不带入@图片2人物脸型、发型或墨镜。避免出现贴纸、水印、字幕与图案。不带入@视频1原人物发型、耳饰与发色。无贴纸水印及多余印花。无扣西装搭配珍珠耳钉，无帽卫衣搭配耳环，无边帽下露出细银耳环，无风轻拂时佩戴珍珠项链，无光感丝绒连衣裙点缀刺绣，无滤镜直出展示珍珠耳坠，无瑕疵肌肤搭配细银手链，无多余装饰搭配珍珠耳环。",
+				want: "严禁出现灰度深度图白模轮廓或印花，保持自然实拍。严禁带入原人物五官、发型与耳饰。不带入@图片2人物脸型、发型或墨镜。避免出现贴纸、水印、字幕与图案。不带入@视频1原人物发型、耳饰与发色。无贴纸水印及多余印花。无扣西装搭配珍珠耳钉，无帽卫衣搭配耳环，无边帽下露出细银耳环，无风轻拂时佩戴珍珠项链，无光感丝绒连衣裙点缀刺绣，无滤镜直出展示珍珠耳坠，无瑕疵肌肤搭配细银手链，无多余装饰搭配珍珠耳环。",
+			},
+			{
+				name: "mixed pattern and accessory negations and suffix clauses rewrite safely",
+				in:   "衣面无刺绣与耳饰。不含印花或配饰。不带任何饰品和花纹。全身无耳饰与印花。严禁出现印花与耳饰。不佩戴耳饰、项链等配饰。衣面不含任何印花、暗纹及多余配饰。衣面无印花以及多余贴片。衣面安全无印花，保持平整。",
+				want: "衣面纯色素面且保持素净留白。纯色素面且保持素净留白。纯色素面且保持素净留白。全身纯色素面且保持素净留白。纯色素面且保持素净留白。保持素净留白。衣面纯色素面且保持素净留白。衣面纯色素面平整。衣面安全纯色素面平整，保持平整。",
+			},
+			{
+				name: "mixed adjectival modifier, word boundaries, and trailing 等 unknown noun remain untouched",
+				in:   "无刺绣与耳饰的连衣裙。确认有无刺绣图案，身穿安全无印花面料衬衫。不佩戴耳饰、项链等其他物件。",
+				want: "无刺绣与耳饰的连衣裙。确认有无刺绣图案，身穿安全无印花面料衬衫。不佩戴耳饰、项链等其他物件。",
+			},
+			{
+				name: "open-ended lists with unlisted trailing items remain untouched",
+				in:   "严禁出现印花、耳饰与灰度深度图白模轮廓。严禁出现刺绣、水印与字幕。避免出现耳环、贴纸与水印。不含印花、水印或字幕。无耳环、字幕与Logo。不佩戴耳环、墨镜与帽子。双耳不佩戴耳饰、项链及多余发饰。衣面无印花以及多余发饰。无刺绣、蕾丝或亮片。无刺绣贴纸水印。",
+				want: "严禁出现印花、耳饰与灰度深度图白模轮廓。严禁出现刺绣、水印与字幕。避免出现耳环、贴纸与水印。不含印花、水印或字幕。无耳环、字幕与Logo。不佩戴耳环、墨镜与帽子。双耳不佩戴耳饰、项链及多余发饰。衣面无印花以及多余发饰。无刺绣、蕾丝或亮片。无刺绣贴纸水印。",
+			},
+			{
+				name: "duplicate collapse handles zero, multi-space, and tab separators while preserving newlines and brackets",
+				in:   "衣面纯色素面平整纯色素面平整。衣面无刺绣， 无印花。双耳不戴耳环，\t不戴手链。纯色素面平整[纯色素面平整。纯色素面平整，]]纯色素面平整。纯色素面平整，\n纯色素面平整。",
+				want: "衣面纯色素面平整。衣面纯色素面平整。双耳保持素净留白。纯色素面平整[纯色素面平整。纯色素面平整，]]纯色素面平整。纯色素面平整，\n纯色素面平整。",
+			},
+			{
+				name: "garment prefix does not mask subsequent negation",
+				in:   "无袖连衣裙无任何刺绣印花，无袖礼服不佩戴耳饰与项链，无扣开衫无花纹。",
+				want: "无袖连衣裙纯色素面平整，无袖礼服保持素净留白，无扣开衫纯色素面平整。",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				draft := "【素材分工】@视频1驱动动作，@图片1锁定人物。\n" +
+					"【主体与服饰】" + tc.in + "\n" +
+					"【场景与光线】户外阴天漫射光。\n" +
+					"【首帧与动作时间轴】全程同步@视频1。\n" +
+					"【画质、声音与锁定项】本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+				got, err := GuardInfluencerMotionDepthPrompt(draft)
+				require.NoError(t, err)
+				assert.Contains(t, got, "【主体与服饰】"+tc.want)
+			})
+		}
+	})
+
+	t.Run("neutralizes sheer fabric cue without harming breathable, makeup, light, or perspective wording", func(t *testing.T) {
+		got, replaced := NeutralizeInfluencerMotionPrompt("身穿轻盈薄透面料长衫，内搭轻薄透气棉麻衬衫与超薄透气针织衫，外罩薄透明外套，轻薄透亮底妆，轻薄透光窗纱，保持自然空间透视感。")
+		assert.Equal(t, "身穿轻盈轻柔面料长衫，内搭轻薄透气棉麻衬衫与超薄透气针织衫，外罩薄透明外套，轻薄透亮底妆，轻薄透光窗纱，保持自然空间透视感。", got)
+		assert.Contains(t, replaced, "薄透")
+
+		safeOnly, safeReplaced := NeutralizeInfluencerMotionPrompt("身穿轻薄透气棉麻衬衫，轻薄透亮底妆，轻薄透光窗纱，保持自然空间透视感。")
+		assert.Equal(t, "身穿轻薄透气棉麻衬衫，轻薄透亮底妆，轻薄透光窗纱，保持自然空间透视感。", safeOnly)
+		assert.Empty(t, safeReplaced)
+
+		sheerRisky, sheerReplaced := NeutralizeInfluencerMotionPrompt("身穿轻薄透视装与薄透视装。")
+		assert.Equal(t, "身穿轻薄透视装与薄透视装。", sheerRisky)
+		assert.Empty(t, sheerReplaced)
+		assert.True(t, ScreenInfluencerMotionModeration(sheerRisky).HighRisk)
+	})
+
 	t.Run("motion_depth_joint prompt carries upgraded schema without concrete negative examples or middle dots", func(t *testing.T) {
 		assert.Contains(t, influencerMotionDepthJointSystem, "lighting_and_optical_events")
 		assert.Contains(t, influencerMotionDepthJointSystem, "overlay_artifacts")
 		assert.Contains(t, influencerMotionDepthJointSystem, "opening_glitch_sec")
+		assert.Contains(t, influencerMotionDepthJointSystem, "core_highlights")
+		assert.Contains(t, influencerMotionDepthJointSystem, "shots")
+		assert.Contains(t, influencerMotionDepthJointSystem, "element_redesign_plan")
+		assert.Contains(t, influencerMotionDepthJointSystem, "wardrobe_state")
+		assert.Contains(t, influencerMotionDepthJointSystem, "保魂换皮")
+		assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡")
+		assert.Contains(t, influencerMotionDepthJointSystem, "整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K")
+		assert.Contains(t, influencerMotionDepthJointSystem, "仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型")
+		assert.Contains(t, influencerMotionDepthJointSystem, "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。")
+		assert.Contains(t, influencerMotionDepthJointSystem, "成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。")
 		assert.NotContains(t, influencerMotionDepthJointSystem, "蝴蝶结、徽章")
 		assert.NotContains(t, influencerMotionDepthJointSystem, "·")
 	})

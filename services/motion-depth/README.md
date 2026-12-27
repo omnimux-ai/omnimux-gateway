@@ -25,7 +25,7 @@ INFLUENCER_MOTION_DEPTH_URL=https://<workspace>--<endpoint>.modal.run
 INFLUENCER_MOTION_DEPTH_TOKEN=<bearer-token>
 INFLUENCER_MOTION_DEPTH_TIMEOUT=180
 INFLUENCER_MOTION_DEPTH_SOFT_HEAD=true
-INFLUENCER_MOTION_DEPTH_STYLE_BLUR=true
+# INFLUENCER_MOTION_DEPTH_STYLE_BLUR=true  # optional opt-in (defaults to false)
 ```
 
 > **Planner Group Requirement (PR #264+):** Depth video conversion runs concurrently with the internal multimodal motion planner (`INFLUENCER_MOTION_PLANNER_MODEL` / `INFLUENCER_PLANNER_MODEL`, default `gemini-4-hydrogen`). Leave `INFLUENCER_MOTION_PLANNER_GROUP` / `INFLUENCER_PLANNER_GROUP` unset (default `gemini-4-multimodal`) or set a single low-cost group name without commas and never `auto`, and ensure matching gateway channels exist for that group. Legacy comma-separated multi-group values are flagged at startup and fail closed before calling this sidecar.
@@ -54,7 +54,7 @@ INFLUENCER_MOTION_DEPTH_STYLE_BLUR=true
 
 - **Response**:
   - When `return_face_blur_style` is `false` (default): `200 OK` with `Content-Type: video/mp4` containing the driver MP4 (backwards compatible).
-  - When `return_face_blur_style` is `true`: `200 OK` with `Content-Type: multipart/mixed; boundary=<boundary>` containing `name="driver"` (`driver.mp4`) and, only when face-blur coverage meets fail-closed thresholds (at least 3 detected frames, `>= 25%` detection ratio, and `>= 40%` blurred non-dark frame coverage), `name="style"` (`face_blur.mp4`). Only contiguous near-black rows anchored at top/bottom frame edges remain unblurred (so dark-stage interior rows across the face stay protected); short bright arm-wipe transition frames (bounded at 18 consecutive frames) remain sharp without freezing the baseline on a cut into a bright shot. The Gateway attaches `@视频2` only for pure default human remakes with source duration `<= 15s` so combined reference-video duration stays within the `30s` contract cap.
+  - When `return_face_blur_style` is `true`: `200 OK` with `Content-Type: multipart/mixed; boundary=<boundary>` containing `name="driver"` (`driver.mp4`) and, only when face-blur coverage meets fail-closed thresholds (at least 3 detected frames, `>= 25%` detection ratio, and `>= 40%` blurred non-dark frame coverage), `name="style"` (`face_blur.mp4`). Only contiguous near-black rows anchored at top/bottom frame edges remain unblurred (so dark-stage interior rows across the face stay protected); short bright arm-wipe transition frames (bounded at 18 consecutive frames) remain sharp without freezing the baseline on a cut into a bright shot. The Gateway attaches `@视频2` only when `INFLUENCER_MOTION_DEPTH_STYLE_BLUR` is explicitly enabled (opt-in, defaults to `false`) for pure default human remakes with source duration `<= 15s` so combined reference-video duration stays within the `30s` contract cap.
   - Timing/diagnostic headers:
     - `X-Download-Ms`, `X-Decode-Ms`, `X-Depth-Infer-Ms`, `X-Pose-Infer-Ms`, `X-Postprocess-Ms`, `X-Encode-Ms`, `X-Style-Blur-Ms`, `X-Total-Ms`
     - `X-Frame-Count`, `X-Soft-Head`, `X-Suppress-Outer-Hair`, `X-Soft-Head-Frames`
