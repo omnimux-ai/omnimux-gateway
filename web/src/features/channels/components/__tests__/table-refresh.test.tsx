@@ -68,7 +68,7 @@ function channel(name: string): Channel {
     balance: 0,
     balance_updated_time: 0,
     models: 'gpt-4o',
-    group: 'vip',
+    group: 'vip,vip A,vip B',
     used_quota: 0,
     other_info: '',
     remark: '',
@@ -107,7 +107,7 @@ async function renderChannelsPage(searchGate: () => Promise<void>) {
         },
       }
     }
-    return { data: { success: true, data: ['vip'] } }
+    return { data: { success: true, data: ['vip', 'vip A', 'vip B'] } }
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -201,13 +201,20 @@ it('shares the Sort by ID setting between the keyboard switch and the More actio
   expect(sortSwitch).toHaveAttribute('aria-checked', 'true')
 })
 
-it('exposes channel cards as a named list with a heading for each channel', async () => {
+it('exposes each channel heading and its named list of distinct groups', async () => {
   await renderChannelsPage(() => Promise.resolve())
   const list = screen.getByRole('list', { name: 'Channels' })
-  const card = within(list).getByRole('listitem')
+  const [card] = within(list).getAllByRole('listitem')
   expect(
     within(card).getByRole('heading', { level: 3, name: 'prod' })
   ).toBeVisible()
+  const article = within(card).getByRole('article')
+  const groups = within(article).getByRole('list', { name: 'Groups' })
+  expect(
+    within(groups)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['vip', 'vip A', 'vip B'])
 })
 
 it.each([

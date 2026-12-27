@@ -6,6 +6,33 @@ body:has([data-channel-page]) {
   @media (max-width: 640px) {
     --channel-target: max(2.75rem, var(--spacing) * 11);
   }
+
+  /* The mobile sidebar is portaled outside the shared wrapper. */
+  & [data-slot='sidebar-group-label'] {
+    font-size: max(0.75rem, var(--text-xs));
+    font-weight: 400;
+  }
+  & [data-sidebar='menu-sub-button'],
+  & [data-mobile='true'] [data-sidebar='menu-button'] {
+    min-height: var(--channel-target);
+  }
+
+  & [data-sidebar='sidebar'][data-mobile='true'] {
+    /* Keep the rail on the backdrop, clear of the scrollable menu. */
+    @media (min-width: 40rem) {
+      overflow: visible;
+
+      & [data-slot='sidebar-rail'] {
+        left: 100%;
+        width: var(--channel-target);
+        translate: none;
+
+        &::after {
+          left: 0;
+        }
+      }
+    }
+  }
 }
 
 [data-slot='sidebar-wrapper']:has([data-channel-page]) {
@@ -26,10 +53,6 @@ body:has([data-channel-page]) {
     transition-property:
       background-color, border-color, color, box-shadow, opacity, translate,
       transform;
-  }
-
-  & [data-slot='sidebar-group-label'] {
-    font-weight: 400;
   }
 
   & [data-slot='sidebar-inset'] {
@@ -157,8 +180,11 @@ body:has([data-channel-page]) {
   }
 }
 
-/* Base UI mounts popups outside the page. Match only an open list trigger. */
-body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
+/* Base UI mounts popups outside the list and collapsed sidebar. */
+body:has([data-channel-page]):has(
+    :is([data-channel-page], [data-sidebar='sidebar'])
+      [data-popup-open][aria-expanded='true']
+  ) {
   & [data-slot='dropdown-menu-content'] [role^='menuitem'],
   & [data-slot='select-item'],
   &
@@ -170,4 +196,34 @@ body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
   & [data-slot='command-input-wrapper'] [data-slot='input-group'] {
     min-height: calc(var(--channel-target) + 2px);
   }
+}
+
+/* Light surfaces need opaque secondary text and darker generated badge colors. */
+:root:not(.dark)
+  body:has([data-channel-page])
+  [data-slot='sidebar-group-label'],
+:root:not(.dark)
+  [data-channel-page]
+  [data-slot='page-footer']
+  nav
+  :is(.text-muted-foreground\/80, .text-muted-foreground\/60) {
+  color: var(--muted-foreground);
+}
+
+:root:not(.dark) [data-channel-page] {
+  & [data-slot='status-badge']:not(.text-muted-foreground) > .truncate,
+  & [role='img'][data-slot='tooltip-trigger'] > svg {
+    color: color-mix(in oklab, currentColor 45%, var(--foreground));
+  }
+
+  & [role='switch'][aria-checked='false'] > .bg-input {
+    background-color: var(--muted-foreground);
+  }
+}
+
+:root:not(.dark) [data-channel-page] .text-destructive,
+:root:not(.dark)
+  body:has([data-channel-page] [data-popup-open][aria-expanded='true'])
+  [data-slot='dropdown-menu-item'].text-destructive {
+  color: color-mix(in oklab, var(--destructive) 75%, var(--foreground));
 }
