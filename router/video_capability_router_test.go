@@ -753,7 +753,7 @@ func (h *videoCapabilityRouteHarness) assertEconomyExpressionSettlement(t *testi
 	require.NotNil(t, snapshot)
 	assert.True(t, snapshot.TaskUsageBilling)
 	assert.Equal(t, expression, snapshot.ExprString)
-	assert.Equal(t, map[string]any{"seconds": float64(30)}, snapshot.UsageFacts)
+	assert.Equal(t, map[string]any{"seconds": float64(30), "resolution": "480p"}, snapshot.UsageFacts)
 	// The fixture group ratio is 0.25. Submission reserves 30 seconds at the
 	// duration tier. The mock reports 28 seconds on completion without a size.
 	const reservedQuota, settledQuota = 3750, 3500
@@ -2669,7 +2669,9 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	assert.Len(t, h3QuoteGroups["minimax-h3-video-creative"].(map[string]any)["tiers"].([]any), 2)
 	assert.Len(t, h3QuoteGroups["minimax-h3-video-short-drama"].(map[string]any)["tiers"].([]any), 4)
 
-	// Flash without explicit group + resolution 480p routes automatically to OpenAI 480p tier.
+	// Flash without explicit group + resolution 480p routes automatically to OpenAI 480p tier and bills at the 480p tier.
+	beforeFlash, err := h.readBalances("/v1/video/generations", "")
+	require.NoError(t, err)
 	start := h.attemptCount()
 	flashResp := h.submit(t, "/v1/video/generations", "", map[string]any{
 		"model":        "seedance-2-5-flash",
@@ -2684,6 +2686,15 @@ func TestWan30AndMiniMaxH3MultiGroupCapabilities(t *testing.T) {
 	require.Len(t, attempts, 1)
 	assert.Equal(t, "flash-tier-480", attempts[0].key)
 	assert.Equal(t, "/v1/videos", attempts[0].path)
+	afterFlash, err := h.readBalances("/v1/video/generations", "")
+	require.NoError(t, err)
+	expectedFlashQuota := common.QuotaRound(5 * 0.080056 * 0.45 * common.QuotaPerUnit)
+	assert.Equal(t, expectedFlashQuota, beforeFlash.wallet-afterFlash.wallet)
+	taskFlash := h.latestTask(t)
+	require.NotNil(t, taskFlash.PrivateData.BillingContext)
+	require.NotNil(t, taskFlash.PrivateData.BillingContext.TieredSnapshot)
+	assert.Equal(t, "480p", taskFlash.PrivateData.BillingContext.TieredSnapshot.UsageFacts["resolution"])
+	assert.Equal(t, "480p", taskFlash.PrivateData.BillingContext.TieredSnapshot.EstimatedTier)
 
 	// Wan 3.0 auto-tier routes 720p on /v1/video/generations and 1080p on /v1/videos to OpenAI.
 	beforeWan720, err := h.readBalances("/v1/videos", "")

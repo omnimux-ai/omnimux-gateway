@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -1414,4 +1415,231 @@ func TestNativeGenerationFailoverStructured503AndThreeAttemptCap(t *testing.T) {
 		require.NoError(t, f.db.First(&user, f.user.Id).Error)
 		assert.Equal(t, 95000, user.Quota)
 	})
+}
+
+func TestNativeGenerationPreDispatch503FailoverAndFence(t *testing.T) {
+	require.NoError(t, i18n.Init())
+
+	t.Run("pre-dispatch DNS 503 fails over immediately to backup", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成,请稍后再试","data":null}`)
+		}))
+		defer primary.Close()
+		var backup *httptest.Server
+		backup = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"id":"backup-ok","url":%q}`, backup.URL+"/done.mp4")
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		common.RetryTimes = 2
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = model.GenerationMaxAttempts
+		require.NoError(t, f.db.Save(f.task).Error)
+
+		outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.Nil(t, taskErr)
+		require.NotNil(t, outcome)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+		assert.Equal(t, f.backup.Id, outcome.Task.ChannelId)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), outcome.Task.Status)
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		require.NotNil(t, stored.PrivateData.GenerationRouting)
+		require.Len(t, stored.PrivateData.GenerationRouting.Attempts, 2)
+		assert.Equal(t, model.GenerationAttemptRejected, stored.PrivateData.GenerationRouting.Attempts[0].Outcome)
+		assert.Equal(t, model.GenerationAttemptAccepted, stored.PrivateData.GenerationRouting.Attempts[1].Outcome)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 95000, user.Quota)
+	})
+
+	t.Run("all channels exhausted on pre-dispatch DNS 503 releases reservation immediately", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成,请稍后再试","data":null}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"code":"generation_failed","message":"视频服务域名解析暂时失败,未发起生成,请稍后再试","data":null}`)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		common.RetryTimes = 2
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = model.GenerationMaxAttempts
+		require.NoError(t, f.db.Save(f.task).Error)
+
+		_, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "fail_to_fetch_task", taskErr.Code)
+		assert.Equal(t, http.StatusServiceUnavailable, taskErr.StatusCode)
+		assert.True(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Equal(t, int32(1), backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), stored.Status)
+		assert.Equal(t, "生成未被接受，预留已释放", stored.FailReason)
+		assert.Zero(t, stored.Quota)
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 100000, user.Quota)
+		assert.True(t, f.c.GetBool("generation_queue_safe_failure"))
+	})
+
+	t.Run("ambiguous DNS 503 missing 未发起生成 keeps send fence intact", func(t *testing.T) {
+		var primaryCalls, backupCalls atomic.Int32
+		primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			primaryCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,请稍后再试","data":null}`)
+		}))
+		defer primary.Close()
+		backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			backupCalls.Add(1)
+			_, _ = io.WriteString(w, `{"id":"should-not-run"}`)
+		}))
+		defer backup.Close()
+
+		f := newNativeFailoverFixture(t, primary.URL, backup.URL, true)
+		common.RetryTimes = 2
+		f.task.PrivateData.GenerationQueue.Routing.MaxAttempts = model.GenerationMaxAttempts
+		require.NoError(t, f.db.Save(f.task).Error)
+
+		_, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusServiceUnavailable, taskErr.StatusCode)
+		assert.False(t, taskErr.NoTaskCreated)
+		assert.Equal(t, int32(1), primaryCalls.Load())
+		assert.Zero(t, backupCalls.Load())
+
+		var stored model.Task
+		require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusDispatching), stored.Status)
+		require.Len(t, stored.PrivateData.GenerationQueue.Routing.Attempts, 1)
+		assert.Equal(t, model.GenerationAttemptUnknown, stored.PrivateData.GenerationQueue.Routing.Attempts[0].Outcome)
+		assert.False(t, f.c.GetBool("generation_queue_safe_failure"))
+		var user model.User
+		require.NoError(t, f.db.First(&user, f.user.Id).Error)
+		assert.Equal(t, 95000, user.Quota)
+	})
+}
+
+func TestNativeGenerationSeedanceMetadataToFixedResFailoverQuoteParity(t *testing.T) {
+	require.NoError(t, i18n.Init())
+
+	var primaryCalls, backupCalls atomic.Int32
+	var primaryBody, backupBody map[string]any
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		primaryCalls.Add(1)
+		assert.NoError(t, common.DecodeJson(r.Body, &primaryBody))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"code":"insufficient_user_quota","message":"insufficient quota"}`)
+	}))
+	defer primary.Close()
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backupCalls.Add(1)
+		assert.NoError(t, common.DecodeJson(r.Body, &backupBody))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"upstream_backup_1","status":"queued"}`)
+	}))
+	defer backup.Close()
+
+	const (
+		modelName = "seedance-2-6-flash"
+		groupName = "inf-seedance-2-6-flash-720p"
+		expr      = `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : tier("720p", u("seconds") * 0.2)`
+	)
+
+	f := newNativeFailoverFixture(t, primary.URL, backup.URL, false)
+	common.RetryTimes = 2
+	require.NoError(t, f.db.Model(&model.User{}).Where("id = ?", f.user.Id).Update("quota", 1000000).Error)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"inf-seedance-2-6-flash-720p":0.625}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","inf-seedance-2-6-flash-720p":"Flash 720p"}`))
+	withTieredBillingConfig(t, map[string]string{modelName: "tiered_expr"}, map[string]string{modelName: expr})
+
+	source, err := os.ReadFile("../plugins/tasks/sora/plugin.js")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.CompilePlugin(string(source), pluginruntime.Options{})
+	require.NoError(t, err)
+	f.c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: pluginruntime.DefaultRegistry.Generation(), Plugin: plugin})
+
+	primaryMapping := `{"seedance-2-6-flash":"seedance-2.6-flash_meta"}`
+	backupMapping := `{"seedance-2-6-flash":"sd2.6-flash-m9-720p"}`
+	f.primary.Type, f.primary.Group, f.primary.Models, f.primary.ModelMapping = constant.ChannelTypeOpenAI, groupName, modelName, &primaryMapping
+	f.backup.Type, f.backup.Group, f.backup.Models, f.backup.ModelMapping = constant.ChannelTypeOpenAI, groupName, modelName, &backupMapping
+	require.NoError(t, f.db.Save(&f.primary).Error)
+	require.NoError(t, f.db.Save(&f.backup).Error)
+	for _, ch := range []model.Channel{f.primary, f.backup} {
+		require.NoError(t, f.db.Model(&model.Ability{}).Where("channel_id = ?", ch.Id).Updates(map[string]any{"group": groupName, "model": modelName}).Error)
+	}
+
+	prevRules := modelcontracts.SetVideoCapabilities(nil)
+	t.Cleanup(func() { modelcontracts.SetVideoCapabilities(prevRules) })
+	rulesDoc := fmt.Sprintf(`{"models":{"seedance-2-6-flash":[
+		{"channel_id":%d,"channel_type":%d,"profile":%q,"upstream_model":"seedance-2.6-flash_meta","base_url":%q,"evidence":"fixture","operations":[
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+		]},
+		{"channel_id":%d,"channel_type":%d,"profile":%q,"upstream_model":"sd2.6-flash-m9-720p","base_url":%q,"evidence":"fixture","operations":[
+			{"id":"video_multi_ref","inputs":[{"slot":"prompt"},{"slot":"reference_images","required":false,"min":0,"max":10},{"slot":"reference_videos","min":0,"max":5},{"slot":"reference_audios","min":0,"max":5}],"parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+		]}
+	]}}`, f.primary.Id, constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceMetadataOpenAI, primary.URL,
+		f.backup.Id, constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceOpenAI, backup.URL)
+	rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(rulesDoc))
+	require.NoError(t, err)
+	modelcontracts.SetVideoCapabilities(rules)
+
+	payload := `{"model":"seedance-2-6-flash","group":"inf-seedance-2-6-flash-720p","operation":"video_multi_ref","prompt":"animate character","seconds":8,"resolution":"720p","aspect_ratio":"9:16","images":["https://example.test/ref.png"],"video_urls":["https://example.test/motion.mp4"]}`
+	f.task.Action, f.task.Group, f.task.Properties.OriginModelName = ActionInfluencerMotion, groupName, modelName
+	f.task.PrivateData.GenerationQueue.Path = "/pg/video/generations"
+	f.task.PrivateData.GenerationQueue.Body = []byte(payload)
+	f.task.PrivateData.GenerationQueue.Routing = &model.GenerationRoutingPolicy{Mode: model.GenerationRoutingGroup, Groups: []string{groupName}, MaxAttempts: model.GenerationMaxAttempts}
+	require.NoError(t, f.db.Save(f.task).Error)
+	f.user.Group = groupName
+	require.NoError(t, f.db.Model(&model.User{}).Where("id = ?", f.user.Id).Update("group", groupName).Error)
+	f.user.ToBaseUser().WriteContext(f.c)
+	common.SetContextKey(f.c, constant.ContextKeyTokenAutoGroups, []string{groupName})
+	common.SetContextKey(f.c, constant.ContextKeyAutoGroup, groupName)
+	f.info.OriginModelName, f.info.UserGroup, f.info.UsingGroup, f.info.TokenGroup = modelName, groupName, groupName, groupName
+	f.c.Request = httptest.NewRequest(http.MethodPost, "/v1/video/generations", strings.NewReader(payload)).WithContext(context.Background())
+	f.c.Request.Header.Set("Content-Type", "application/json")
+	require.Nil(t, middleware.SetupContextForSelectedChannel(f.c, &f.primary, modelName))
+
+	outcome, taskErr := executeTaskSubmissionWith(f.c, f.info, relay.RelayTaskSubmit)
+	require.Nil(t, taskErr)
+	require.NotNil(t, outcome)
+	assert.Equal(t, int32(1), primaryCalls.Load())
+	assert.Equal(t, int32(1), backupCalls.Load())
+	assert.Equal(t, "seedance-2.6-flash_meta", primaryBody["model"])
+	assert.Equal(t, "sd2.6-flash-m9-720p", backupBody["model"])
+	assert.Equal(t, f.backup.Id, outcome.Task.ChannelId)
+	var stored model.Task
+	require.NoError(t, f.db.First(&stored, f.task.ID).Error)
+	require.NotNil(t, stored.PrivateData.GenerationRouting)
+	require.Len(t, stored.PrivateData.GenerationRouting.Attempts, 2)
+	assert.Equal(t, model.GenerationAttemptRejected, stored.PrivateData.GenerationRouting.Attempts[0].Outcome)
+	assert.Equal(t, model.GenerationAttemptAccepted, stored.PrivateData.GenerationRouting.Attempts[1].Outcome)
+	require.NotNil(t, stored.PrivateData.BillingContext)
+	require.NotNil(t, stored.PrivateData.BillingContext.TieredSnapshot)
+	assert.Equal(t, map[string]any{"seconds": float64(8), "resolution": "720p"}, stored.PrivateData.BillingContext.TieredSnapshot.UsageFacts)
+	assert.Equal(t, "720p", stored.PrivateData.BillingContext.TieredSnapshot.EstimatedTier)
+	var user model.User
+	require.NoError(t, f.db.First(&user, f.user.Id).Error)
+	assert.Equal(t, 500000, user.Quota)
 }
