@@ -12,11 +12,12 @@ body:has([data-channel-page]) {
     font-size: max(0.75rem, var(--text-xs));
     font-weight: 400;
   }
-  & [data-sidebar='sidebar'][data-mobile='true'] {
-    & [data-sidebar='menu-button'] {
-      min-height: var(--channel-target);
-    }
+  & [data-sidebar='menu-sub-button'],
+  & [data-mobile='true'] [data-sidebar='menu-button'] {
+    min-height: var(--channel-target);
+  }
 
+  & [data-sidebar='sidebar'][data-mobile='true'] {
     /* Keep the rail on the backdrop, clear of the scrollable menu. */
     @media (min-width: 40rem) {
       overflow: visible;
@@ -179,8 +180,11 @@ body:has([data-channel-page]) {
   }
 }
 
-/* Base UI mounts popups outside the page. Match only an open list trigger. */
-body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
+/* Base UI mounts popups outside the list and collapsed sidebar. */
+body:has([data-channel-page]):has(
+    :is([data-channel-page], [data-sidebar='sidebar'])
+      [data-popup-open][aria-expanded='true']
+  ) {
   & [data-slot='dropdown-menu-content'] [role^='menuitem'],
   & [data-slot='select-item'],
   &
