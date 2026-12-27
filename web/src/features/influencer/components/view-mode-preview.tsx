@@ -46,24 +46,24 @@ function HeadGlyph(props: {
   size: number
   light?: boolean
 }) {
-  const { cx, cy, size: s, light } = props
-  const fill = light ? '#18181b' : 'rgba(255,255,255,0.88)'
-  const neck = light ? '#27272a' : 'rgba(255,255,255,0.72)'
+  const s = props.size
+  const fill = props.light ? '#18181b' : 'rgba(255,255,255,0.88)'
+  const neck = props.light ? '#27272a' : 'rgba(255,255,255,0.72)'
   const r = s * 0.22
-  const headY = cy - s * 0.17
-  const shTop = cy + s * 0.09
-  const shBot = cy + s * 0.36
+  const headY = props.cy - s * 0.17
+  const shTop = props.cy + s * 0.09
+  const shBot = props.cy + s * 0.36
   const shW = s * 0.34
   const d =
-    `M ${cx - r * 0.44} ${headY + r * 0.85} ` +
-    `L ${cx - r * 0.44} ${shTop + s * 0.04} ` +
-    `C ${cx - shW * 0.9} ${shTop + s * 0.05}, ${cx - shW} ${shTop + s * 0.18}, ${cx - shW} ${shBot} ` +
-    `L ${cx + shW} ${shBot} ` +
-    `C ${cx + shW} ${shTop + s * 0.18}, ${cx + shW * 0.9} ${shTop + s * 0.05}, ${cx + r * 0.44} ${shTop + s * 0.04} ` +
-    `L ${cx + r * 0.44} ${headY + r * 0.85} Z`
+    `M ${props.cx - r * 0.44} ${headY + r * 0.85} ` +
+    `L ${props.cx - r * 0.44} ${shTop + s * 0.04} ` +
+    `C ${props.cx - shW * 0.9} ${shTop + s * 0.05}, ${props.cx - shW} ${shTop + s * 0.18}, ${props.cx - shW} ${shBot} ` +
+    `L ${props.cx + shW} ${shBot} ` +
+    `C ${props.cx + shW} ${shTop + s * 0.18}, ${props.cx + shW * 0.9} ${shTop + s * 0.05}, ${props.cx + r * 0.44} ${shTop + s * 0.04} ` +
+    `L ${props.cx + r * 0.44} ${headY + r * 0.85} Z`
   return (
     <g>
-      <circle cx={cx} cy={headY} r={r} fill={fill} />
+      <circle cx={props.cx} cy={headY} r={r} fill={fill} />
       <path d={d} fill={neck} />
     </g>
   )
@@ -76,48 +76,47 @@ function HeadlessBodyGlyph(props: {
   cellW: number
   light?: boolean
 }) {
-  const { cx, y, h, cellW, light } = props
-  const stroke = light ? '#27272a' : 'rgba(255,255,255,0.76)'
-  const fill = light ? 'rgba(24,24,27,0.16)' : 'rgba(255,255,255,0.14)'
-  const guide = light ? 'rgba(24,24,27,0.28)' : 'rgba(255,255,255,0.26)'
-  const topHeadroom = y + h * 0.24
-  const maxHalfW = cellW * 0.36
-  const torsoW = Math.min(h * 0.14, maxHalfW / 1.18)
+  const stroke = props.light ? '#27272a' : 'rgba(255,255,255,0.76)'
+  const fill = props.light ? 'rgba(24,24,27,0.16)' : 'rgba(255,255,255,0.14)'
+  const guide = props.light ? 'rgba(24,24,27,0.28)' : 'rgba(255,255,255,0.26)'
+  const topHeadroom = props.y + props.h * 0.24
+  const maxHalfW = props.cellW * 0.36
+  const torsoW = Math.min(props.h * 0.14, maxHalfW / 1.18)
   const hipW = torsoW * 0.82
-  const waistY = topHeadroom + h * 0.28
-  const hipY = topHeadroom + h * 0.36
-  const botY = y + h * 0.92
+  const waistY = topHeadroom + props.h * 0.28
+  const hipY = topHeadroom + props.h * 0.36
+  const botY = props.y + props.h * 0.92
   const cutHalf = torsoW * 0.34
   const guideHalf = Math.min(torsoW * 1.12, maxHalfW)
   const d =
-    `M ${cx - cutHalf} ${topHeadroom} ` +
-    `L ${cx + cutHalf} ${topHeadroom} ` +
-    `L ${cx + torsoW} ${topHeadroom + h * 0.05} ` +
-    `L ${cx + torsoW * 1.18} ${waistY + h * 0.05} ` +
-    `L ${cx + torsoW * 0.88} ${waistY + h * 0.05} ` +
-    `L ${cx + torsoW * 0.72} ${topHeadroom + h * 0.13} ` +
-    `L ${cx + torsoW * 0.62} ${waistY} ` +
-    `L ${cx + hipW} ${hipY} ` +
-    `L ${cx + hipW * 0.82} ${botY} ` +
-    `L ${cx + hipW * 0.22} ${botY} ` +
-    `L ${cx} ${hipY + h * 0.08} ` +
-    `L ${cx - hipW * 0.22} ${botY} ` +
-    `L ${cx - hipW * 0.82} ${botY} ` +
-    `L ${cx - hipW} ${hipY} ` +
-    `L ${cx - torsoW * 0.62} ${waistY} ` +
-    `L ${cx - torsoW * 0.72} ${topHeadroom + h * 0.13} ` +
-    `L ${cx - torsoW * 0.88} ${waistY + h * 0.05} ` +
-    `L ${cx - torsoW * 1.18} ${waistY + h * 0.05} ` +
-    `L ${cx - torsoW} ${topHeadroom + h * 0.05} Z`
+    `M ${props.cx - cutHalf} ${topHeadroom} ` +
+    `L ${props.cx + cutHalf} ${topHeadroom} ` +
+    `L ${props.cx + torsoW} ${topHeadroom + props.h * 0.05} ` +
+    `L ${props.cx + torsoW * 1.18} ${waistY + props.h * 0.05} ` +
+    `L ${props.cx + torsoW * 0.88} ${waistY + props.h * 0.05} ` +
+    `L ${props.cx + torsoW * 0.72} ${topHeadroom + props.h * 0.13} ` +
+    `L ${props.cx + torsoW * 0.62} ${waistY} ` +
+    `L ${props.cx + hipW} ${hipY} ` +
+    `L ${props.cx + hipW * 0.82} ${botY} ` +
+    `L ${props.cx + hipW * 0.22} ${botY} ` +
+    `L ${props.cx} ${hipY + props.h * 0.08} ` +
+    `L ${props.cx - hipW * 0.22} ${botY} ` +
+    `L ${props.cx - hipW * 0.82} ${botY} ` +
+    `L ${props.cx - hipW} ${hipY} ` +
+    `L ${props.cx - torsoW * 0.62} ${waistY} ` +
+    `L ${props.cx - torsoW * 0.72} ${topHeadroom + props.h * 0.13} ` +
+    `L ${props.cx - torsoW * 0.88} ${waistY + props.h * 0.05} ` +
+    `L ${props.cx - torsoW * 1.18} ${waistY + props.h * 0.05} ` +
+    `L ${props.cx - torsoW} ${topHeadroom + props.h * 0.05} Z`
   return (
     <g>
       <line
-        x1={cx - guideHalf}
+        x1={props.cx - guideHalf}
         y1={topHeadroom}
-        x2={cx + guideHalf}
+        x2={props.cx + guideHalf}
         y2={topHeadroom}
         stroke={guide}
-        strokeWidth={Math.max(0.7, h * 0.015)}
+        strokeWidth={Math.max(0.7, props.h * 0.015)}
         strokeDasharray='2 2'
       />
       <path
@@ -132,11 +131,10 @@ function HeadlessBodyGlyph(props: {
 }
 
 function GarmentGlyph(props: { x: number; y: number; w: number; h: number }) {
-  const { x, y, w, h } = props
-  const cx = x + w / 2
-  const cy = y + h / 2
-  const gw = Math.min(w, h) * 0.42
-  const gh = Math.min(w, h) * 0.56
+  const cx = props.x + props.w / 2
+  const cy = props.y + props.h / 2
+  const gw = Math.min(props.w, props.h) * 0.42
+  const gh = Math.min(props.w, props.h) * 0.56
   const d =
     `M ${cx - gw * 0.5} ${cy - gh * 0.45} ` +
     `L ${cx + gw * 0.5} ${cy - gh * 0.45} ` +

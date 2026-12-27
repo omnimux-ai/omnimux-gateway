@@ -984,7 +984,7 @@ LEAVES.push(
     influencerFlag("--selection", "json", "Styling taxonomy category-to-option-ID-array JSON object"),
     influencerFlag("--preset-id", "string", "Optional styling preset ID (max 64 chars)"),
     influencerFlag("--framing", "string", "closeup, half_body (default), or full_body"),
-    influencerFlag("--aspect-ratio", "string", "3:4 (default), 9:16, 1:1, or 16:9"),
+    influencerFlag("--aspect-ratio", "string", "3:4 (default), 9:16, 1:1, 16:9, 3:2, or 4:3"),
     influencerFlag("--resolution", "string", "1K or 2K"),
     influencerFlag("--model", "string", "Optional styling model ID from influencer options"),
     influencerFlag("--model-version", "string", "Optional model version (flare or sunburst for gpt-image-2.6)"),
