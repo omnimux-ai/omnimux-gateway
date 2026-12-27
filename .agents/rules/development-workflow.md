@@ -33,16 +33,16 @@
 
 1. 在独立工作树完成提交并确认工作区干净后，按 `.agents/github/PR.md` 起草正文并记录[文档影响](#文档影响)，运行 `node scripts/ops/check-pr-body.mjs --file <path> [--contract-changed]` 校验通过，再运行 `node scripts/ops/review-packet.mjs (--request <file> | --pr-body <file>) --evidence <file>` 生成干净评审包，委派未参与本次实现和正文起草的 `research` 子代理在全新上下文独立审查（只传评审包与 base/head 源码，禁止传入作者对话、计划或自我评估）。
 2. 审查发现阻断项时，由实现 Agent 修复、复测并基于新提交重生成评审包送审。审查通过后，将已审 40 位完整提交 SHA、`APPROVE` / `PASS` 结论、核对过的验证证据和未验证项写入 PR 正文 `## Independent review`（若开 PR 后有新提交，必须在 PR 评论区追加绑定最终 `head SHA` 的独立审查通过记录），再运行一次 `check-pr-body.mjs` 确认通过。
-3. 推分支并开 PR（除非用户明确限定仅本地、只开 PR 或暂停），按[等待与恢复流程](#等待与恢复)后台运行 `pr-wait.mjs` 跟进必需检查；全部必过检查绿灯且满足入队条件后，直接运行 `node scripts/ops/pr-enqueue.mjs --pr <n> --head <full-sha> --wait --json` 绑定 `expectedHeadOid` 原子入队并等待合入。确认远端 `MERGED` 后执行 `./scripts/ops/worktree.sh ship <task> --pr <n>` 快进本地 `main`、移除工作树并清理分支，再完成适用的合后验收，按五级证据口径汇报结果与未验证项。
+3. 推分支并开 PR（除非用户明确限定仅本地、只开 PR 或暂停），按[等待与恢复流程](#等待与恢复)执行默认**托管模式**：直接运行 `node scripts/ops/pr-enqueue.mjs --pr <n> --head <full-sha> --auto --json`（校验 `merge-tree` 与独立审查绑定，若检查仍在进行则开启平台原生 `enablePullRequestAutoMerge(expectedHeadOid)`，若检查已全绿或遇竞态直接调用 `enqueuePullRequest(expectedHeadOid)`）。返回 `auto-merge-enabled` 或 `enqueued` 后即可附 PR 链接、审查 SHA 与分级证据结束会话；已合入且干净的旧工作树会在下次 `./scripts/ops/worktree.sh new` 时按 merge commit 非首父安全校验自动清理并快进干净的本地 `main`。仅当任务包含**合后立即部署或线上冒烟**时，改用 `--auto --wait` 作为单个有界后台任务等待 `MERGED`，再执行 `./scripts/ops/worktree.sh ship <task> --pr <n>` 并完成合后验收。
 
 ### 等待与恢复
 
 - 先读取远端实况。如果 PR 检查或合并已经落定，直接基于结果处理，不再为已结束状态启动等待任务。
-- 任何预计超过约 15 秒的 CI、合并队列或 PR 合并等待，必须以单个有界后台任务运行；严禁前台 `sleep` 轮询或反复调用 `gh pr checks` / `gh pr view`。
-  - 等待 PR 必需检查就绪时，后台运行 `node scripts/ops/pr-wait.mjs --pr <n> --until checks --required --head <reviewed-full-sha> --json`；等待合并回执时优先使用 `node scripts/ops/pr-enqueue.mjs --pr <n> --head <reviewed-full-sha> --wait --json`（或 `pr-wait.mjs --until merged --head <reviewed-full-sha>`）。保留 job id 并在其结果到达后继续；每个 PR 与 head 仅保留一个 waiter。提交变化时须先审查新差异再为新版本启动 waiter。
+- 默认无需等待合入完成的常规 PR 走托管模式（`pr-enqueue.mjs --auto`），开完原生自动合并即释放会话；确需在当前会话等待 CI、合并队列或 PR 合并回执（且预计超过约 15 秒）时，必须以单个有界后台任务运行；严禁前台 `sleep` 轮询或反复调用 `gh pr checks` / `gh pr view`。
+  - 需要等待合入时，后台运行 `node scripts/ops/pr-enqueue.mjs --pr <n> --head <reviewed-full-sha> --auto --wait --json`（`pr-wait.mjs` / `pr-enqueue.mjs` 均已内置瞬态网络闪断有限退避重试；非瞬态错误或被队列踢出仍立即失败）。保留 job id 并在其结果到达后继续；每个 PR 与 head 仅保留一个 waiter。提交变化时须先审查新差异再为新版本重新校验与开启托管。
   - 若运行环境没有后台任务能力，使用其原生调度工具；两者皆无则明确回报等待受阻，不得空转前台轮次。
 - 等待期间继续其他已授权工作；无其他已授权事项时直接结束本轮，等待完成通知唤醒。
-- **入队放行与失败处理**：PR 处于 `BEHIND` 时不因追 `main` 盲目重落基；只要同一最终 `head SHA` 必需检查全绿、PR 正文或评论留有绑定该 SHA 的独立审查通过记录、且 `git merge-tree --write-tree origin/main <head>` 无冲突，即可直接入队；只有真冲突（`DIRTY`）或代码改动才须变基重评。若被 Merge Queue 踢出且非已知瞬态问题，立即停止回报，不循环重排。
+- **入队放行与失败处理**：PR 处于 `BEHIND` 时不因追 `main` 盲目重落基；只要同一最终 `head SHA` 无冲突（`git merge-tree --write-tree origin/main <head>` 通过）、PR 正文或评论留有绑定该 SHA 的独立审查通过记录、且未命中检查失败，即可通过 `pr-enqueue.mjs --auto` 开启托管或直接入队；只有真冲突（`DIRTY`）或代码改动才须变基重评。若被 Merge Queue 踢出且非已知瞬态问题，立即停止回报，不循环重排。
 - **主检出非预期脏改动疏通与分流**：收尾快进 `main` 遇主检出阻断性脏改动时，严禁直接丢弃或原地改写主目录；运行 `./scripts/ops/worktree.sh rescue-primary` 原子迁出至 `.worktrees/rescue-primary-*` 并双校验一致后再清理主目录、快进 `main`，随后按 4 类 Fail-Closed 分流（无法确认归属类型 0/1 一律进类型 2）：类型 0（已被 `origin/main` 逐字覆盖的已合冗余）附 PR 证据清理；类型 1（确定性低风险纯文档/笔误/单点补测）走标准 PR 自动合并收尾；类型 2（高影响/产品改动/冲突/意图不明）保留本地工作树汇报待审；类型 3（疑似密钥/内部地址/本机路径污染）严禁推送或开 PR，隔离后请示丢弃。
 
 ### 文档影响

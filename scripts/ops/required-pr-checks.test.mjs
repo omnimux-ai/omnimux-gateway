@@ -55,3 +55,25 @@ test('an unreadable policy, empty policy or missing check name cannot signal rea
   await assert.rejects(readRequiredChecks('test/gateway', 'release/1', api({}, [[]])), /No required status checks/)
   await assert.rejects(readRequiredChecks('test/gateway', 'release/1', api({}, [[rule('')]])), /Invalid required status check name/)
 })
+
+test('retries transient transport errors when reading check runs and fails immediately on auth errors', async () => {
+  const sha = 'a'.repeat(40)
+  let attempts = 0
+  const flaky = async () => {
+    attempts += 1
+    if (attempts === 1) throw new Error('Get "https://api.github.com/x": unexpected EOF')
+    if (attempts === 2) throw new Error('HTTP 503 Service Unavailable')
+    return { stdout: JSON.stringify([{ check_runs: [{ name: 'build', app: { id: 1 }, head_sha: sha, status: 'completed', conclusion: 'success' }] }]) }
+  }
+  const checks = await readCheckRuns('test/gateway', sha, flaky, { baseDelayMs: 0, sleep: async () => {} })
+  assert.equal(attempts, 3)
+  assert.equal(checks[0].conclusion, 'SUCCESS')
+
+  let authAttempts = 0
+  const authFail = async () => {
+    authAttempts += 1
+    throw Object.assign(new Error('HTTP 403 Forbidden'), { code: 1, stderr: 'gh: Forbidden (HTTP 403)' })
+  }
+  await assert.rejects(readCheckRuns('test/gateway', sha, authFail, { baseDelayMs: 0, sleep: async () => {} }), /403/)
+  assert.equal(authAttempts, 1)
+})

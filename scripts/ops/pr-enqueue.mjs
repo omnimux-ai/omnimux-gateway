@@ -8,31 +8,35 @@
  *   2. Conflict-free `git merge-tree --write-tree origin/main <headSha>` (BEHIND allowed, DIRTY refused)
  *   3. Remote PR state + public-boundary / Agent PR body validation
  *   4. Independent review APPROVE/PASS explicitly bound to exact 40-char headSha
- *   5. All target-branch required checks green on exact headSha
- *   6. Atomic GraphQL `enqueuePullRequest(expectedHeadOid)` and fail-fast ejection monitoring
+ *   5. All target-branch required checks green on exact headSha (or not yet failed in --auto mode)
+ *   6. Atomic GraphQL `enqueuePullRequest(expectedHeadOid)` or `enablePullRequestAutoMerge(expectedHeadOid)`
  */
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkPublicBoundary, extractSection, validatePrBody } from './check-pr-body.mjs'
+import { isTransientGhError, withTransientRetry } from './gh-retry.mjs'
 import { evaluatePr, queryPr, waitForPr } from './pr-wait.mjs'
 import { readCheckRuns, readRequiredChecks } from './required-pr-checks.mjs'
 
 const DEFAULT_REPO = process.env.OMNIMUX_PR_REPO || 'omnimux-ai/omnimux-gateway'
 const DEFAULT_INTERVAL_SECONDS = 20
 const DEFAULT_TIMEOUT_SECONDS = 1800
+const DEFAULT_MAX_TRANSIENT_ERRORS = 5
 const FULL_SHA = /^[a-f0-9]{40}$/i
+const CLEAN_STATUS_ERROR_RE = /clean status|already ready|pull request is clean/i
 
 const PR_QUERY = `query($owner:String!,$repo:String!,$number:Int!) {
   repository(owner:$owner,name:$repo) {
     nameWithOwner
     pullRequest(number:$number) {
-      id number url body state isDraft isMergeQueueEnabled isInMergeQueue
+      id number url body state isDraft isMergeQueueEnabled isInMergeQueue mergeStateStatus
       headRefName headRefOid headRepository { nameWithOwner }
       baseRefName baseRef { target { oid } }
+      autoMergeRequest { enabledAt mergeMethod }
       mergeQueueEntry { id position state }
       mergedAt mergeCommit { oid }
       comments(last: 50) { nodes { body author { login } createdAt } }
@@ -44,6 +48,12 @@ const PR_QUERY = `query($owner:String!,$repo:String!,$number:Int!) {
 const ENQUEUE_MUTATION = `mutation($id:ID!,$head:GitObjectID!) {
   enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}) {
     mergeQueueEntry { id position state }
+  }
+}`
+
+const ENABLE_AUTO_MERGE_MUTATION = `mutation($id:ID!,$head:GitObjectID!) {
+  enablePullRequestAutoMerge(input:{pullRequestId:$id,expectedHeadOid:$head}) {
+    pullRequest { number autoMergeRequest { enabledAt mergeMethod } }
   }
 }`
 
@@ -68,6 +78,7 @@ export function parseArgs(argv) {
     pr: '',
     head: '',
     repo: DEFAULT_REPO,
+    auto: false,
     wait: false,
     waitChecks: false,
     intervalMs: DEFAULT_INTERVAL_SECONDS * 1000,
@@ -92,6 +103,7 @@ export function parseArgs(argv) {
         throw new EnqueueError('--head must be a full 40-character commit SHA', 2)
       }
     } else if (arg === '--repo') options.repo = next()
+    else if (arg === '--auto') options.auto = true
     else if (arg === '--wait') options.wait = true
     else if (arg === '--wait-checks') options.waitChecks = true
     else if (arg === '--interval') options.intervalMs = positiveInteger(next(), '--interval') * 1000
@@ -280,22 +292,27 @@ export function verifyIndependentReview(pr, headSha) {
   }
 }
 
-function createGraphqlClient(cwd, run, repo) {
+function createGraphqlClient(cwd, run, repo, sleep = delay) {
   const [owner, name] = repo.split('/')
   if (!owner || !name) throw new EnqueueError(`invalid --repo "${repo}"; expected owner/name`, 2)
 
-  function graphql(query, bindings) {
-    const out = execProgram(run, cwd, 'gh', ['api', 'graphql', '-f', `query=${query}`, ...bindings])
-    const parsed = JSON.parse(out)
-    if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
-      throw new EnqueueError(`GitHub GraphQL error: ${parsed.errors.map((e) => e.message).join('; ')}`)
-    }
-    return parsed.data
+  async function graphql(query, bindings) {
+    return withTransientRetry(
+      () => {
+        const out = execProgram(run, cwd, 'gh', ['api', 'graphql', '-f', `query=${query}`, ...bindings])
+        const parsed = JSON.parse(out)
+        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+          throw new EnqueueError(`GitHub GraphQL error: ${parsed.errors.map((e) => e.message).join('; ')}`)
+        }
+        return parsed.data
+      },
+      { sleep },
+    )
   }
 
   return {
-    readPr(number) {
-      const data = graphql(PR_QUERY, ['-f', `owner=${owner}`, '-f', `repo=${name}`, '-F', `number=${number}`])
+    async readPr(number) {
+      const data = await graphql(PR_QUERY, ['-f', `owner=${owner}`, '-f', `repo=${name}`, '-F', `number=${number}`])
       const repository = data?.repository
       const pr = repository?.pullRequest
       if (!pr || !pr.id || repository?.nameWithOwner?.toLowerCase() !== repo.toLowerCase()) {
@@ -303,14 +320,47 @@ function createGraphqlClient(cwd, run, repo) {
       }
       return pr
     },
-    enqueue(pullRequestId, headSha) {
-      const data = graphql(ENQUEUE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`])
+    async enqueue(pullRequestId, headSha) {
+      const data = await graphql(ENQUEUE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`])
       return data?.enqueuePullRequest?.mergeQueueEntry || null
+    },
+    async enableAutoMerge(pullRequestId, headSha) {
+      const data = await graphql(ENABLE_AUTO_MERGE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`])
+      return data?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest || null
     },
   }
 }
 
-async function verifyOrWaitRequiredChecks(options, headSha, deps) {
+async function readChecksVerdict(options, headSha, deps, sleep) {
+  const prSnapshot = await withTransientRetry(
+    () => (deps.queryPr || queryPr)(options.pr, options.repo),
+    { sleep },
+  )
+  const configured = await withTransientRetry(
+    () => (deps.readRequiredChecks || readRequiredChecks)(options.repo, 'main'),
+    { sleep },
+  )
+  if (!Array.isArray(configured) || configured.length === 0) {
+    throw new EnqueueError(`no configured required checks found for ${options.repo}:main`)
+  }
+  const requiredChecks = configured.filter((rule) => rule.appId === null).map((rule) => rule.name)
+  const requiredSources = configured.filter((rule) => rule.appId !== null)
+  const checkRuns = requiredSources.length
+    ? await withTransientRetry(
+        () => (deps.readCheckRuns || readCheckRuns)(options.repo, headSha),
+        { sleep },
+      )
+    : []
+  return evaluatePr(prSnapshot, 'checks', {
+    head: headSha,
+    base: 'main',
+    requiredChecks,
+    requiredSources,
+    checkRuns,
+  })
+}
+
+async function verifyOrWaitRequiredChecks(options, headSha, deps, sleep) {
   if (options.waitChecks) {
     const waited = await (deps.waitForPr || waitForPr)(
       {
@@ -337,23 +387,7 @@ async function verifyOrWaitRequiredChecks(options, headSha, deps) {
     return waited.checks
   }
 
-  const prSnapshot = await (deps.queryPr || queryPr)(options.pr, options.repo)
-  const configured = await (deps.readRequiredChecks || readRequiredChecks)(options.repo, 'main')
-  if (!Array.isArray(configured) || configured.length === 0) {
-    throw new EnqueueError(`no configured required checks found for ${options.repo}:main`)
-  }
-  const requiredChecks = configured.filter((rule) => rule.appId === null).map((rule) => rule.name)
-  const requiredSources = configured.filter((rule) => rule.appId !== null)
-  const checkRuns = requiredSources.length
-    ? await (deps.readCheckRuns || readCheckRuns)(options.repo, headSha)
-    : []
-  const verdict = evaluatePr(prSnapshot, 'checks', {
-    head: headSha,
-    base: 'main',
-    requiredChecks,
-    requiredSources,
-    checkRuns,
-  })
+  const verdict = await readChecksVerdict(options, headSha, deps, sleep)
   if (verdict.status !== 'pass') {
     throw new EnqueueError(`required checks not ready: ${verdict.reason}`)
   }
@@ -391,7 +425,7 @@ export async function enqueueReviewedPr(options, deps = {}) {
     ? deps.checkMergeTree(cwd, local.headSha)
     : checkMergeTree(cwd, run, local.headSha)
 
-  const remote = deps.remote || createGraphqlClient(cwd, run, options.repo)
+  const remote = deps.remote || createGraphqlClient(cwd, run, options.repo, sleep)
   let pr = await remote.readPr(Number(options.pr))
 
   if (
@@ -418,50 +452,131 @@ export async function enqueueReviewedPr(options, deps = {}) {
   const review = verifyIndependentReview(pr, local.headSha)
   if (!review.ok) throw new EnqueueError(review.reason)
 
-  const checks = await verifyOrWaitRequiredChecks(options, local.headSha, deps)
-
-  if (options.dryRun) {
-    return {
-      ok: true,
-      status: 'dry-run',
-      pr: pr.number,
-      url: pr.url,
-      headSha: local.headSha,
-      mergeTree,
-      reviewSource: review.source,
-      checksCount: checks.total,
-    }
-  }
-
   let queueEntry = pr.isInMergeQueue && pr.mergeQueueEntry?.id ? pr.mergeQueueEntry : null
-  if (!queueEntry) {
-    queueEntry = await remote.enqueue(pr.id, local.headSha)
-    if (!queueEntry?.id) {
-      throw new EnqueueError('GitHub enqueuePullRequest returned no mergeQueueEntry')
+  let autoMergeEnabledAt = pr.autoMergeRequest?.enabledAt || null
+  let checksCount = 0
+
+  if (options.auto) {
+    const verdict = await readChecksVerdict(options, local.headSha, deps, sleep)
+    if (verdict.status === 'fail') {
+      throw new EnqueueError(`required checks failed: ${verdict.reason}`)
+    }
+    checksCount = verdict.checks.total
+
+    if (options.dryRun) {
+      return {
+        ok: true,
+        status: 'dry-run',
+        mode: 'auto',
+        pr: pr.number,
+        url: pr.url,
+        headSha: local.headSha,
+        mergeTree,
+        reviewSource: review.source,
+        checksReady: verdict.status === 'pass',
+        checksCount,
+      }
+    }
+
+    if (!queueEntry) {
+      if (verdict.status === 'pass') {
+        queueEntry = await remote.enqueue(pr.id, local.headSha)
+        if (!queueEntry?.id) {
+          throw new EnqueueError('GitHub enqueuePullRequest returned no mergeQueueEntry')
+        }
+      } else if (!autoMergeEnabledAt) {
+        try {
+          const autoResult = await remote.enableAutoMerge(pr.id, local.headSha)
+          autoMergeEnabledAt = autoResult?.enabledAt || new Date(now()).toISOString()
+        } catch (error) {
+          if (CLEAN_STATUS_ERROR_RE.test(String(error?.message || error))) {
+            queueEntry = await remote.enqueue(pr.id, local.headSha)
+            if (!queueEntry?.id) {
+              throw new EnqueueError('GitHub enqueuePullRequest returned no mergeQueueEntry')
+            }
+          } else {
+            throw error
+          }
+        }
+      }
+    }
+
+    if (!options.wait) {
+      return {
+        ok: true,
+        status: queueEntry ? 'enqueued' : 'auto-merge-enabled',
+        pr: pr.number,
+        url: pr.url,
+        headSha: local.headSha,
+        mergeTree,
+        reviewSource: review.source,
+        ...(queueEntry ? { queueId: queueEntry.id } : { autoMergeEnabledAt }),
+      }
+    }
+  } else {
+    const checks = await verifyOrWaitRequiredChecks(options, local.headSha, deps, sleep)
+    checksCount = checks.total
+
+    if (options.dryRun) {
+      return {
+        ok: true,
+        status: 'dry-run',
+        pr: pr.number,
+        url: pr.url,
+        headSha: local.headSha,
+        mergeTree,
+        reviewSource: review.source,
+        checksCount,
+      }
+    }
+
+    if (!queueEntry) {
+      queueEntry = await remote.enqueue(pr.id, local.headSha)
+      if (!queueEntry?.id) {
+        throw new EnqueueError('GitHub enqueuePullRequest returned no mergeQueueEntry')
+      }
+    }
+
+    if (!options.wait) {
+      return {
+        ok: true,
+        status: 'enqueued',
+        pr: pr.number,
+        url: pr.url,
+        headSha: local.headSha,
+        mergeTree,
+        queueId: queueEntry.id,
+        reviewSource: review.source,
+      }
     }
   }
 
-  if (!options.wait) {
-    return {
-      ok: true,
-      status: 'enqueued',
-      pr: pr.number,
-      url: pr.url,
-      headSha: local.headSha,
-      mergeTree,
-      queueId: queueEntry.id,
-      reviewSource: review.source,
-    }
-  }
-
+  const maxTransientErrors = deps.maxTransientErrors ?? DEFAULT_MAX_TRANSIENT_ERRORS
   const deadline = now() + options.timeoutMs
   let sawInQueue = Boolean(pr.isInMergeQueue)
   let missingQueuePolls = 0
+  let missingAutoPolls = 0
+  let consecutiveTransientErrors = 0
+
   if (!sawInQueue && now() < deadline) {
-    await sleep(Math.min(5_000, options.intervalMs, deadline - now()))
+    const initialDelay = queueEntry ? Math.min(5_000, options.intervalMs) : options.intervalMs
+    await sleep(Math.min(initialDelay, deadline - now()))
   }
   for (;;) {
-    pr = await remote.readPr(Number(options.pr))
+    try {
+      pr = await remote.readPr(Number(options.pr))
+      consecutiveTransientErrors = 0
+    } catch (error) {
+      if (!isTransientGhError(error)) throw error
+      consecutiveTransientErrors += 1
+      if (consecutiveTransientErrors >= maxTransientErrors) throw error
+      if (now() >= deadline) {
+        const label = queueEntry ? `Merge Queue entry ${queueEntry.id}` : `auto-merge PR #${options.pr}`
+        throw new EnqueueError(`timed out waiting for ${label} after transient errors`, 2)
+      }
+      await sleep(Math.min(options.intervalMs, deadline - now()))
+      continue
+    }
     if (
       pr.state === 'MERGED' &&
       String(pr.headRefOid || '').toLowerCase() === local.headSha &&
@@ -475,7 +590,8 @@ export async function enqueueReviewedPr(options, deps = {}) {
         url: pr.url,
         headSha: local.headSha,
         mergeTree,
-        queueId: queueEntry.id,
+        ...(queueEntry ? { queueId: queueEntry.id } : {}),
+        ...(autoMergeEnabledAt && !queueEntry ? { autoMergeEnabledAt } : {}),
         mergeCommit: pr.mergeCommit.oid.toLowerCase(),
         mergedAt: pr.mergedAt,
       }
@@ -489,16 +605,45 @@ export async function enqueueReviewedPr(options, deps = {}) {
     if (pr.isInMergeQueue) {
       sawInQueue = true
       missingQueuePolls = 0
+      missingAutoPolls = 0
+      if (pr.mergeQueueEntry?.id) queueEntry = pr.mergeQueueEntry
+    } else if (sawInQueue) {
+      throw new EnqueueError(
+        `PR #${pr.number} was ejected from Merge Queue (entry ${queueEntry?.id || 'unknown'}); inspect queue CI before retrying`,
+      )
+    } else if (options.auto && !queueEntry) {
+      if (!pr.autoMergeRequest?.enabledAt) {
+        missingAutoPolls += 1
+        if (missingAutoPolls >= 2) {
+          throw new EnqueueError(
+            `PR #${pr.number} auto-merge was cleared before entering Merge Queue; inspect PR status before retrying`,
+          )
+        }
+      } else {
+        missingAutoPolls = 0
+        try {
+          const verdict = await readChecksVerdict(options, local.headSha, deps, sleep)
+          if (verdict.status === 'fail') {
+            throw new EnqueueError(`required checks failed while auto-merge was armed: ${verdict.reason}`)
+          }
+          consecutiveTransientErrors = 0
+        } catch (error) {
+          if (!isTransientGhError(error)) throw error
+          consecutiveTransientErrors += 1
+          if (consecutiveTransientErrors >= maxTransientErrors) throw error
+        }
+      }
     } else {
       missingQueuePolls += 1
-      if (sawInQueue || missingQueuePolls >= 2) {
+      if (missingQueuePolls >= 2) {
         throw new EnqueueError(
-          `PR #${pr.number} was ejected from Merge Queue (entry ${queueEntry.id}); inspect queue CI before retrying`,
+          `PR #${pr.number} was ejected from Merge Queue (entry ${queueEntry?.id || 'unknown'}); inspect queue CI before retrying`,
         )
       }
     }
     if (now() >= deadline) {
-      throw new EnqueueError(`timed out waiting for Merge Queue entry ${queueEntry.id}`, 2)
+      const label = queueEntry ? `Merge Queue entry ${queueEntry.id}` : `auto-merge PR #${options.pr}`
+      throw new EnqueueError(`timed out waiting for ${label}`, 2)
     }
     await sleep(Math.min(options.intervalMs, deadline - now()))
   }
