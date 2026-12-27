@@ -11,10 +11,12 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, realpathSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const FULL_SHA = /^[a-f0-9]{40}$/i
+const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 const ALL_SCOPES = ['backend', 'frontend', 'cli', 'cli_installer', 'model_contract']
 
@@ -63,6 +65,7 @@ const BACKEND_PREFIXES = [
   'service/',
   'services/',
   'setting/',
+  'tokenkit/',
   'types/',
   'scripts/ops/',
 ]
@@ -118,7 +121,36 @@ function isSpecScript(file) {
   return file.startsWith('scripts/ops/check-spec-') && file.endsWith('.mjs')
 }
 
-export function classifyChangedFiles(files) {
+export function loadSpecRepoPaths(repoRoot = DEFAULT_REPO_ROOT) {
+  const specsDir = join(repoRoot, 'docs/model-governance/specs')
+  const paths = new Set()
+  if (!existsSync(specsDir)) return paths
+  let entries
+  try {
+    entries = readdirSync(specsDir)
+  } catch {
+    return null
+  }
+  for (const name of entries) {
+    if (!name.endsWith('.json')) continue
+    let spec
+    try {
+      spec = JSON.parse(readFileSync(join(specsDir, name), 'utf8'))
+    } catch {
+      return null
+    }
+    const sources = Array.isArray(spec?.sources) ? spec.sources : []
+    for (const src of sources) {
+      const url = String(src?.url || '')
+      if (!url.startsWith('repo:')) continue
+      const target = normalizePath(url.slice('repo:'.length).split('#')[0])
+      if (target) paths.add(target)
+    }
+  }
+  return paths
+}
+
+export function classifyChangedFiles(files, options = {}) {
   const result = {
     backend: false,
     frontend: false,
@@ -140,11 +172,27 @@ export function classifyChangedFiles(files) {
     return result
   }
 
+  const specRepoPaths =
+    options.specRepoPaths !== undefined
+      ? options.specRepoPaths
+      : loadSpecRepoPaths(options.repoRoot || DEFAULT_REPO_ROOT)
+  if (specRepoPaths === null) {
+    enableAll(result, 'spec-repo-paths-unavailable')
+    return result
+  }
+
   for (const rawFile of files) {
     const file = normalizePath(rawFile)
     if (!file) {
       enableAll(result, 'empty-path')
       return result
+    }
+
+    // Check repo: citations dynamically so check-spec-hygiene never skips on
+    // edits or deletions of cited source files (including docs/openapi/relay.json).
+    if (specRepoPaths.has(file)) {
+      result.model_contract = true
+      addReason('spec-repo-source')
     }
 
     // 1. Full-suite triggers
@@ -155,16 +203,17 @@ export function classifyChangedFiles(files) {
     }
 
     // 2. Model contracts (cross-cutting: modelcontracts + Go router + web parity tests)
-    if (
-      file.startsWith('modelcontracts/') ||
-      file.startsWith('docs/model-governance/') ||
-      isSpecScript(file) ||
-      file === 'scripts/ops/check-supplier-names.mjs'
-    ) {
+    if (file.startsWith('modelcontracts/') || file.startsWith('docs/model-governance/') || isSpecScript(file)) {
       result.model_contract = true
       result.backend = true
       result.frontend = true
       addReason('model-contract')
+      continue
+    }
+    if (file === 'scripts/ops/check-supplier-names.mjs') {
+      result.model_contract = true
+      result.backend = true
+      addReason('supplier-terms-script')
       continue
     }
 

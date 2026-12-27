@@ -223,13 +223,19 @@ export async function waitForPr(options, deps = {}) {
       if (options.required && matchesHead && matchesBase && pr.state !== 'CLOSED') {
         if (!pr.baseRefName) throw new Error('cannot verify required checks without the PR base branch')
         expected.base = pr.baseRefName
-        const configured = await (deps.requiredChecks || readRequiredChecks)(options.repo, expected.base)
+        const configured = deps.requiredChecks
+          ? await deps.requiredChecks(options.repo, expected.base)
+          : await readRequiredChecks(options.repo, expected.base, undefined, { maxAttempts: 1 })
         if (!Array.isArray(configured) || configured.length === 0) {
           throw new Error(`no configured required checks found for ${options.repo}:${expected.base}`)
         }
         expected.requiredChecks = [...(options.requiredChecks || []), ...configured.filter(rule => rule.appId === null).map(rule => rule.name)]
         expected.requiredSources = configured.filter(rule => rule.appId !== null)
-        expected.checkRuns = expected.requiredSources.length ? await (deps.checkRuns || readCheckRuns)(options.repo, observedHead) : []
+        expected.checkRuns = expected.requiredSources.length
+          ? (deps.checkRuns
+            ? await deps.checkRuns(options.repo, observedHead)
+            : await readCheckRuns(options.repo, observedHead, undefined, { maxAttempts: 1 }))
+          : []
       }
       consecutiveTransientErrors = 0
       verdict = evaluatePr(pr, options.until, expected)

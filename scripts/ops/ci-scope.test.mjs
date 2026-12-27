@@ -53,9 +53,13 @@ test('classifies pure frontend and pure backend diffs narrowly', () => {
     ...ALL_FALSE,
     backend: true,
   })
+  assert.deepEqual(flags(classifyChangedFiles(['tokenkit/count.go'])), {
+    ...ALL_FALSE,
+    backend: true,
+  })
 })
 
-test('expands cross-cutting files to every affected suite', () => {
+test('expands cross-cutting files and cited repo: spec sources to every affected suite', () => {
   for (const file of [
     'web/public/images/demo.webp',
     'web/src/features/influencer/data/motion-explore.json',
@@ -81,7 +85,6 @@ test('expands cross-cutting files to every affected suite', () => {
     'modelcontracts/contracts.json',
     'docs/model-governance/specs/example.json',
     'scripts/ops/check-spec-hygiene.mjs',
-    'scripts/ops/check-supplier-names.mjs',
   ]) {
     assert.deepEqual(flags(classifyChangedFiles([file])), {
       ...ALL_FALSE,
@@ -90,6 +93,29 @@ test('expands cross-cutting files to every affected suite', () => {
       model_contract: true,
     }, file)
   }
+
+  assert.deepEqual(flags(classifyChangedFiles(['scripts/ops/check-supplier-names.mjs'])), {
+    ...ALL_FALSE,
+    backend: true,
+    model_contract: true,
+  })
+
+  // Dynamic repo: references from docs/model-governance/specs/*.json
+  assert.deepEqual(flags(classifyChangedFiles(['docs/openapi/relay.json'])), {
+    ...ALL_FALSE,
+    model_contract: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['plugins/tasks/sora/plugin.js'])), {
+    ...ALL_FALSE,
+    backend: true,
+    model_contract: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['router/relay-router.go'])), {
+    ...ALL_FALSE,
+    backend: true,
+    model_contract: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['web/src/app.tsx'], { specRepoPaths: null })), ALL_TRUE)
 })
 
 test('classifies CLI and installer parity files accurately', () => {

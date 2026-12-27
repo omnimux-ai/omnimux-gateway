@@ -9,7 +9,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
 const NON_TRANSIENT_PATTERNS = [
-  /\bHTTP\s+4(?:00|01|03|04|05|09|12|22)\b/i,
+  /\bHTTP\s+4(?:0[0-79]|1\d|2\d)\b/i,
   /Branch not protected/i,
   /clean status/i,
   /already ready/i,

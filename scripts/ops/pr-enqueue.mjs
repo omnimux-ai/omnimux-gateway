@@ -124,8 +124,15 @@ function execProgram(run, cwd, program, args, extraOpts = {}) {
   const res = run(program, args, { cwd, encoding: 'utf8', timeout: 60_000, ...extraOpts })
   if (res.error) throw new EnqueueError(`${program} failed: ${res.error.message}`, 2)
   if (res.status !== 0) {
-    const detail = (res.stderr || res.stdout || `exit ${res.status}`).trim()
-    throw new EnqueueError(`${program} ${args[0]} failed: ${detail}`, 1)
+    const stderr = String(res.stderr || '').trim()
+    const stdout = String(res.stdout || '').trim()
+    const msg = stderr
+      ? `${program} ${args[0]} failed: ${stderr}`
+      : `${program} ${args[0]} failed (exit ${res.status})${stdout ? ': see command output' : ''}`
+    const error = new EnqueueError(msg, 1)
+    error.stderr = stderr
+    error.stdout = stdout
+    throw error
   }
   return String(res.stdout ?? '')
 }
@@ -299,7 +306,7 @@ function createGraphqlClient(cwd, run, repo, sleep = delay) {
   const [owner, name] = repo.split('/')
   if (!owner || !name) throw new EnqueueError(`invalid --repo "${repo}"; expected owner/name`, 2)
 
-  async function graphql(query, bindings) {
+  async function graphql(query, bindings, retryOptions = {}) {
     return withTransientRetry(
       () => {
         const out = execProgram(run, cwd, 'gh', ['api', 'graphql', '-f', `query=${query}`, ...bindings])
@@ -309,13 +316,17 @@ function createGraphqlClient(cwd, run, repo, sleep = delay) {
         }
         return parsed.data
       },
-      { sleep },
+      { sleep, ...retryOptions },
     )
   }
 
   return {
-    async readPr(number) {
-      const data = await graphql(PR_QUERY, ['-f', `owner=${owner}`, '-f', `repo=${name}`, '-F', `number=${number}`])
+    async readPr(number, retryOptions = {}) {
+      const data = await graphql(
+        PR_QUERY,
+        ['-f', `owner=${owner}`, '-f', `repo=${name}`, '-F', `number=${number}`],
+        retryOptions,
+      )
       const repository = data?.repository
       const pr = repository?.pullRequest
       if (!pr || !pr.id || repository?.nameWithOwner?.toLowerCase() !== repo.toLowerCase()) {
@@ -324,24 +335,25 @@ function createGraphqlClient(cwd, run, repo, sleep = delay) {
       return pr
     },
     async enqueue(pullRequestId, headSha) {
-      const data = await graphql(ENQUEUE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`])
+      // Write mutations stay single-attempt to avoid duplicate/conflicting queue writes on lost replies.
+      const data = await graphql(ENQUEUE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`], { maxAttempts: 1 })
       return data?.enqueuePullRequest?.mergeQueueEntry || null
     },
     async enableAutoMerge(pullRequestId, headSha) {
-      const data = await graphql(ENABLE_AUTO_MERGE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`])
+      const data = await graphql(ENABLE_AUTO_MERGE_MUTATION, ['-f', `id=${pullRequestId}`, '-f', `head=${headSha}`], { maxAttempts: 1 })
       return data?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest || null
     },
   }
 }
 
-async function readChecksVerdict(options, headSha, deps, sleep) {
+async function readChecksVerdict(options, headSha, deps, sleep, retryOptions = {}) {
   const prSnapshot = await withTransientRetry(
     () => (deps.queryPr || queryPr)(options.pr, options.repo),
-    { sleep },
+    { sleep, ...retryOptions },
   )
   const configured = deps.readRequiredChecks
     ? await deps.readRequiredChecks(options.repo, 'main')
-    : await readRequiredChecks(options.repo, 'main', undefined, { sleep })
+    : await readRequiredChecks(options.repo, 'main', undefined, { sleep, ...retryOptions })
   if (!Array.isArray(configured) || configured.length === 0) {
     throw new EnqueueError(`no configured required checks found for ${options.repo}:main`)
   }
@@ -350,7 +362,7 @@ async function readChecksVerdict(options, headSha, deps, sleep) {
   const checkRuns = requiredSources.length
     ? deps.readCheckRuns
       ? await deps.readCheckRuns(options.repo, headSha)
-      : await readCheckRuns(options.repo, headSha, undefined, { sleep })
+      : await readCheckRuns(options.repo, headSha, undefined, { sleep, ...retryOptions })
     : []
   return evaluatePr(prSnapshot, 'checks', {
     head: headSha,
@@ -565,7 +577,8 @@ export async function enqueueReviewedPr(options, deps = {}) {
   }
   for (;;) {
     try {
-      pr = await remote.readPr(Number(options.pr))
+      // Single-layer retry inside the wait loop: outer loop owns backoff & deadline.
+      pr = await remote.readPr(Number(options.pr), { maxAttempts: 1 })
     } catch (error) {
       if (!isTransientGhError(error)) throw error
       consecutiveTransientErrors += 1
@@ -625,7 +638,7 @@ export async function enqueueReviewedPr(options, deps = {}) {
         missingAutoPolls = 0
         let verdict
         try {
-          verdict = await readChecksVerdict(options, local.headSha, deps, sleep)
+          verdict = await readChecksVerdict(options, local.headSha, deps, sleep, { maxAttempts: 1 })
           consecutiveTransientErrors = 0
         } catch (error) {
           if (!isTransientGhError(error)) throw error
