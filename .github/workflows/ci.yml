@@ -304,15 +304,188 @@ jobs:
         if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         run: node scripts/ops/check-spec-hygiene.mjs
 
-  backend:
-    name: Backend vet, build, and test
+  backend-fast:
+    name: Backend vet, build, and fast tests
     needs: [changes]
-    if: always()
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     env:
       GOWORK: 'off'
 
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+            services/inspiration/go.sum
+
+      - name: Install reference-media verification tools
+        # Media tests skip themselves when ffmpeg is absent, so this step is an
+        # accelerator, not a gate. Install only from the signed Ubuntu APT
+        # repository instead of unverified rolling third-party tarballs.
+        run: |
+          set -u
+          if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; then
+            ffmpeg -version | head -1
+            exit 0
+          fi
+          echo "ffmpeg unavailable; media tests will skip" >&2
+
+      - name: Create frontend embed placeholder
+        run: |
+          mkdir -p web/dist
+          touch web/dist/index.html
+
+      - name: Vet root module
+        run: go vet ./...
+
+      - name: Vet relaykit independently
+        working-directory: relaykit
+        run: go vet ./...
+
+      - name: Vet tokenkit independently
+        working-directory: tokenkit
+        run: go vet ./...
+
+      - name: Vet inspiration service independently
+        working-directory: services/inspiration
+        run: GOWORK=off go vet ./...
+
+      - name: Build root module
+        run: go build ./...
+
+      - name: Build relaykit independently
+        working-directory: relaykit
+        run: go build ./...
+
+      - name: Build tokenkit independently
+        working-directory: tokenkit
+        run: go build ./...
+
+      - name: Build inspiration service independently
+        working-directory: services/inspiration
+        run: GOWORK=off go build ./...
+
+      - name: Test remaining root, relaykit, tokenkit, and inspiration modules
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          RESULT_DIRECTORY: ${{ runner.temp }}/backend-ci
+        run: node scripts/ops/backend-ci.mjs run-fast --exclude ./controller --exclude ./service --source "$SOURCE_COMMIT" --output-dir "$RESULT_DIRECTORY"
+
+      - name: Verify thumbnail backfill resume and rate-limit handling
+        run: node --test scripts/ops/image-thumbnails/backfill.test.mjs
+
+      - name: Test PR readiness and merge receipts
+        run: |
+          node --test \
+            scripts/ops/backend-ci.test.mjs \
+            scripts/ops/ci-scope.test.mjs \
+            scripts/ops/pr-wait.test.mjs \
+            scripts/ops/required-pr-checks.test.mjs \
+            scripts/ops/check-spec-hygiene.test.mjs \
+            scripts/ops/check-public-boundary.test.mjs \
+            scripts/ops/guard-public-boundary.test.mjs \
+            scripts/ops/check-pr-body.test.mjs \
+            scripts/ops/review-packet.test.mjs \
+            scripts/ops/pr-enqueue.test.mjs \
+            scripts/ops/worktree.test.mjs \
+            scripts/ops/guard-worktree.test.mjs
+
+      - name: Preserve fast backend test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backend-ci-${{ github.run_id }}-fast
+          path: ${{ runner.temp }}/backend-ci/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  backend-shards:
+    name: Backend tests (${{ matrix.id }})
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GOWORK: 'off'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { id: controller-1, pkg: './controller', shard: '1/2' }
+          - { id: controller-2, pkg: './controller', shard: '2/2' }
+          - { id: service-1, pkg: './service', shard: '1/2' }
+          - { id: service-2, pkg: './service', shard: '2/2' }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+            services/inspiration/go.sum
+
+      - name: Install reference-media verification tools
+        # Media tests skip themselves when ffmpeg is absent, so this step is an
+        # accelerator, not a gate. Install only from the signed Ubuntu APT
+        # repository instead of unverified rolling third-party tarballs.
+        run: |
+          set -u
+          if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; then
+            ffmpeg -version | head -1
+            exit 0
+          fi
+          echo "ffmpeg unavailable; media tests will skip" >&2
+
+      - name: Create frontend embed placeholder
+        run: |
+          mkdir -p web/dist
+          touch web/dist/index.html
+
+      - name: Run backend test shard
+        env:
+          TEST_PKG: ${{ matrix.pkg }}
+          TEST_SHARD: ${{ matrix.shard }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          RESULT_DIRECTORY: ${{ runner.temp }}/backend-ci
+        run: node scripts/ops/backend-ci.mjs run-shard --pkg "$TEST_PKG" --shard "$TEST_SHARD" --source "$SOURCE_COMMIT" --output-dir "$RESULT_DIRECTORY"
+
+      - name: Preserve shard test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backend-ci-${{ github.run_id }}-${{ matrix.id }}
+          path: ${{ runner.temp }}/backend-ci/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  backend:
+    name: Backend vet, build, and test
+    needs: [changes, backend-fast, backend-shards]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require CI scope classification to succeed
         env:
@@ -328,102 +501,50 @@ jobs:
           REASON: ${{ needs.changes.outputs.reason }}
         run: echo "Backend vet, build, and test skipped by scope classifier ($REASON)"
 
+      - name: Require every backend prerequisite to succeed
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
+        env:
+          FAST_RESULT: ${{ needs.backend-fast.result }}
+          SHARDS_RESULT: ${{ needs.backend-shards.result }}
+        run: |
+          test "$FAST_RESULT" = success
+          test "$SHARDS_RESULT" = success
+
       - name: Checkout
         if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.sha }}
 
-      - name: Set up Go
+      - name: Download same-run backend test evidence
         if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            relaykit/go.sum
-            tokenkit/go.sum
+          pattern: backend-ci-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/backend-evidence
 
-      - name: Install reference-media verification tools
+      - name: Refuse incomplete, duplicated, or mismatched backend tests
         if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        # Media tests skip themselves when ffmpeg is absent, so this step is an
-        # accelerator, not a gate. Install only from the signed Ubuntu APT
-        # repository instead of unverified rolling third-party tarballs.
-        run: |
-          set -u
-          if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; then
-            ffmpeg -version | head -1
-            exit 0
-          fi
-          echo "ffmpeg unavailable; media tests will skip" >&2
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          RESULT_DIRECTORY: ${{ runner.temp }}/backend-evidence
+        run: node scripts/ops/backend-ci.mjs aggregate --artifacts "$RESULT_DIRECTORY" --source "$SOURCE_COMMIT" --expect ./controller:2 --expect ./service:2 --require-fast
 
-      - name: Create frontend embed placeholder
+      - name: Summarize measured backend checks
         if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        run: |
-          mkdir -p web/dist
-          touch web/dist/index.html
+        run: cat "${{ runner.temp }}/backend-evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Vet root module
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        run: go vet ./...
-
-      - name: Vet relaykit independently
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        working-directory: relaykit
-        run: go vet ./...
-
-      - name: Vet tokenkit independently
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        working-directory: tokenkit
-        run: go vet ./...
-
-      - name: Vet inspiration service independently
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        working-directory: services/inspiration
-        run: GOWORK=off go vet ./...
-
-      - name: Build root module
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        run: go build ./...
-
-      - name: Build relaykit independently
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        working-directory: relaykit
-        run: go build ./...
-
-      - name: Build tokenkit independently
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        working-directory: tokenkit
-        run: go build ./...
-
-      - name: Build inspiration service independently
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        working-directory: services/inspiration
-        run: GOWORK=off go build ./...
-
-      - name: Test root, relaykit, tokenkit, and inspiration modules
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        run: make test
-
-      - name: Verify thumbnail backfill resume and rate-limit handling
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        run: node --test scripts/ops/image-thumbnails/backfill.test.mjs
-
-      - name: Test PR readiness and merge receipts
-        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
-        run: |
-          node --test \
-            scripts/ops/ci-scope.test.mjs \
-            scripts/ops/pr-wait.test.mjs \
-            scripts/ops/required-pr-checks.test.mjs \
-            scripts/ops/check-spec-hygiene.test.mjs \
-            scripts/ops/check-public-boundary.test.mjs \
-            scripts/ops/guard-public-boundary.test.mjs \
-            scripts/ops/check-pr-body.test.mjs \
-            scripts/ops/review-packet.test.mjs \
-            scripts/ops/pr-enqueue.test.mjs \
-            scripts/ops/worktree.test.mjs \
-            scripts/ops/guard-worktree.test.mjs
+      - name: Preserve aggregate acceptance
+        if: always() && needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backend-acceptance-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/backend-evidence/acceptance.json
+            ${{ runner.temp }}/backend-evidence/summary.md
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
 
   frontend-static:
     name: Frontend typecheck and translation coverage
