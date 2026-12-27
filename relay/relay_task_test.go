@@ -1198,6 +1198,27 @@ func TestRelayTaskSubmitStructured503NoChannelRejection(t *testing.T) {
 			wantNoTaskCreated: true,
 		},
 		{
+			name:              "503 pre-dispatch connection failure generation_failed marks NoTaskCreated",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"generation_failed","message":"视频服务连接暂时失败,未发起生成,请稍后再试","data":null}`,
+			wantNoTaskCreated: true,
+		},
+		{
+			name:              "503 connection failure missing 未发起生成 keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"generation_failed","message":"视频服务连接暂时失败,请稍后再试","data":null}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 connection failure with non-null data keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"generation_failed","message":"视频服务连接暂时失败,未发起生成","data":{"task_id":"t_1"}}`,
+			wantNoTaskCreated: false,
+		},
+		{
 			name:              "503 pre-dispatch DNS with full-width punctuation and omitted data marks NoTaskCreated",
 			status:            http.StatusServiceUnavailable,
 			contentType:       "application/json",
