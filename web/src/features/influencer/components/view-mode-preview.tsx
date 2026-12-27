@@ -362,20 +362,23 @@ function renderSchematic(mode: StylingViewModeId): ReactNode {
         />
         <HeadGlyph
           cx={PAD + col1W / 2}
-          cy={PAD + INNER_H * 0.34}
+          cy={PAD + INNER_H * 0.36}
           size={Math.min(col1W, INNER_H * 0.55) * 0.8}
         />
-        {[0, 1, 2].map((b) => (
-          <rect
-            key={b}
-            x={PAD + col1W * 0.16}
-            y={barY + b * 6}
-            width={col1W * (0.68 - b * 0.12)}
-            height={3}
-            rx={2}
-            fill='rgba(255,255,255,0.30)'
-          />
-        ))}
+        {[0, 1, 2, 3].map((b) => {
+          const swGap = (col1W - 8) / 4
+          return (
+            <rect
+              key={b}
+              x={PAD + 4 + b * swGap + 1}
+              y={barY + 4}
+              width={Math.max(4, swGap - 2)}
+              height={12}
+              rx={2}
+              fill={SWATCHES[b]}
+            />
+          )
+        })}
         {[0, 1, 2].map((c) => {
           const x = c2X + c * (bw + GAP)
           return (

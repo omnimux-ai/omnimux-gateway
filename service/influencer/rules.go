@@ -219,8 +219,6 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 	return referenceInstruction + prompt + promptTail
 }
 
-// multiViewLayout is the fixed 8-panel turnaround-sheet layout without camera
-// or rendering-style boilerplate.
 // multiViewLayout is the fixed human 8-panel turnaround-sheet layout with
 // consistent headless full-body panels and no camera or rendering boilerplate.
 const multiViewLayout = `Generate a single 16:9 8-panel 360-degree character turnaround sheet of the exact same character from the reference image on a plain seamless neutral grey backdrop, separated by thin white dividing lines, no text, labels, or logos.

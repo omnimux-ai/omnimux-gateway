@@ -141,13 +141,14 @@ export function StylingPanel(props: Props) {
   const renderViewModeCard = (item: (typeof viewModes)[number]) => {
     const active = props.state.viewMode === item.id
     const hasFixedRatio = item.allowedAspectRatios.length === 1
+    const tooltipKey = STYLING_VIEW_MODE_TOOLTIPS[item.id]
     return (
       <button
         key={item.id}
         type='button'
         disabled={props.disabled}
         aria-pressed={active}
-        title={t(STYLING_VIEW_MODE_TOOLTIPS[item.id])}
+        title={tooltipKey ? t(tooltipKey) : undefined}
         onClick={() => props.onViewModeChange(item.id)}
         className={cn(
           'inf-view-card',

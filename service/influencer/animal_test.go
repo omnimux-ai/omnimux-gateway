@@ -17,6 +17,8 @@ func TestAnimalMultiViewKeepsSpeciesAndExistingIdentityWithoutDefaults(t *testin
 		assert.NotContains(t, p, "pores")
 		assert.NotContains(t, p, "skin texture")
 		assert.NotContains(t, p, "casual outfit")
+		assert.NotContains(t, p, "HEADLESS")
+		assert.NotContains(t, p, "skin-tone cut")
 		empty := influencer.BuildMultiViewPromptForTier(tier, nil, "")
 		assert.NotContains(t, empty, "generic cat")
 		assert.NotContains(t, empty, "generic dog")

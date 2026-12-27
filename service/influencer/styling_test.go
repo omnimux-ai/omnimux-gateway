@@ -402,6 +402,18 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 	})
 	assert.Contains(t, animal, "- Species: an anthropomorphic bipedal cat character")
 	assert.Contains(t, animal, "- Traits: black coat fur.")
+	for _, tier := range []string{"cats", "dogs"} {
+		for _, tc := range headlessCases {
+			ap := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+				ViewMode:  tc.mode,
+				Tier:      tier,
+				Selection: Selection{"coat_color": {"coat_black"}},
+			})
+			assert.NotContains(t, ap, "HEADLESS", tier+" "+tc.mode)
+			assert.NotContains(t, ap, "skin-tone cut", tier+" "+tc.mode)
+			assert.Contains(t, ap, "full animal head", tier+" "+tc.mode)
+		}
+	}
 
 	for _, p := range []string{portraitNoFraming, portraitWithFraming, lockedRefs, inspiration, expr4, mv8, animal} {
 		assert.NotContains(t, p, "photorealistic")

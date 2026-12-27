@@ -2560,7 +2560,7 @@ For commercial licensing, please contact support@quantumnous.com
   justify-content: space-between;
   gap: var(--inf-group-space);
   min-width: 0;
-  padding: 0 2px;
+  padding: 0 2px; /* optical alignment inside rounded preview card */
 }
 .influencer-page .inf-view-name {
   min-width: 0;
@@ -2574,7 +2574,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .influencer-page .inf-view-ratio {
   flex: none;
-  padding: 0 6px;
+  padding: 0 var(--inf-group-space);
   border-radius: 999px;
   border: 1px solid var(--inf-line);
   background: color-mix(in srgb, var(--inf-txt) 6%, transparent);

@@ -129,6 +129,31 @@ func viewModeLayoutHeader(viewMode string) string {
 	}
 }
 
+func animalViewModeLayoutHeader(viewMode string) string {
+	switch strings.TrimSpace(viewMode) {
+	case IdentityViewModeDualSheet:
+		return "Generate a single 16:9 sheet with 2 side-by-side views separated by a thin white gap on a plain white backdrop, no text or labels:\n- Left: front chest-up close-up (full animal head, ears, muzzle, and fur).\n- Right: front bipedal full-body standing view (head to paws, preserving ears, limbs, and full tail)."
+	case IdentityViewModeTurnaround3:
+		return "Generate a single 16:9 3-view full-body turnaround sheet at identical height on a plain white backdrop, no text or labels:\n- Left: front view (full animal head to paws).\n- Center: 90-degree side profile (facing left, full animal head to paws).\n- Right: back view (facing directly away, do not turn head toward camera, full animal head to paws)."
+	case IdentityViewModeExpression4:
+		return "Generate a single 1:1 2x2 chest-up expression grid on a plain neutral backdrop, no text or labels:\n- Top-left: gentle smile facing camera.\n- Top-right: calm direct gaze.\n- Bottom-left: subtle wink.\n- Bottom-right: three-quarter glance."
+	case IdentityViewModeMultiView6:
+		return "Generate a single 3:2 6-panel character reference sheet arranged in a 3x2 equal grid separated by crisp thin white lines on a plain seamless neutral grey backdrop, no text or labels:\n- Top row (3 chest-up close-up portraits with full animal head): 1. Front facing camera, 2. Three-quarter view (45° left), 3. Strict 90-degree side profile (facing left).\n- Bottom row (3 bipedal full-body standing views at identical scale, full head to paws): 4. Front, 5. Strict 90-degree side profile facing left, 6. Back facing directly away (do not turn head toward camera)."
+	case IdentityViewModeMultiView8:
+		return "Generate a single 16:9 8-panel 360-degree turnaround sheet separated by thin white lines on a plain neutral grey backdrop, no text or labels:\n- Top row (5 bipedal full-body standing views at identical scale, full head to paws): 1. Front, 2. 3/4 front (45° left), 3. 90° side profile (facing left), 4. 3/4 back (135°, distinct from side profile), 5. Back (facing directly away, do not turn head toward camera).\n- Bottom row (3 chest-up portraits with full animal head): 6. Front eyes-closed serene smile, 7. 3/4 thoughtful gaze, 8. Front calm direct gaze."
+	case IdentityViewModeOutfitSheet:
+		return "Generate a single 3:2 outfit reference sheet on a seamless light neutral backdrop, no text or labels:\n- Left (~55% width, 3 equal-height bipedal full-body standing views, full animal head to paws): Front, 90° side profile facing left, Back facing directly away (do not turn head toward camera).\n- Right (~45% width): tidy 2x2 grid of floating invisible ghost-mannequin garment breakdowns (main outfit front, main outfit back, neckline and fabric detail, footwear and accessories detail — zero person, animal, or visible skin) above a horizontal 5-swatch flat color palette bar matching the outfit."
+	case IdentityViewModeWhiteGrid6:
+		return "Generate a single 16:9 6-panel vertical character sheet on a seamless pure white backdrop (#FFFFFF) separated by thin dividing lines, no text or labels:\n- Panels 1 to 3 (left half, 3 bipedal full-body standing views at identical scale, full head to paws): 1. Front, 2. 90° side profile facing left, 3. Back facing directly away (do not turn head toward camera).\n- Panels 4 to 6 (right half, 3 head-and-shoulders close-ups with full animal head): 4. Front facing camera, 5. Three-quarter view (45° left), 6. 90° side profile facing left."
+	case IdentityViewModeGreyStudio4:
+		return "Generate a single 3:2 4-panel studio casting sheet on a seamless neutral light grey backdrop, no text or labels:\n- Panel 1 (left ~35% width): large chest-up portrait close-up looking at camera (full animal head).\n- Panels 2 to 4 (right ~65% width, 3 equal-height bipedal full-body standing views, full head to paws): 2. Front, 3. 90° side profile facing left, 4. Back facing directly away (do not turn head toward camera)."
+	case IdentityViewModeClassicSheet:
+		return "Generate a single 4:3 classic 3-column character sheet on a clean warm-white backdrop, no text, labels, or watermarks:\n- Left column (~25% width): visual profile card featuring a front chest-up portrait (full animal head) above minimal flat color palette swatches matching the styling (zero printed text).\n- Center column (~50% width, 3 equal-height bipedal full-body standing views, full head to paws): Front, 90° side profile facing left, Back facing directly away (do not turn head toward camera).\n- Right column (~25% width, 3 stacked detail panels): Top — three-quarter head-and-shoulders close-up (full animal head); Middle — upper garment neckline and fabric detail; Bottom — footwear and styling detail."
+	default:
+		return "Generate a single image."
+	}
+}
+
 func identityReferenceSlotRole(slot string) string {
 	switch strings.TrimSpace(slot) {
 	case IdentityRefSlotFront:
@@ -152,7 +177,11 @@ func BuildIdentityDesignPrompt(in IdentityDesignPromptInput) string {
 		viewMode = IdentityViewModeDualSheet
 	}
 
-	lines := []string{viewModeLayoutHeader(viewMode)}
+	header := viewModeLayoutHeader(viewMode)
+	if IsAnimalTier(in.Tier) {
+		header = animalViewModeLayoutHeader(viewMode)
+	}
+	lines := []string{header}
 
 	hasRefs := len(in.References) > 0
 	if hasRefs {
