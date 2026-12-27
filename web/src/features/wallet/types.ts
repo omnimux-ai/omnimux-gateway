@@ -230,6 +230,10 @@ export interface UserWalletData {
   id: number
   /** Username */
   username: string
+  /** Account email address */
+  email?: string
+  /** Serialized user settings JSON */
+  setting?: string
   /** Current quota balance */
   quota: number
   /** Total used quota */
@@ -245,6 +249,15 @@ export interface UserWalletData {
   /** User group */
   group: string
 }
+
+/**
+ * Aggregated self usage statistics response
+ */
+export type MonthlyUsageStatResponse = ApiResponse<{
+  quota: number
+  rpm: number
+  tpm: number
+}>
 
 /**
  * Topup record status
