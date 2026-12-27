@@ -16,15 +16,20 @@ func TestBuildMultiViewPromptKeepsEveryPanel(t *testing.T) {
 		"Side profile view (strict left-facing 90-degree silhouette)",
 		"Three-quarter back view",
 		"never repeating the same side profile",
-		"Back view",
+		"Back view (facing directly away, do not turn head toward camera)",
 		"Front headshot, eyes gently closed",
-		"Three-quarter headshot, eyes half-open",
-		"Front headshot, eyes open looking straight into the lens",
+		"Three-quarter headshot, thoughtful gaze",
+		"Front headshot, calm direct gaze",
 		"16:9",
 		"must match reference image exactly in every panel",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	for _, unwanted := range []string{"Ultra-photorealistic", "85mm lens", "pores"} {
+		if strings.Contains(prompt, unwanted) {
+			t.Fatalf("prompt must not contain %q:\n%s", unwanted, prompt)
 		}
 	}
 }

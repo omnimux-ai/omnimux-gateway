@@ -110,9 +110,9 @@ func TestStandardImagePromptPreservesTheReviewedR2InputInFull(t *testing.T) {
 	}
 	brief := []rune(strings.Repeat("角色穿着深蓝色棉质外套、浅灰色长裤与简洁运动鞋，衣服版型舒适自然，面料细节清楚，配色克制，配饰少量且彼此协调。保留成年角色平静自信的神态，头发整洁但有自然纹理，整体造型适合日常生活与简洁的人物展示。", 50))[:4000]
 	prompt := influencer.BuildReferencePrompt("normal", selection, string(brief))
-	require.Equal(t, 8053, len([]rune(prompt)))
-	require.Equal(t, 16053, len(prompt))
-	require.Equal(t, "0e31fbbe836e3f34ebe6f039932741702b49b3fbc1cedde57732a97ba1007bec", fmt.Sprintf("%x", sha256.Sum256([]byte(prompt))))
+	require.Equal(t, 5429, len([]rune(prompt)))
+	require.Equal(t, 13429, len(prompt))
+	require.Equal(t, "0af5d2836bacf08d3a728c83bca609967baa4686ff5b087308b8b2b496d71905", fmt.Sprintf("%x", sha256.Sum256([]byte(prompt))))
 	c, info := standardImageTestContext(t, map[string]any{"model": "gpt-image-2.5", "prompt": prompt})
 	require.NoError(t, ValidateGPTImageStandardRequest(c, info))
 	var unchanged map[string]any
@@ -121,8 +121,8 @@ func TestStandardImagePromptPreservesTheReviewedR2InputInFull(t *testing.T) {
 	// Four-byte user input can exceed the reviewed byte limit while the same
 	// legacy 4000-code-point brief count remains valid; do not trim it to fit.
 	prompt = influencer.BuildReferencePrompt("normal", selection, strings.Repeat("😀", 4000))
-	require.Equal(t, 8053, len([]rune(prompt)))
-	require.Equal(t, 20053, len(prompt))
+	require.Equal(t, 5429, len([]rune(prompt)))
+	require.Equal(t, 17429, len(prompt))
 	c, info = standardImageTestContext(t, map[string]any{"model": "gpt-image-2.5", "prompt": prompt})
 	require.Error(t, ValidateGPTImageStandardRequest(c, info))
 }

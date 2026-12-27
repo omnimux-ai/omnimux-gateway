@@ -46,7 +46,7 @@ const tax: InfluencerTaxonomy = {
 describe('buildPrompt', () => {
   it('normal tier starts with the natural lead', () => {
     const p = buildPrompt(tax, 'normal', {}, '')
-    expect(p.startsWith('Natural, realistic')).toBe(true)
+    expect(p.startsWith('Character reference of a')).toBe(true)
   })
 
   it('total tier starts with the extreme lead', () => {
@@ -89,25 +89,25 @@ describe('buildPrompt', () => {
       const p = buildPrompt(tax, tier, { gender: ['male'] }, 'red bob haircut')
       for (const fragment of [
         '16:9 landscape canvas',
-        'exactly two side-by-side views',
+        '2 side-by-side views',
         'LEFT HALF',
-        'front-facing chest-up portrait',
+        'front-facing chest-up close-up',
         'RIGHT HALF',
         'front-facing full-body standing view',
         'same single character',
         'selected proportions',
         'red bob haircut',
-        'skin micro-texture',
       ]) {
         expect(p).toContain(fragment)
       }
       expect(p).not.toContain('9:16')
+      expect(p).not.toContain('skin micro-texture')
       expect(p).not.toContain('high detail, sharp focus')
     }
   )
 
   it('null taxonomy still produces a prompt', () => {
     const p = buildPrompt(null, 'normal', { gender: ['male'] }, '')
-    expect(p.startsWith('Natural, realistic')).toBe(true)
+    expect(p.startsWith('Character reference of a')).toBe(true)
   })
 })

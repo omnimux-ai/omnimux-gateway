@@ -372,7 +372,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 
 		// Preserve the chosen variant across a publication between selection
 		// and submission. Legacy callers still submit URL-only references.
-		var upstreamURL, metaURL, tplID, tplVariant string
+		var upstreamURL, metaURL, tplID, tplVariant, resolvedTitle string
 		if ref.Revision != "" {
 			resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, surface, referencetemplates.AssetRef{
 				AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: slot,
@@ -383,7 +383,7 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			if ref.URL != "" && ref.URL != resolved.URL {
 				return nil, nil, "invalid_reference_image", fmt.Errorf("asset revision unavailable for %s", slot)
 			}
-			upstreamURL, metaURL, tplID, tplVariant = pinnedURL, resolved.URL, resolved.AssetID, resolved.Variant
+			upstreamURL, metaURL, tplID, tplVariant, resolvedTitle = pinnedURL, resolved.URL, resolved.AssetID, resolved.Variant, strings.TrimSpace(resolved.Title)
 			hasCatalogPins = true
 		} else {
 			if surface == "app" && (ref.TemplateID != "" || referencetemplates.IsCatalogTemplateAssetURL(ctx, ref.URL)) {
@@ -402,6 +402,9 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			}
 		}
 		title := strings.TrimSpace(ref.Title)
+		if title == "" {
+			title = resolvedTitle
+		}
 
 		upstreamURLs = append(upstreamURLs, upstreamURL)
 		promptRefs = append(promptRefs, influencer.StylingReferenceSlot{

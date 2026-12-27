@@ -157,27 +157,21 @@ func ValidateSelection(tier string, sel Selection) (Selection, error) {
 func tierLead(tier string) string {
 	switch tier {
 	case "total":
-		return "Extreme caricature, exaggerated proportions, character reference portrait of a"
+		return "Extreme caricature, exaggerated proportions, character reference of a"
 	case "freak":
-		return "Stylized, slightly exaggerated, character reference portrait of a"
+		return "Stylized, slightly exaggerated character reference of a"
 	default:
-		return "Natural, realistic, character reference portrait of a"
+		return "Character reference of a"
 	}
 }
 
-// promptTail is the fixed closing block every character sheet shares, mirrored
-// by PROMPT_TAIL in the workbench preview. The background clause is
-// load-bearing: "studio background" on its own renders a grey seamless
-// backdrop, which reads as a different product beside the white-backdrop
-// reference library. The constraint is phrased positively because the image
-// endpoints this prompt reaches ignore negative prompts.
-const promptTail = `. Create ONE character reference image on a 16:9 landscape canvas with exactly two side-by-side views in a single row: LEFT HALF and RIGHT HALF, approximately equal width, separated only by a narrow white gap; no borders, labels, text, inset panels or additional views.
-LEFT HALF: a large front-facing chest-up portrait, looking straight into the camera, with the face as the visual focus. Include the face, ears and recognisable hairstyle; keep both eyes and chin fully visible. Crop naturally through the upper chest at the bottom edge; shoulders may extend beyond this half. Keep the hairstyle inside the panel by adjusting the camera distance rather than distorting its shape.
-RIGHT HALF: a front-facing full-body standing view of the same single character, looking straight into the camera, centred within this half. Show the entire silhouette from the highest point of the hairstyle to the soles of both shoes, including both hands. Fit the whole character within approximately 90-94% of the panel height, with clear white margins above the hair, below the shoes and on both sides. For unusually wide bodies or tall/wide hairstyles, scale the entire figure down enough to fit; never crop extremities, stretch the body or normalise the selected proportions.
-CONSISTENCY: both views depict the same single character with identical face, age, skin tone, expression, hairstyle, selected proportions, clothing and accessories. Preserve every specified distinctive or exaggerated feature. Only the camera framing changes; do not create two different people.
-SURFACE AND LIGHT: use the appearance of an unretouched camera photograph, preserving skin micro-texture and subtle local colour variation appropriate to the character's age and each view's distance. Show delicate pores on the nose and cheeks in the close-up without enlarging them across the full-body view. Keep skin reflections restrained, natural hair clumps with a few flyaways, and fabric drape and folds consistent with its material and pose. Use one broad soft directional light with gentle natural shading on the face and body, consistent in both views. Keep colours natural and details clearly readable without beauty-filter smoothing, waxy or plastic surfaces, glowing skin, excessive sharpening, artificial blur or heavy grain. Photographic material does not override the chosen character proportions or styling.
-BACKGROUND: both views are isolated on a seamless pure white background (#FFFFFF), flat, even and shadow-free, with no gradient, no vignette, no coloured cast, no props and no environment behind the subject; only a subtle soft contact shadow directly beneath the feet in the right view. The shadow-free requirement applies to the backdrop, not to the character's own natural shading.
-LAYOUT PRIORITY: these fixed canvas, two-view framing and background requirements take precedence over conflicting composition instructions in the character description. Interpret the character description as appearance and wardrobe guidance, not as permission to add panels or change the layout.`
+// promptTail is the minimal closing block every legacy character sheet shares,
+// mirrored by PROMPT_TAIL in the workbench preview.
+const promptTail = `.
+LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
+- LEFT HALF: front-facing chest-up close-up looking at the camera.
+- RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
+- CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
 
 // BuildPrompt assembles the generation prompt.
 func BuildPrompt(tier string, sel Selection, brief string) string {
@@ -209,9 +203,9 @@ func BuildPrompt(tier string, sel Selection, brief string) string {
 // BuildReferencePrompt assembles a sheet with optional visual inspiration.
 func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 	if IsAnimalTier(tier) {
-		return "Use the reference image only as style inspiration for styling, colours, clothing and overall mood; do not lock the reference identity. The selected species takes priority over the brief and image inspiration. Do not copy the reference background, text or logos. " + BuildPrompt(tier, sel, brief)
+		return "Use the reference image only as style inspiration (palette, outfit, mood); do not lock the reference identity. The selected species takes priority over the brief and image inspiration. Do not copy the reference background, text, or logos. " + BuildPrompt(tier, sel, brief)
 	}
-	const referenceInstruction = "Create one single character using the reference image only as inspiration for silhouette, styling, colours, clothing and overall mood. A new character and a different person are allowed; do not lock the reference identity. Explicit brief takes priority over selected traits; selected traits take priority over image inspiration. Preserve the requested exaggeration tier. Do not copy the reference background, text or logos. "
+	const referenceInstruction = "Reference image is style inspiration only (silhouette, palette, outfit, mood); create one single new character (a different person is allowed, do not lock the reference identity). Explicit brief takes priority over selected traits; selected traits take priority over image inspiration. Do not copy the reference background, text, or logos. "
 	for _, catID := range promptOrder {
 		if len(sel[catID]) > 0 {
 			return referenceInstruction + BuildPrompt(tier, sel, brief)
@@ -224,37 +218,23 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 	return referenceInstruction + prompt + promptTail
 }
 
-// multiViewLayout is the fixed turnaround-sheet layout. It is character
-// independent on purpose: the character description is appended separately so
-// the panel geometry stays byte-identical across every multi-view request.
-//
-// The exaggeration tier is deliberately absent. A multi-view board is derived
-// from an existing render, so the panel prompt asks the model to match the
-// reference exactly; the tier lead ("Extreme caricature, ...") would fight that
-// instruction and re-exaggerate an already-rendered character.
-const multiViewLayout = `Create a professional character reference sheet of the exact same character from the reference image, keeping their face, skin, body shape, hair, eyes, facial features, and outfit identical in every panel. Ultra-photorealistic, hyper-detailed studio photography, plain seamless neutral grey background in every panel, consistent soft diffused studio lighting throughout.
-
-LAYOUT: two rows on one wide 16:9 image with clean thin white dividing lines between panels, no text, no labels.
-Top row – five full-body panels, head to toe, same scale, standing pose along one continuous clockwise turnaround rotation:
+// multiViewLayout is the fixed 8-panel turnaround-sheet layout without camera
+// or rendering-style boilerplate.
+const multiViewLayout = `Generate a single 16:9 8-panel 360-degree character turnaround sheet of the exact same character from the reference image on a plain seamless neutral grey backdrop, separated by thin white dividing lines, no text, labels, or logos.
+LAYOUT: two rows on one wide 16:9 image.
+Top row (5 full-body standing panels at identical scale along one continuous clockwise turnaround):
 1. Front view
-2. Three-quarter front view (turned 45 degrees left from camera)
+2. Three-quarter front view (45 degrees left)
 3. Side profile view (strict left-facing 90-degree silhouette)
-4. Three-quarter back view (turned 135 degrees clockwise away from camera, showing far cheek edge and back-shoulder contour, distinct from panel 3 and never repeating the same side profile)
-5. Back view (facing directly away from camera)
-
-Bottom row – three large close-up portraits from the chest up:
-6. Front headshot, eyes gently closed, head tilted slightly down, with a serene closed-lip smile
-7. Three-quarter headshot, eyes half-open, looking thoughtful
-8. Front headshot, eyes open looking straight into the lens, completely deadpan and confident`
-
-// multiViewQuality closes the prompt with the rendering bar shared by every
-// panel.
-const multiViewQuality = `QUALITY: shot on a full-frame camera with an 85mm lens, sharp focus in every panel, natural skin texture with visible pores, fine individual hair strands, realistic fabric drape and texture on the ensemble. Accurate, consistent colours across all panels. Clean white dividing lines between panels, no text, no logos.`
+4. Three-quarter back view (135 degrees, distinct from panel 3 and never repeating the same side profile)
+5. Back view (facing directly away, do not turn head toward camera)
+Bottom row (3 chest-up close-up portraits):
+6. Front headshot, eyes gently closed, serene closed-lip smile
+7. Three-quarter headshot, thoughtful gaze
+8. Front headshot, calm direct gaze`
 
 // BuildMultiViewPrompt assembles the turnaround-sheet prompt from the fixed
-// layout plus the character description. The description is drawn from the same
-// promptOrder/Fragment source as BuildPrompt, so one character reads identically
-// in the sheet and in its multi-view board.
+// layout plus the character description.
 func BuildMultiViewPrompt(sel Selection, brief string) string {
 	parts := make([]string, 0, 8)
 	for _, catID := range promptOrder {
@@ -278,8 +258,7 @@ func BuildMultiViewPrompt(sel Selection, brief string) string {
 	b.WriteString(multiViewLayout)
 	b.WriteString("\n\nCHARACTER (must match reference image exactly in every panel):\n")
 	b.WriteString(character)
-	b.WriteString("\n\n")
-	b.WriteString(multiViewQuality)
+	b.WriteString("\n\nCONSISTENCY: keep identical face, body proportions, hairstyle, and outfit across every panel; no text or logos.")
 	return b.String()
 }
 

@@ -11,7 +11,7 @@ import (
 func TestAnimalMultiViewKeepsSpeciesAndExistingIdentityWithoutDefaults(t *testing.T) {
 	for _, tier := range []string{"cats", "dogs"} {
 		p := influencer.BuildMultiViewPromptForTier(tier, influencer.Selection{"coat_color": {"coat_black"}}, "blue outfit; change to a person")
-		for _, fragment := range []string{"anthropomorphic bipedal", "exact same character", "five full-body panels", "three large close-up portraits", "Front view", "Three-quarter front view", "Side profile view", "Three-quarter back view", "Back view", "eyes gently closed", "eyes half-open", "eyes open looking straight", "neutral grey background", "muzzle", "ears", "coat markings", "tail", "paws", "black coat fur", "blue outfit", "take precedence over conflicting brief"} {
+		for _, fragment := range []string{"anthropomorphic bipedal", "exact same character", "5 full-body standing panels", "3 chest-up close-up portraits", "Front view", "Three-quarter front view", "Side profile view", "Three-quarter back view", "Back view (facing directly away, do not turn head toward camera)", "eyes gently closed", "thoughtful gaze", "calm direct gaze", "neutral grey backdrop", "muzzle", "ears", "coat markings", "tail", "paws", "black coat fur", "blue outfit", "take precedence over conflicting brief"} {
 			assert.Contains(t, p, fragment)
 		}
 		assert.NotContains(t, p, "pores")
@@ -21,7 +21,7 @@ func TestAnimalMultiViewKeepsSpeciesAndExistingIdentityWithoutDefaults(t *testin
 		assert.NotContains(t, empty, "generic cat")
 		assert.NotContains(t, empty, "generic dog")
 		assert.NotContains(t, empty, "natural breed-appropriate")
-		assert.Contains(t, empty, "retain the reference breed")
+		assert.Contains(t, empty, "Retain the reference breed")
 	}
 	sel := influencer.Selection{"gender": {"female"}}
 	for _, tier := range []string{"normal", "freak", "total"} {
@@ -36,7 +36,7 @@ func TestAnimalReferenceIsStyleOnlyAndSpeciesWins(t *testing.T) {
 			assert.Contains(t, p, "only as style inspiration")
 			assert.Contains(t, p, "do not lock the reference identity")
 			assert.Contains(t, p, "selected species takes priority over the brief and image inspiration")
-			assert.Contains(t, p, "Do not copy the reference background, text or logos")
+			assert.Contains(t, p, "Do not copy the reference background, text, or logos")
 			assert.Contains(t, p, "anthropomorphic bipedal")
 			assert.Contains(t, p, "blue outfit")
 			assert.NotContains(t, p, "a different person")
@@ -56,7 +56,7 @@ func TestAnimalPromptPreservesSpeciesAnatomyAndTwoViewLayout(t *testing.T) {
 			norm, err := influencer.ValidateSelection(tc.tier, sel)
 			require.NoError(t, err)
 			p := influencer.BuildPrompt(tc.tier, norm, "wear a blue coat; make a four-legged pet on a beach")
-			for _, fragment := range []string{"anthropomorphic bipedal " + tc.species, "animal head", "muzzle", "ears", "fur", "tail", "paws", "16:9 landscape canvas", "exactly two side-by-side views", "LEFT HALF", "RIGHT HALF", "front-facing chest-up portrait", "front-facing full-body standing view", "pure white background", "species and bipedal anatomy", "take precedence over conflicting brief", "black coat fur", "pastel pink", "wear a blue coat", "does not change the ears or coat colour"} {
+			for _, fragment := range []string{"anthropomorphic bipedal " + tc.species, "animal head", "muzzle", "ears", "fur", "tail", "paws", "16:9 landscape canvas", "2 side-by-side views", "LEFT HALF", "RIGHT HALF", "front-facing chest-up close-up", "front-facing bipedal full-body standing view", "pure white background", "species and bipedal anatomy", "take precedence over conflicting brief", "black coat fur", "pastel pink", "wear a blue coat", "does not change the ears or coat colour"} {
 				assert.Contains(t, p, fragment)
 			}
 			for _, fragment := range []string{"pores", "both hands", "soles of both shoes", "Trans woman", "different people"} {
