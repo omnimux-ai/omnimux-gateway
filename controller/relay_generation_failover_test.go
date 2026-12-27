@@ -1547,7 +1547,7 @@ func TestNativeGenerationSeedanceMetadataToFixedResFailoverQuoteParity(t *testin
 	var primaryBody, backupBody map[string]any
 	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		primaryCalls.Add(1)
-		_ = common.DecodeJson(r.Body, &primaryBody)
+		assert.NoError(t, common.DecodeJson(r.Body, &primaryBody))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"code":"insufficient_user_quota","message":"insufficient quota"}`)
@@ -1555,7 +1555,7 @@ func TestNativeGenerationSeedanceMetadataToFixedResFailoverQuoteParity(t *testin
 	defer primary.Close()
 	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		backupCalls.Add(1)
-		_ = common.DecodeJson(r.Body, &backupBody)
+		assert.NoError(t, common.DecodeJson(r.Body, &backupBody))
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"id":"upstream_backup_1","status":"queued"}`)
 	}))

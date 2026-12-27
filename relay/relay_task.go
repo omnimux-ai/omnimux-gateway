@@ -1095,9 +1095,11 @@ func extractUpstreamTaskErrorCode(body []byte) string {
 // 503 JSON payload proves the request was rejected before any downstream task
 // was created: either an upstream new-api distributor model_not_found error
 // with a distributor stage marker and no retry marker, or a structured
-// pre-dispatch DNS resolution failure with no task payload that explicitly
-// states generation was not initiated. Generic 503 responses, payloads with
-// data or task IDs, and retry-stage errors stay uncertain to preserve the send fence.
+// pre-dispatch DNS resolution failure with no error envelope or task payload
+// that explicitly states generation was not initiated. Any non-null error
+// envelope that does not match distributor model_not_found, any non-null data
+// or task ID, retry-stage markers (case-insensitive), and ambiguous wording
+// stay uncertain to preserve the send fence.
 func isDeterministicUpstreamPreDispatchRejection(statusCode int, body []byte) bool {
 	if statusCode != http.StatusServiceUnavailable {
 		return false
@@ -1106,16 +1108,22 @@ func isDeterministicUpstreamPreDispatchRejection(statusCode int, body []byte) bo
 	if err := common.Unmarshal(body, &parsed); err != nil || parsed == nil {
 		return false
 	}
-	if nested, ok := parsed["error"].(map[string]any); ok && nested != nil {
+	if rawErr, hasErr := parsed["error"]; hasErr && rawErr != nil {
+		nested, ok := rawErr.(map[string]any)
+		if !ok || nested == nil {
+			return false
+		}
 		errType, _ := nested["type"].(string)
 		errCode, _ := nested["code"].(string)
 		errMsg, _ := nested["message"].(string)
-		if strings.TrimSpace(errType) == "new_api_error" && strings.TrimSpace(errCode) == "model_not_found" {
-			if strings.Contains(errMsg, "(retry)") || strings.Contains(errMsg, "（retry）") {
-				return false
-			}
-			return strings.Contains(errMsg, "(distributor)") || strings.Contains(errMsg, "（distributor）")
+		if strings.TrimSpace(errType) != "new_api_error" || strings.TrimSpace(errCode) != "model_not_found" {
+			return false
 		}
+		lowerMsg := strings.ToLower(errMsg)
+		if strings.Contains(lowerMsg, "(retry)") || strings.Contains(lowerMsg, "（retry）") {
+			return false
+		}
+		return strings.Contains(errMsg, "(distributor)") || strings.Contains(errMsg, "（distributor）")
 	}
 	if data, exists := parsed["data"]; exists && data != nil {
 		return false
@@ -1132,8 +1140,14 @@ func isDeterministicUpstreamPreDispatchRejection(statusCode int, body []byte) bo
 	default:
 		return false
 	}
-	if strings.Contains(errMsg, "(retry)") || strings.Contains(errMsg, "（retry）") {
+	lowerMsg := strings.ToLower(errMsg)
+	if strings.Contains(lowerMsg, "(retry)") || strings.Contains(lowerMsg, "（retry）") {
 		return false
+	}
+	for _, uncertain := range []string{"无法确认", "不确定", "可能", "是否"} {
+		if strings.Contains(errMsg, uncertain) {
+			return false
+		}
 	}
 	return strings.Contains(errMsg, "域名解析") && strings.Contains(errMsg, "未发起生成")
 }

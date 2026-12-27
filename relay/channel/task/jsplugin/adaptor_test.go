@@ -1694,6 +1694,12 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 			"requestBody":   map[string]any{"model": "seedance-2-5-flash", "prompt": "waves", "seconds": 8, "resolution": "720p"},
 		})
 		require.ErrorContains(t, directErr, "does not match 480p route")
+		_, invalidResErr := plugin.Engine.Call(context.Background(), "extractUsage", map[string]any{
+			"model":         "seedance-2-6-flash",
+			"upstreamModel": "seedance-multimodal-openai-decoder",
+			"requestBody":   map[string]any{"model": "seedance-2-6-flash", "prompt": "waves", "seconds": 6, "resolution": "ultra"},
+		})
+		require.ErrorContains(t, invalidResErr, "is not supported for Seedance billing")
 
 		prevRules := modelcontracts.SetVideoCapabilities(nil)
 		t.Cleanup(func() { modelcontracts.SetVideoCapabilities(prevRules) })

@@ -1483,7 +1483,11 @@ function resolveSeedanceUsageResolution(req, ctx) {
   if (skuResolution && reqResolution && reqResolution !== skuResolution) {
     throw new Error("resolution " + reqResolution + " does not match " + skuResolution + " route");
   }
-  return skuResolution || reqResolution;
+  const resolved = skuResolution || reqResolution;
+  if (resolved && !SEEDANCE_METADATA_ALLOWED_RESOLUTIONS.includes(resolved)) {
+    throw new Error("resolution " + resolved + " is not supported for Seedance billing");
+  }
+  return resolved;
 }
 
 export function extractUsage(ctx) {

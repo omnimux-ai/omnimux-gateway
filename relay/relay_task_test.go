@@ -1260,6 +1260,62 @@ func TestRelayTaskSubmitStructured503NoChannelRejection(t *testing.T) {
 			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成,请稍后再试","data":null}`,
 			wantNoTaskCreated: false,
 		},
+		{
+			name:              "503 nested error envelope with retry and task_id cannot fall through to DNS rule",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":{"type":"upstream_error","code":"server_error","message":"failed after dispatch (retry)","task_id":"t_1"},"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成","data":null}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 non-object non-null error cannot fall through to DNS rule",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"error":"upstream failed","code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成","data":null}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 DNS failure with uppercase Retry marker keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成 (Retry)","data":null}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 DNS failure with ambiguous wording keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败，无法确认是否未发起生成","data":null}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 DNS failure with empty object data keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成","data":{}}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 DNS failure with empty string data keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成","data":""}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 DNS failure with top-level taskId keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成","taskId":"t_1","data":null}`,
+			wantNoTaskCreated: false,
+		},
+		{
+			name:              "503 DNS failure with empty string id keeps NoTaskCreated false",
+			status:            http.StatusServiceUnavailable,
+			contentType:       "application/json",
+			body:              `{"code":"service_unavailable","message":"视频服务域名解析暂时失败,未发起生成","id":"","data":null}`,
+			wantNoTaskCreated: false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saveBillingConfig(t)
