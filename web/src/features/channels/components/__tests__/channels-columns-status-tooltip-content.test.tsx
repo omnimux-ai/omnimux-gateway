@@ -102,3 +102,35 @@ test('the name cell warns about overrides even when their values are hidden', ()
     screen.getByLabelText('Override request parameters')
   ).toBeInTheDocument()
 })
+
+test('the pass-through warning is named and reachable by keyboard', async () => {
+  const channel = channelSchema.parse({
+    id: 3,
+    type: 1,
+    key: '',
+    name: 'Example',
+    status: 1,
+    created_time: 1,
+    test_time: 0,
+    response_time: 0,
+    balance_updated_time: 0,
+    setting: JSON.stringify({ pass_through_body_enabled: true }),
+  })
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <ExampleChannelCell channel={channel} column='name' />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+
+  const hint = screen.getByRole('img', {
+    name: /Request body pass-through is enabled/,
+  })
+  await user.tab()
+  expect(hint).toHaveFocus()
+  expect(
+    await screen.findByText(/Request body pass-through is enabled/)
+  ).toBeVisible()
+})

@@ -146,8 +146,9 @@ export function NumericSpinnerInput({
   const atMax = max !== undefined && Number(localValue) >= max
 
   const stepButtonClass = cn(
-    'size-(--channel-target) text-muted-foreground/0 group-hover/spinner:text-muted-foreground group-focus-within/spinner:text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 max-sm:text-muted-foreground max-sm:disabled:opacity-30',
-    isCard && 'text-muted-foreground'
+    'size-(--channel-target) text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-30',
+    !isCard &&
+      'dark:sm:text-muted-foreground/0 dark:sm:group-hover/spinner:text-muted-foreground dark:sm:group-focus-within/spinner:text-muted-foreground'
   )
   const cardValueSize = 'h-(--channel-target) w-[3.25rem] shrink-0'
 
@@ -174,8 +175,7 @@ export function NumericSpinnerInput({
             'rounded-s-md',
             !disabled &&
               !atMin &&
-              'group-hover/spinner:hover:text-foreground group-hover/spinner:hover:bg-muted',
-            (disabled || atMin) && 'group-hover/spinner:opacity-30'
+              'group-hover/spinner:hover:text-foreground group-hover/spinner:hover:bg-muted'
           )}
         >
           <Minus className='size-3' aria-hidden='true' />
@@ -228,8 +228,7 @@ export function NumericSpinnerInput({
             'rounded-e-md',
             !disabled &&
               !atMax &&
-              'group-hover/spinner:hover:text-foreground group-hover/spinner:hover:bg-muted',
-            (disabled || atMax) && 'group-hover/spinner:opacity-30'
+              'group-hover/spinner:hover:text-foreground group-hover/spinner:hover:bg-muted'
           )}
         >
           <Plus className='size-3' aria-hidden='true' />

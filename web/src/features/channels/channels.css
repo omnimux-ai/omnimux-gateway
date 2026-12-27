@@ -6,6 +6,32 @@ body:has([data-channel-page]) {
   @media (max-width: 640px) {
     --channel-target: max(2.75rem, var(--spacing) * 11);
   }
+
+  /* The mobile sidebar is portaled outside the shared wrapper. */
+  & [data-slot='sidebar-group-label'] {
+    font-size: max(0.75rem, var(--text-xs));
+    font-weight: 400;
+  }
+  & [data-sidebar='sidebar'][data-mobile='true'] {
+    & [data-sidebar='menu-button'] {
+      min-height: var(--channel-target);
+    }
+
+    /* Keep the rail on the backdrop, clear of the scrollable menu. */
+    @media (min-width: 40rem) {
+      overflow: visible;
+
+      & [data-slot='sidebar-rail'] {
+        left: 100%;
+        width: var(--channel-target);
+        translate: none;
+
+        &::after {
+          left: 0;
+        }
+      }
+    }
+  }
 }
 
 [data-slot='sidebar-wrapper']:has([data-channel-page]) {
@@ -26,10 +52,6 @@ body:has([data-channel-page]) {
     transition-property:
       background-color, border-color, color, box-shadow, opacity, translate,
       transform;
-  }
-
-  & [data-slot='sidebar-group-label'] {
-    font-weight: 400;
   }
 
   & [data-slot='sidebar-inset'] {
@@ -174,7 +196,7 @@ body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
 
 /* Light surfaces need opaque secondary text and darker generated badge colors. */
 :root:not(.dark)
-  [data-slot='sidebar-wrapper']:has([data-channel-page])
+  body:has([data-channel-page])
   [data-slot='sidebar-group-label'],
 :root:not(.dark)
   [data-channel-page]
@@ -186,12 +208,8 @@ body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
 
 :root:not(.dark) [data-channel-page] {
   & [data-slot='status-badge']:not(.text-muted-foreground) > .truncate,
-  & [role='img'].text-info > svg {
+  & [role='img'][data-slot='tooltip-trigger'] > svg {
     color: color-mix(in oklab, currentColor 45%, var(--foreground));
-  }
-
-  & .group\/spinner > button.text-muted-foreground\/0:not(:hover) {
-    color: var(--muted-foreground);
   }
 
   & [role='switch'][aria-checked='false'] > .bg-input {

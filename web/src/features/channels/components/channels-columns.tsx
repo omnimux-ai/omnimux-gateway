@@ -25,6 +25,7 @@ import {
   ChevronDown,
   ChevronRight,
   ListOrdered,
+  type LucideIcon,
   Minus,
   Shuffle,
   SlidersHorizontal,
@@ -620,6 +621,39 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   )
 }
 
+function ChannelNameHint({
+  icon: Icon,
+  color,
+  label,
+}: {
+  icon: LucideIcon
+  color: string
+  label: string
+}) {
+  return (
+    <TooltipProvider delay={100}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              role='img'
+              aria-label={label}
+              tabIndex={0}
+              className={cn(
+                'inline-flex shrink-0 items-center justify-center max-sm:size-11',
+                color
+              )}
+            >
+              <Icon className='size-3.5' aria-hidden='true' />
+            </span>
+          }
+        />
+        <TooltipContent side='top'>{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 function ChannelSelectionCheckbox(props: {
   label: string
   checked: boolean | 'mixed'
@@ -789,44 +823,20 @@ export function useChannelsColumns(
                     maxWidth='max-w-full'
                   />
                   {isPassThrough && (
-                    <TooltipProvider delay={100}>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <AlertTriangle className='h-3.5 w-3.5 flex-shrink-0 text-amber-500' />
-                          }
-                        />
-                        <TooltipContent side='top'>
-                          {t(
-                            'Request body pass-through is enabled. The request body will be sent directly to the upstream without any conversion.'
-                          )}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                    <ChannelNameHint
+                      icon={AlertTriangle}
+                      color='text-amber-500'
+                      label={t(
+                        'Request body pass-through is enabled. The request body will be sent directly to the upstream without any conversion.'
+                      )}
+                    />
                   )}
                   {hasParamOverride && (
-                    <TooltipProvider delay={100}>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <span
-                              role='img'
-                              aria-label={t('Override request parameters')}
-                              tabIndex={0}
-                              className='text-info inline-flex shrink-0 items-center justify-center max-sm:size-11'
-                            >
-                              <SlidersHorizontal
-                                className='size-3.5'
-                                aria-hidden='true'
-                              />
-                            </span>
-                          }
-                        />
-                        <TooltipContent side='top'>
-                          {t('Override request parameters')}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                    <ChannelNameHint
+                      icon={SlidersHorizontal}
+                      color='text-info'
+                      label={t('Override request parameters')}
+                    />
                   )}
                   <UpstreamUpdateTags channel={channel} />
                 </div>
