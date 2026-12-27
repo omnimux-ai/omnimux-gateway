@@ -160,6 +160,11 @@ export function ChannelsPrimaryButtons() {
               }}
               size='sm'
               disabled={!canEditSensitive}
+              aria-description={
+                canEditSensitive
+                  ? undefined
+                  : t('No permission to perform this action')
+              }
               className='min-h-(--channel-target) max-sm:h-11'
             >
               <Plus className='h-4 w-4' />

@@ -36,14 +36,13 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { Sidebar, SidebarProvider } from '@/components/ui/sidebar'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { Channels } from '../../index'
 import type { Channel } from '../../types'
-import { ChannelsPrimaryButtons } from '../channels-primary-buttons'
-import { ChannelsProvider } from '../channels-provider'
-import { ChannelsTable } from '../channels-table'
 
 const i18n = createInstance()
 await i18n.init({
@@ -54,9 +53,9 @@ await i18n.init({
 const clients: QueryClient[] = []
 const originalAuth = useAuthStore.getState().auth
 
-function channel(name: string): Channel {
+function channel(name: string, id = 3): Channel {
   return {
-    id: 3,
+    id,
     type: 1,
     key: '',
     status: 1,
@@ -96,14 +95,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderChannelsPage(searchGate: () => Promise<void>) {
+async function renderChannelsPage(
+  searchGate: () => Promise<void>,
+  items = [channel('prod')]
+) {
   const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/channel/ops') {
+      return { data: { success: true, data: { retry_times: 0 } } }
+    }
     if (url === '/api/channel/search') {
       await searchGate()
       return {
         data: {
           success: true,
-          data: { items: [channel('prod')], total: 1, type_counts: {} },
+          data: { items, total: items.length, type_counts: {} },
         },
       }
     }
@@ -119,10 +124,10 @@ async function renderChannelsPage(searchGate: () => Promise<void>) {
     getParentRoute: () => auth,
     path: 'channels/',
     component: () => (
-      <ChannelsProvider>
-        <ChannelsPrimaryButtons />
-        <ChannelsTable />
-      </ChannelsProvider>
+      <SidebarProvider>
+        <Sidebar />
+        <Channels />
+      </SidebarProvider>
     ),
   })
   const initialEntry =
@@ -142,6 +147,35 @@ async function renderChannelsPage(searchGate: () => Promise<void>) {
   expect((await screen.findAllByText('prod')).length).toBeGreaterThan(0)
   return get
 }
+
+it('reads the current retry count and offers settings only to the root user', async () => {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'root',
+    role: ROLE.SUPER_ADMIN,
+  })
+  await renderChannelsPage(() => Promise.resolve())
+  expect(
+    await screen.findByRole('link', {
+      name: /Max Retries: 0.*Retry Settings/,
+    })
+  ).toBeVisible()
+})
+
+it('opens and closes the mobile sidebar from the list without a shortcut', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('innerWidth', 390)
+  try {
+    await renderChannelsPage(() => Promise.resolve())
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' })
+    await user.click(trigger)
+    const sidebar = await screen.findByRole('dialog', { name: 'Sidebar' })
+    await user.click(within(sidebar).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(trigger).toHaveFocus())
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 it('refetches the channel list with the current filters and marks Refresh busy while it runs', async () => {
   let gate = Promise.resolve()
@@ -175,6 +209,36 @@ it('opens the named channel menu by keyboard and returns focus on Escape', async
   await user.keyboard('{Escape}')
   await waitFor(() => expect(trigger).toHaveFocus())
 })
+
+it.each(['card', 'table'])(
+  'names each %s menu for its channel and masks the names when details are hidden',
+  async (view) => {
+    const user = userEvent.setup()
+    localStorage.setItem('channels:view-mode', view)
+    await renderChannelsPage(
+      () => Promise.resolve(),
+      [channel('prod'), channel('prod backup', 4)]
+    )
+    const trigger = screen.getByRole('button', { name: 'Actions for prod' })
+    const backup = screen.getByRole('button', {
+      name: 'Actions for prod backup',
+    })
+
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('menu')).toBeVisible()
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(backup).toHaveAttribute('aria-expanded', 'false')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+
+    await user.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.getAllByRole('button', { name: 'Open menu' })).toHaveLength(2)
+    expect(
+      screen.queryByRole('button', { name: /Actions for prod/ })
+    ).not.toBeInTheDocument()
+  }
+)
 
 it('shares the Sort by ID setting between the keyboard switch and the More actions menu', async () => {
   const user = userEvent.setup()
@@ -217,6 +281,75 @@ it('exposes each channel heading and its named list of distinct groups', async (
   ).toEqual(['vip', 'vip A', 'vip B'])
 })
 
+it('opens all groups in table view by keyboard and returns focus on Escape', async () => {
+  const user = userEvent.setup()
+  await renderChannelsPage(() => Promise.resolve())
+  await user.click(screen.getByRole('button', { name: 'Table view' }))
+  const show = screen.getByRole('button', { name: 'All Groups (+1)' })
+  expect(show).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('vip B')).not.toBeInTheDocument()
+
+  show.focus()
+  await user.keyboard('{Enter}')
+  const popup = await screen.findByRole('dialog')
+  expect(within(popup).getByText('vip B')).toBeVisible()
+  expect(show).toHaveAttribute('aria-expanded', 'true')
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => {
+    expect(show).toHaveAttribute('aria-expanded', 'false')
+    expect(show).toHaveFocus()
+  })
+})
+
+it('shows the remaining models in table view after the Models column is enabled', async () => {
+  const user = userEvent.setup()
+  await renderChannelsPage(
+    () => Promise.resolve(),
+    [{ ...channel('prod'), models: 'model-1,model-2,model-3' }]
+  )
+  await user.click(screen.getByRole('button', { name: 'Table view' }))
+  await user.click(screen.getByRole('button', { name: 'View' }))
+  await user.click(screen.getByRole('menuitemcheckbox', { name: 'Models' }))
+  await user.keyboard('{Escape}')
+  const show = await screen.findByRole('button', { name: 'All Models (+1)' })
+  expect(screen.queryByText('model-3')).not.toBeInTheDocument()
+
+  await user.click(show)
+  expect(
+    within(await screen.findByRole('dialog')).getByText('model-3')
+  ).toBeVisible()
+})
+
+it('updates the remaining balance from the keyboard and masks its name when details are hidden', async () => {
+  const user = userEvent.setup()
+  const get = await renderChannelsPage(() => Promise.resolve())
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  get.mockImplementationOnce(async () => {
+    await pending
+    return { data: { success: true, balance: 120 } }
+  })
+  const action = screen.getByRole('button', { name: /Update Balance/ })
+  action.focus()
+  await user.keyboard('{Enter}')
+
+  expect(
+    get.mock.calls.some(([url]) => url === '/api/channel/update_balance/3')
+  ).toBe(true)
+  expect(action).toHaveAttribute('aria-busy', 'true')
+  expect(action).toHaveFocus()
+  release()
+  await waitFor(() => expect(action).toHaveAttribute('aria-busy', 'false'))
+
+  await user.click(screen.getByRole('button', { name: 'Hide' }))
+  expect(
+    screen.getByRole('button', { name: '••••, Update Balance' })
+  ).toBeVisible()
+})
+
 it.each([
   [false, false, 'Filter by name or ID...'],
   [true, false, 'Filter by name or ID...'],
@@ -240,6 +373,8 @@ it.each([
       },
     })
     await renderChannelsPage(() => Promise.resolve())
+    expect(await screen.findByText('Max Retries: 0')).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Retry Settings/ })).toBeNull()
     expect(screen.getByRole('textbox', { name: placeholder })).toBe(
       screen.getByPlaceholderText(placeholder)
     )

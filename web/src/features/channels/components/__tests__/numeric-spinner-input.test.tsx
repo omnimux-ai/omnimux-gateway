@@ -43,8 +43,8 @@ test('allows keyboard users to step, edit, and cancel a named numeric value', as
   const user = userEvent.setup()
   render(<ExampleSpinner />)
   const spinner = within(screen.getByRole('group', { name: 'Priority' }))
-  const decrement = spinner.getByRole('button', { name: 'Decrement' })
-  const increment = spinner.getByRole('button', { name: 'Increment' })
+  const decrement = spinner.getByRole('button', { name: 'Priority, Decrement' })
+  const increment = spinner.getByRole('button', { name: 'Priority, Increment' })
 
   await user.tab()
   expect(decrement).toHaveFocus()

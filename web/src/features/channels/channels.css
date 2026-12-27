@@ -18,6 +18,17 @@ body:has([data-channel-page]) {
   }
 
   & [data-sidebar='sidebar'][data-mobile='true'] {
+    padding-top: var(--channel-target);
+
+    & > [data-slot='sheet-close'] {
+      display: inline-flex;
+      top: 0;
+      right: 0;
+      transition-property: background-color, color, box-shadow;
+      width: var(--channel-target);
+      height: var(--channel-target);
+    }
+
     /* Keep the rail on the backdrop, clear of the scrollable menu. */
     @media (min-width: 40rem) {
       overflow: visible;
@@ -97,6 +108,11 @@ body:has([data-channel-page]) {
   /* Wrap the shared header at the title's natural width before truncation. */
   & div:has(> h2 > [data-channel-title]) {
     flex-basis: auto;
+  }
+  & h2:has(> [data-sidebar='trigger']) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   & div:has(> [data-channel-actions]) {
     max-width: 100%;
