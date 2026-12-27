@@ -68,7 +68,7 @@ function channel(name: string): Channel {
     balance: 0,
     balance_updated_time: 0,
     models: 'gpt-4o',
-    group: 'Team A,Team B',
+    group: 'vip,vip A,vip B',
     used_quota: 0,
     other_info: '',
     remark: '',
@@ -107,7 +107,7 @@ async function renderChannelsPage(searchGate: () => Promise<void>) {
         },
       }
     }
-    return { data: { success: true, data: ['vip'] } }
+    return { data: { success: true, data: ['vip', 'vip A', 'vip B'] } }
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -214,7 +214,7 @@ it('exposes each channel heading and its named list of distinct groups', async (
     within(groups)
       .getAllByRole('listitem')
       .map((item) => item.textContent)
-  ).toEqual(['Team A', 'Team B'])
+  ).toEqual(['vip', 'vip A', 'vip B'])
 })
 
 it.each([
