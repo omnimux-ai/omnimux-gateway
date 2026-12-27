@@ -608,7 +608,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 			code = "video_reference_disabled"
 		}
 		noTaskCreated := code == "video_reference_disabled" || IsDeterministicTaskSubmitRejectionStatus(resp.StatusCode) ||
-			isDeterministicUpstreamNoChannelRejection(resp.StatusCode, classifyBody)
+			isDeterministicUpstreamPreDispatchRejection(resp.StatusCode, classifyBody)
 		if structured {
 			var projectionBody []byte
 			if readErr == nil && len(responseBody) <= maxTaskErrorBodyBytes {
@@ -1091,12 +1091,14 @@ func extractUpstreamTaskErrorCode(body []byte) string {
 	return ""
 }
 
-// isDeterministicUpstreamNoChannelRejection reports whether an upstream HTTP 503
-// payload proves an upstream new-api distributor rejected the request before
-// dispatching to any downstream channel (carrying the distributor stage marker).
-// Generic 503 model_not_found responses without the distributor marker—or with
-// a post-attempt retry marker—stay uncertain so the send fence is never broken.
-func isDeterministicUpstreamNoChannelRejection(statusCode int, body []byte) bool {
+// isDeterministicUpstreamPreDispatchRejection reports whether an upstream HTTP
+// 503 JSON payload proves the request was rejected before any downstream task
+// was created: either an upstream new-api distributor model_not_found error
+// with a distributor stage marker and no retry marker, or a structured
+// pre-dispatch DNS resolution failure with no task payload that explicitly
+// states generation was not initiated. Generic 503 responses, payloads with
+// data or task IDs, and retry-stage errors stay uncertain to preserve the send fence.
+func isDeterministicUpstreamPreDispatchRejection(statusCode int, body []byte) bool {
 	if statusCode != http.StatusServiceUnavailable {
 		return false
 	}
@@ -1104,18 +1106,34 @@ func isDeterministicUpstreamNoChannelRejection(statusCode int, body []byte) bool
 	if err := common.Unmarshal(body, &parsed); err != nil || parsed == nil {
 		return false
 	}
-	nested, ok := parsed["error"].(map[string]any)
-	if !ok || nested == nil {
+	if nested, ok := parsed["error"].(map[string]any); ok && nested != nil {
+		errType, _ := nested["type"].(string)
+		errCode, _ := nested["code"].(string)
+		errMsg, _ := nested["message"].(string)
+		if strings.TrimSpace(errType) == "new_api_error" && strings.TrimSpace(errCode) == "model_not_found" {
+			if strings.Contains(errMsg, "(retry)") || strings.Contains(errMsg, "（retry）") {
+				return false
+			}
+			return strings.Contains(errMsg, "(distributor)") || strings.Contains(errMsg, "（distributor）")
+		}
+	}
+	if data, exists := parsed["data"]; exists && data != nil {
 		return false
 	}
-	errType, _ := nested["type"].(string)
-	errCode, _ := nested["code"].(string)
-	errMsg, _ := nested["message"].(string)
-	if strings.TrimSpace(errType) != "new_api_error" || strings.TrimSpace(errCode) != "model_not_found" {
+	for _, idKey := range []string{"id", "task_id", "taskId"} {
+		if val, exists := parsed[idKey]; exists && val != nil {
+			return false
+		}
+	}
+	errCode, _ := parsed["code"].(string)
+	errMsg, _ := parsed["message"].(string)
+	switch strings.ToLower(strings.TrimSpace(errCode)) {
+	case "service_unavailable", "generation_failed":
+	default:
 		return false
 	}
 	if strings.Contains(errMsg, "(retry)") || strings.Contains(errMsg, "（retry）") {
 		return false
 	}
-	return strings.Contains(errMsg, "(distributor)") || strings.Contains(errMsg, "（distributor）")
+	return strings.Contains(errMsg, "域名解析") && strings.Contains(errMsg, "未发起生成")
 }

@@ -1256,7 +1256,7 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"seconds": float64(8)}, facts)
+		assert.Equal(t, map[string]any{"seconds": float64(8), "resolution": "480p"}, facts)
 
 		reader, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
@@ -1447,7 +1447,7 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"seconds": float64(10)}, facts)
+		assert.Equal(t, map[string]any{"seconds": float64(10), "resolution": "720p"}, facts)
 
 		reader, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
@@ -1485,7 +1485,7 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"seconds": float64(6)}, facts)
+		assert.Equal(t, map[string]any{"seconds": float64(6), "resolution": "480p"}, facts)
 
 		reader, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
@@ -1530,7 +1530,7 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"seconds": float64(10)}, facts)
+		assert.Equal(t, map[string]any{"seconds": float64(10), "resolution": "480p"}, facts)
 
 		reader, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
@@ -1570,7 +1570,7 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"seconds": float64(8)}, facts)
+		assert.Equal(t, map[string]any{"seconds": float64(8), "resolution": "1080p"}, facts)
 
 		reader, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
@@ -1659,7 +1659,7 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"seconds": float64(10)}, facts)
+		assert.Equal(t, map[string]any{"seconds": float64(10), "resolution": "720p"}, facts)
 
 		reader, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
@@ -1681,6 +1681,38 @@ func TestSoraPluginSeedance25FlashFullValidationPipeline(t *testing.T) {
 		badErr := badAdaptor.ValidateRequestAndSetAction(badCtx, badInfo)
 		require.NotNil(t, badErr)
 		assert.Equal(t, http.StatusBadRequest, badErr.StatusCode)
+	})
+
+	t.Run("extractUsage rejects mismatched resolution and emits lowercase fixedResolution for unlisted SKU", func(t *testing.T) {
+		adaptor, c, info := newJSONContext("sd2.5-ca-flash-480p", `{"model":"seedance-2-5-flash","prompt":"waves","seconds":8,"resolution":"720p"}`)
+		require.Nil(t, prepareRawTaskRequest(c, info, true))
+		_, err := adaptor.ExtractUsageFactsValidated(c, info)
+		require.ErrorContains(t, err, "plugin usage hook failed")
+		_, directErr := plugin.Engine.Call(context.Background(), "extractUsage", map[string]any{
+			"model":         "seedance-2-5-flash",
+			"upstreamModel": "sd2.5-ca-flash-480p",
+			"requestBody":   map[string]any{"model": "seedance-2-5-flash", "prompt": "waves", "seconds": 8, "resolution": "720p"},
+		})
+		require.ErrorContains(t, directErr, "does not match 480p route")
+
+		prevRules := modelcontracts.SetVideoCapabilities(nil)
+		t.Cleanup(func() { modelcontracts.SetVideoCapabilities(prevRules) })
+		rules, err := modelcontracts.ReadVideoCapabilities(strings.NewReader(fmt.Sprintf(`{"models":{"seedance-2-6-flash":[
+			{"channel_id":915,"channel_type":%d,"profile":%q,"upstream_model":"unlisted-flash-sku","base_url":"https://provider.example","evidence":"fixture","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		]}}`, constant.ChannelTypeOpenAI, modelcontracts.VideoProfileSeedanceOpenAI)))
+		require.NoError(t, err)
+		modelcontracts.SetVideoCapabilities(rules)
+
+		unlistedAdaptor, unlistedCtx, unlistedInfo := newJSONContext("unlisted-flash-sku", `{"model":"seedance-2-6-flash","prompt":"waves","seconds":6,"aspect_ratio":"9:16"}`)
+		unlistedInfo.OriginModelName = "seedance-2-6-flash"
+		unlistedInfo.ChannelMeta.ChannelId = 915
+		unlistedInfo.ChannelMeta.ChannelType = constant.ChannelTypeOpenAI
+		require.Nil(t, prepareRawTaskRequest(unlistedCtx, unlistedInfo, true))
+		facts, err := unlistedAdaptor.ExtractUsageFactsValidated(unlistedCtx, unlistedInfo)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"seconds": float64(6), "resolution": "720p"}, facts)
 	})
 
 	t.Run("extractUsageOnComplete ignores wall-clock payload.duration across known SKUs, unlisted runtime SKUs, and echoed model", func(t *testing.T) {
@@ -4108,6 +4140,7 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 			facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 			require.NoError(t, err)
 			assert.Equal(t, float64(5), facts["seconds"])
+			assert.Equal(t, tc.wantRes, facts["resolution"])
 		})
 	}
 }
@@ -4619,7 +4652,7 @@ func TestSoraPluginSeedanceMetadataOpenAIProfile(t *testing.T) {
 		assert.Equal(t, map[string]any{"seconds": int64(5), "resolution": "720p"}, usage)
 	})
 
-	t.Run("existing seedance_openai_video output stays unchanged when videoProfile is injected", func(t *testing.T) {
+	t.Run("existing seedance_openai_video body stays unchanged and emits resolution usage fact", func(t *testing.T) {
 		decoded, usage := buildBody(t, 904, "seedance-2-6-flash", "sd2.6-flash-m9-720p", map[string]any{
 			"model":        "seedance-2-6-flash",
 			"prompt":       "legacy route",
@@ -4630,7 +4663,7 @@ func TestSoraPluginSeedanceMetadataOpenAIProfile(t *testing.T) {
 		assert.Equal(t, float64(5), decoded["seconds"])
 		assert.Equal(t, "720p", decoded["resolution"])
 		assert.NotContains(t, decoded, "metadata")
-		assert.Equal(t, map[string]any{"seconds": int64(5)}, usage)
+		assert.Equal(t, map[string]any{"seconds": int64(5), "resolution": "720p"}, usage)
 	})
 
 	t.Run("first_frame adaptive uses image_url and omits aspect_ratio and images", func(t *testing.T) {

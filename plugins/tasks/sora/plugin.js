@@ -782,6 +782,7 @@ function isSeedanceMultimodalUsageContext(ctx) {
   const model = normalizedSeedanceModelId(ctx && ctx.model);
   if (!["seedance-2-5", "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash"].includes(model)) return false;
   if (ctx && ctx.upstreamModel === SEEDANCE_MULTIMODAL_DECODER) return true;
+  if (trimmed(ctx && ctx.fixedResolution)) return true;
   const req = (ctx && ctx.requestBody) || {};
   const res = trimmed(req.resolution).toLowerCase();
   return ["480p", "720p", "1080p", "4k"].includes(res) && !trimmed(req.size);
@@ -1473,6 +1474,18 @@ function isSeedanceEconomyVideo(ctx) {
   );
 }
 
+function resolveSeedanceUsageResolution(req, ctx) {
+  const skuResolution =
+    seedanceFlashCAResolution(ctx.upstreamModel) ||
+    seedanceFixedResolution(ctx.upstreamModel) ||
+    trimmed(ctx.fixedResolution).toLowerCase();
+  const reqResolution = resolveHappyWanRequestResolution(req).resolution;
+  if (skuResolution && reqResolution && reqResolution !== skuResolution) {
+    throw new Error("resolution " + reqResolution + " does not match " + skuResolution + " route");
+  }
+  return skuResolution || reqResolution;
+}
+
 export function extractUsage(ctx) {
   if (ctx.action === "remix") return {};
   const req = ctx.requestBody || {};
@@ -1526,11 +1539,15 @@ export function extractUsage(ctx) {
     return { seconds: parseSeedanceFlashSeconds(req), resolution };
   }
   if (isSeedanceEconomyVideo(ctx)) {
-    // The decoder validates seconds. The resolution tier does not establish output dimensions.
-    return { seconds: req.seconds };
+    // The decoder validates seconds and resolution. The resolution tier does not establish Sora pixel dimensions.
+    const resolution = resolveSeedanceUsageResolution(req, ctx);
+    return resolution ? { seconds: req.seconds, resolution } : { seconds: req.seconds };
   }
   if (isSeedanceOpenAIUpstream(ctx.upstreamModel) || isSeedanceMultimodalUsageContext(ctx)) {
-    return { seconds: parseSeedanceFlashSeconds(req) };
+    const resolution = resolveSeedanceUsageResolution(req, ctx);
+    const facts = { seconds: parseSeedanceFlashSeconds(req) };
+    if (resolution) facts.resolution = resolution;
+    return facts;
   }
   const validated = validateGenericSeconds(req);
   return { seconds: validated === undefined ? 4 : validated, size: req.size || "720x1280" };
