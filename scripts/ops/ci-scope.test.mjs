@@ -45,12 +45,23 @@ test('classifies pure frontend and pure backend diffs narrowly', () => {
     ...ALL_FALSE,
     backend: true,
   })
+  assert.deepEqual(flags(classifyChangedFiles(['.agents/rules/fork-hard-gates.md'])), {
+    ...ALL_FALSE,
+    backend: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['e2e/doc_parse_test.go'])), {
+    ...ALL_FALSE,
+    backend: true,
+  })
 })
 
 test('expands cross-cutting files to every affected suite', () => {
   for (const file of [
     'web/public/images/demo.webp',
     'web/src/features/influencer/data/motion-explore.json',
+    'web/src/features/influencer/lib/motion-visual-styles.ts',
+    'router/umami-before-send.js',
+    'relay/channel/openai/constants.go',
     'pkg/billingexpr/testdata/frontend_simulation.json',
     'service/influencer/data/taxonomy.json',
   ]) {
@@ -70,6 +81,7 @@ test('expands cross-cutting files to every affected suite', () => {
     'modelcontracts/contracts.json',
     'docs/model-governance/specs/example.json',
     'scripts/ops/check-spec-hygiene.mjs',
+    'scripts/ops/check-supplier-names.mjs',
   ]) {
     assert.deepEqual(flags(classifyChangedFiles([file])), {
       ...ALL_FALSE,
@@ -84,11 +96,13 @@ test('classifies CLI and installer parity files accurately', () => {
   assert.deepEqual(flags(classifyChangedFiles(['cli/src/index.js'])), {
     ...ALL_FALSE,
     cli: true,
+    backend: true,
   })
   assert.deepEqual(flags(classifyChangedFiles(['cli/scripts/install.sh'])), {
     ...ALL_FALSE,
     cli: true,
     cli_installer: true,
+    backend: true,
   })
   assert.deepEqual(flags(classifyChangedFiles(['web/public/install.ps1'])), {
     ...ALL_FALSE,
@@ -109,6 +123,7 @@ test('skips all five optional scopes on docs-only changes and unions mixed diffs
     ...ALL_FALSE,
     frontend: true,
     cli: true,
+    backend: true,
   })
 })
 

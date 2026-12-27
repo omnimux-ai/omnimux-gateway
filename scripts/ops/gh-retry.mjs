@@ -9,7 +9,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
 const NON_TRANSIENT_PATTERNS = [
-  /\bHTTP\s+4(?:01|03|04|22)\b/i,
+  /\bHTTP\s+4(?:00|01|03|04|05|09|12|22)\b/i,
   /Branch not protected/i,
   /clean status/i,
   /already ready/i,
@@ -27,6 +27,11 @@ const TRANSIENT_PATTERNS = [
   /unexpected EOF/i,
   /TLS handshake timeout/i,
   /i\/o timeout/i,
+  /Client\.Timeout exceeded/i,
+  /net\/http: request canceled/i,
+  /client connection lost/i,
+  /\bGOAWAY\b/i,
+  /broken pipe/i,
   /\bETIMEDOUT\b/i,
   /\bECONNRESET\b/i,
   /\bECONNREFUSED\b/i,
@@ -38,6 +43,7 @@ const TRANSIENT_PATTERNS = [
   /connection timed out/i,
   /stream error:/i,
   /\bHTTP\s+50[0234]\b/i,
+  /\b500\s+Internal Server Error\b/i,
   /\b50[234]\s+(?:Bad Gateway|Service Unavailable|Gateway Timeout)\b/i,
   /Something went wrong while executing your query/i,
   /context deadline exceeded/i,
@@ -45,7 +51,7 @@ const TRANSIENT_PATTERNS = [
 
 export function isTransientGhError(error) {
   if (!error) return false
-  const text = [error.message, error.stderr, error.stdout, error.code]
+  const text = [error.message, error.stderr, error.code]
     .filter((part) => part !== undefined && part !== null)
     .map(String)
     .join('\n')

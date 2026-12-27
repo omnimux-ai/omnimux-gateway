@@ -520,4 +520,38 @@ test('auto --wait transitions from auto-merge-enabled through queue to MERGED an
       ),
     /required checks failed while auto-merge was armed/,
   )
+
+  // Persistent transient errors in REST check polling must still hit maxTransientErrors
+  let restAttempt = 0
+  await assert.rejects(
+    () =>
+      enqueueReviewedPr(
+        parseArgs(['--pr', '180', '--auto', '--wait']),
+        baseDeps(makePr(), {
+          maxTransientErrors: 2,
+          queryPr: async () => {
+            restAttempt += 1
+            if (restAttempt >= 2) throw new Error('HTTP 502 Bad Gateway')
+            return {
+              number: 180,
+              state: 'OPEN',
+              headRefOid: HEAD_SHA,
+              baseRefName: 'main',
+              statusCheckRollup: [{ name: 'Backend vet, build, and test', status: 'IN_PROGRESS', conclusion: null }],
+            }
+          },
+          readCheckRuns: async () => [
+            { name: 'Backend vet, build, and test', appId: 15368, status: 'IN_PROGRESS', conclusion: null },
+          ],
+          remote: {
+            readPr: async () =>
+              makePr({ autoMergeRequest: { enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' } }),
+            enableAutoMerge: async () => ({ enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' }),
+          },
+        }),
+      ),
+    /502 Bad Gateway/,
+  )
+
+  assert.throws(() => parseArgs(['--pr', '180', '--auto', '--wait-checks']), /cannot be combined/)
 })

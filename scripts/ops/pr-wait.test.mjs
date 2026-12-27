@@ -203,4 +203,13 @@ test('retries transient network errors up to the limit and fails immediately on 
     }),
     /Bad credentials/,
   )
+
+  await assert.rejects(
+    waitForPr(parseArgs([...args, '--interval', '1', '--timeout', '10']), {
+      query: () => { throw Object.assign(new Error('HTTP 409 Conflict'), { stdout: 'unexpected EOF in body' }) },
+      now: () => 0,
+      sleep: () => { throw new Error('must not retry 4xx or match stdout') },
+    }),
+    /409 Conflict/,
+  )
 })

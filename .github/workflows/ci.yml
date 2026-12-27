@@ -57,7 +57,10 @@ jobs:
       - name: Require CI scope classification to succeed
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-        run: test "$CHANGES_RESULT" = success
+          SCOPE_FLAG: ${{ needs.changes.outputs.cli_installer }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid cli_installer scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
 
       - name: Skip notice (no installer changes)
         if: needs.changes.result == 'success' && needs.changes.outputs.cli_installer != 'true'
@@ -258,7 +261,10 @@ jobs:
       - name: Require CI scope classification to succeed
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-        run: test "$CHANGES_RESULT" = success
+          SCOPE_FLAG: ${{ needs.changes.outputs.model_contract }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid model_contract scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
 
       - name: Skip notice (no model contract changes)
         if: needs.changes.result == 'success' && needs.changes.outputs.model_contract != 'true'
@@ -311,7 +317,10 @@ jobs:
       - name: Require CI scope classification to succeed
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-        run: test "$CHANGES_RESULT" = success
+          SCOPE_FLAG: ${{ needs.changes.outputs.backend }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid backend scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
 
       - name: Skip notice (no backend or ops script changes)
         if: needs.changes.result == 'success' && needs.changes.outputs.backend != 'true'
@@ -509,7 +518,10 @@ jobs:
       - name: Require CI scope classification to succeed
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-        run: test "$CHANGES_RESULT" = success
+          SCOPE_FLAG: ${{ needs.changes.outputs.frontend }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid frontend scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
 
       - name: Skip notice (no frontend changes)
         if: needs.changes.result == 'success' && needs.changes.outputs.frontend != 'true'

@@ -114,6 +114,9 @@ export function parseArgs(argv) {
     else throw new EnqueueError(`unknown argument: ${arg}`, 2)
   }
   if (!options.pr) throw new EnqueueError('--pr is required', 2)
+  if (options.auto && options.waitChecks) {
+    throw new EnqueueError('--wait-checks cannot be combined with --auto', 2)
+  }
   return options
 }
 
@@ -336,20 +339,18 @@ async function readChecksVerdict(options, headSha, deps, sleep) {
     () => (deps.queryPr || queryPr)(options.pr, options.repo),
     { sleep },
   )
-  const configured = await withTransientRetry(
-    () => (deps.readRequiredChecks || readRequiredChecks)(options.repo, 'main'),
-    { sleep },
-  )
+  const configured = deps.readRequiredChecks
+    ? await deps.readRequiredChecks(options.repo, 'main')
+    : await readRequiredChecks(options.repo, 'main', undefined, { sleep })
   if (!Array.isArray(configured) || configured.length === 0) {
     throw new EnqueueError(`no configured required checks found for ${options.repo}:main`)
   }
   const requiredChecks = configured.filter((rule) => rule.appId === null).map((rule) => rule.name)
   const requiredSources = configured.filter((rule) => rule.appId !== null)
   const checkRuns = requiredSources.length
-    ? await withTransientRetry(
-        () => (deps.readCheckRuns || readCheckRuns)(options.repo, headSha),
-        { sleep },
-      )
+    ? deps.readCheckRuns
+      ? await deps.readCheckRuns(options.repo, headSha)
+      : await readCheckRuns(options.repo, headSha, undefined, { sleep })
     : []
   return evaluatePr(prSnapshot, 'checks', {
     head: headSha,
@@ -565,7 +566,6 @@ export async function enqueueReviewedPr(options, deps = {}) {
   for (;;) {
     try {
       pr = await remote.readPr(Number(options.pr))
-      consecutiveTransientErrors = 0
     } catch (error) {
       if (!isTransientGhError(error)) throw error
       consecutiveTransientErrors += 1
@@ -606,6 +606,7 @@ export async function enqueueReviewedPr(options, deps = {}) {
       sawInQueue = true
       missingQueuePolls = 0
       missingAutoPolls = 0
+      consecutiveTransientErrors = 0
       if (pr.mergeQueueEntry?.id) queueEntry = pr.mergeQueueEntry
     } else if (sawInQueue) {
       throw new EnqueueError(
@@ -613,6 +614,7 @@ export async function enqueueReviewedPr(options, deps = {}) {
       )
     } else if (options.auto && !queueEntry) {
       if (!pr.autoMergeRequest?.enabledAt) {
+        consecutiveTransientErrors = 0
         missingAutoPolls += 1
         if (missingAutoPolls >= 2) {
           throw new EnqueueError(
@@ -621,19 +623,21 @@ export async function enqueueReviewedPr(options, deps = {}) {
         }
       } else {
         missingAutoPolls = 0
+        let verdict
         try {
-          const verdict = await readChecksVerdict(options, local.headSha, deps, sleep)
-          if (verdict.status === 'fail') {
-            throw new EnqueueError(`required checks failed while auto-merge was armed: ${verdict.reason}`)
-          }
+          verdict = await readChecksVerdict(options, local.headSha, deps, sleep)
           consecutiveTransientErrors = 0
         } catch (error) {
           if (!isTransientGhError(error)) throw error
           consecutiveTransientErrors += 1
           if (consecutiveTransientErrors >= maxTransientErrors) throw error
         }
+        if (verdict && verdict.status === 'fail') {
+          throw new EnqueueError(`required checks failed while auto-merge was armed: ${verdict.reason}`)
+        }
       }
     } else {
+      consecutiveTransientErrors = 0
       missingQueuePolls += 1
       if (missingQueuePolls >= 2) {
         throw new EnqueueError(

@@ -166,24 +166,24 @@ sweep_merged_worktrees() {
 
   local removed=0 wt="" branch="" line=""
   sweep_one() {
-    local cur_wt="$1" cur_branch="$2" cur_head=""
+    local cur_wt="$1" cur_branch="$2" cur_head="" status_out="" latest_head=""
     [ -n "${cur_wt}" ] || return 0
     [ "${cur_wt}" = "${ROOT}" ] && return 0
     if [ -n "${caller_top}" ] && [ "${cur_wt}" = "${caller_top}" ]; then
       return 0
     fi
     is_managed_branch "${cur_branch}" || return 0
-    if [ -n "$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${cur_wt}" status --porcelain 2>/dev/null)" ]; then
-      return 0
-    fi
+    status_out="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${cur_wt}" status --porcelain 2>/dev/null)" || return 0
+    [ -z "${status_out}" ] || return 0
     cur_head="$(git -C "${cur_wt}" rev-parse --verify 'HEAD^{commit}' 2>/dev/null || true)"
     is_merged_branch_tip "${cur_head}" || return 0
+    latest_head="$(git -C "${ROOT}" rev-parse --verify "refs/heads/${cur_branch}^{commit}" 2>/dev/null || true)"
+    [ "${latest_head}" = "${cur_head}" ] || return 0
     say "auto-sweep ${cur_wt#${ROOT}/} + ${cur_branch} (merged into ${UPSTREAM}/${MAIN})"
     if git -C "${ROOT}" worktree remove "${cur_wt}" >/dev/null 2>&1; then
+      # Atomic compare-and-delete ensures a concurrent commit on cur_branch is never dropped.
       if git -C "${ROOT}" show-ref --verify --quiet "refs/heads/${cur_branch}"; then
-        git -C "${ROOT}" branch -d "${cur_branch}" >/dev/null 2>&1 \
-          || git -C "${ROOT}" branch -D "${cur_branch}" >/dev/null 2>&1 \
-          || true
+        git -C "${ROOT}" update-ref -d "refs/heads/${cur_branch}" "${cur_head}" >/dev/null 2>&1 || true
       fi
       removed=$((removed + 1))
     fi

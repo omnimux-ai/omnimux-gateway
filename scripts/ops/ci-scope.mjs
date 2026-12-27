@@ -34,13 +34,20 @@ const FULL_SUITE_EXACT = new Set([
 const CLI_INSTALLER_FROM_CLI = new Set(['cli/scripts/install.sh', 'cli/scripts/install.ps1'])
 const CLI_INSTALLER_FROM_WEB = new Set(['web/public/install.sh', 'web/public/install.ps1'])
 
-const BACKEND_EXACT = new Set(['main.go', 'go.mod', 'go.sum', '.agents/rules/lessons.md'])
+const BACKEND_EXACT = new Set([
+  'main.go',
+  'go.mod',
+  'go.sum',
+  '.agents/rules/lessons.md',
+  '.agents/rules/fork-hard-gates.md',
+])
 
 const BACKEND_PREFIXES = [
   'common/',
   'constant/',
   'controller/',
   'dto/',
+  'e2e/',
   'i18n/',
   'logger/',
   'mcpserver/',
@@ -88,7 +95,6 @@ const DOCS_NON_CI_PREFIXES = [
   'electron/',
   'deploy/',
   'supabase/',
-  'e2e/',
   'assets/',
   '.githooks/',
 ]
@@ -149,7 +155,12 @@ export function classifyChangedFiles(files) {
     }
 
     // 2. Model contracts (cross-cutting: modelcontracts + Go router + web parity tests)
-    if (file.startsWith('modelcontracts/') || file.startsWith('docs/model-governance/') || isSpecScript(file)) {
+    if (
+      file.startsWith('modelcontracts/') ||
+      file.startsWith('docs/model-governance/') ||
+      isSpecScript(file) ||
+      file === 'scripts/ops/check-supplier-names.mjs'
+    ) {
       result.model_contract = true
       result.backend = true
       result.frontend = true
@@ -161,6 +172,7 @@ export function classifyChangedFiles(files) {
     if (CLI_INSTALLER_FROM_CLI.has(file)) {
       result.cli_installer = true
       result.cli = true
+      result.backend = true
       addReason('cli-installer-cli')
       continue
     }
@@ -172,9 +184,10 @@ export function classifyChangedFiles(files) {
       continue
     }
 
-    // 4. CLI
+    // 4. CLI (controller/influencer_cli_e2e_test.go executes ../cli/src/bin.js)
     if (file.startsWith('cli/')) {
       result.cli = true
+      result.backend = true
       addReason('cli')
       continue
     }
@@ -192,10 +205,25 @@ export function classifyChangedFiles(files) {
       addReason('web-public-cross')
       continue
     }
-    if (file.startsWith('web/src/features/influencer/data/')) {
+    if (
+      file.startsWith('web/src/features/influencer/data/') ||
+      file === 'web/src/features/influencer/lib/motion-visual-styles.ts'
+    ) {
       result.frontend = true
       result.backend = true
       addReason('influencer-data-cross')
+      continue
+    }
+    if (file === 'router/umami-before-send.js') {
+      result.backend = true
+      result.frontend = true
+      addReason('umami-before-send-cross')
+      continue
+    }
+    if (file.startsWith('relay/channel/')) {
+      result.backend = true
+      result.frontend = true
+      addReason('relay-channel-models-cross')
       continue
     }
     if (file.startsWith('pkg/billingexpr/')) {
