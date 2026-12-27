@@ -171,3 +171,37 @@ body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
     min-height: calc(var(--channel-target) + 2px);
   }
 }
+
+/* Light surfaces need opaque secondary text and darker generated badge colors. */
+:root:not(.dark)
+  [data-slot='sidebar-wrapper']:has([data-channel-page])
+  [data-slot='sidebar-group-label'],
+:root:not(.dark)
+  [data-channel-page]
+  [data-slot='page-footer']
+  nav
+  :is(.text-muted-foreground\/80, .text-muted-foreground\/60) {
+  color: var(--muted-foreground);
+}
+
+:root:not(.dark) [data-channel-page] {
+  & [data-slot='status-badge']:not(.text-muted-foreground) > .truncate,
+  & [role='img'].text-info > svg {
+    color: color-mix(in oklab, currentColor 45%, var(--foreground));
+  }
+
+  & .group\/spinner > button.text-muted-foreground\/0:not(:hover) {
+    color: var(--muted-foreground);
+  }
+
+  & [role='switch'][aria-checked='false'] > .bg-input {
+    background-color: var(--muted-foreground);
+  }
+}
+
+:root:not(.dark) [data-channel-page] .text-destructive,
+:root:not(.dark)
+  body:has([data-channel-page] [data-popup-open][aria-expanded='true'])
+  [data-slot='dropdown-menu-item'].text-destructive {
+  color: color-mix(in oklab, var(--destructive) 75%, var(--foreground));
+}
