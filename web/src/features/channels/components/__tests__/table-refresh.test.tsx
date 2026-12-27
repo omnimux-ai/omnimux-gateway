@@ -295,9 +295,17 @@ it('opens all groups in table view by keyboard and returns focus on Escape', asy
   show.focus()
   await user.keyboard('{Enter}')
   const popup = await screen.findByRole('dialog', { name: 'All Groups' })
-  const heading = within(popup).getByRole('heading', { name: 'All Groups' })
-  await waitFor(() => expect(heading).toHaveFocus())
-  expect(within(popup).getByText('vip B')).toBeVisible()
+  await waitFor(() => expect(popup).toHaveFocus())
+  expect(
+    within(popup).getByRole('heading', { name: 'All Groups' })
+  ).toBeVisible()
+  const list = within(popup).getByRole('list', { name: 'All Groups' })
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['vip', 'vip A', 'vip B'])
+  expect(within(list).getByText('vip B')).toBeVisible()
   expect(show).toHaveAttribute('aria-expanded', 'true')
 
   await user.keyboard('{Escape}')
@@ -322,9 +330,17 @@ it('shows the remaining models in table view after the Models column is enabled'
 
   await user.click(show)
   const popup = await screen.findByRole('dialog', { name: 'All Models' })
-  const heading = within(popup).getByRole('heading', { name: 'All Models' })
-  await waitFor(() => expect(heading).toHaveFocus())
-  expect(within(popup).getByText('model-3')).toBeVisible()
+  await waitFor(() => expect(popup).toHaveFocus())
+  expect(
+    within(popup).getByRole('heading', { name: 'All Models' })
+  ).toBeVisible()
+  const list = within(popup).getByRole('list', { name: 'All Models' })
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['model-1', 'model-2', 'model-3'])
+  expect(within(list).getByText('model-3')).toBeVisible()
 })
 
 it('updates the remaining balance from the keyboard and masks its name when details are hidden', async () => {
