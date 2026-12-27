@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
+  PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
 import {
@@ -39,7 +40,7 @@ interface BadgeListCellProps {
   tooltipClassName?: string
   expandable?: boolean
   expandLabel?: string
-  popupLabel?: string
+  popupTitle?: string
 }
 
 /**
@@ -53,7 +54,7 @@ export function BadgeListCell({
   tooltipClassName,
   expandable = false,
   expandLabel,
-  popupLabel,
+  popupTitle,
 }: BadgeListCellProps) {
   const { t } = useTranslation()
   if (items.length === 0) {
@@ -83,10 +84,10 @@ export function BadgeListCell({
           >
             +{items.length - max}
           </PopoverTrigger>
-          <PopoverContent
-            aria-label={popupLabel}
-            className='max-h-64 overflow-auto'
-          >
+          <PopoverContent className='max-h-64 overflow-auto'>
+            {popupTitle && (
+              <PopoverTitle className='sr-only'>{popupTitle}</PopoverTitle>
+            )}
             <div className='flex flex-wrap gap-2'>{items}</div>
           </PopoverContent>
         </Popover>

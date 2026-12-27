@@ -1174,7 +1174,7 @@ export function useChannelsColumns(
             <BadgeListCell
               expandable
               max={MAX_INLINE_BADGES}
-              popupLabel={t('All Models')}
+              popupTitle={t('All Models')}
               expandLabel={`${t('All Models')} (+${modelArray.length - MAX_INLINE_BADGES})`}
               items={modelArray.map((model) => (
                 <StatusBadge
@@ -1204,7 +1204,7 @@ export function useChannelsColumns(
             <BadgeListCell
               expandable
               max={MAX_INLINE_BADGES}
-              popupLabel={t('All Groups')}
+              popupTitle={t('All Groups')}
               expandLabel={`${t('All Groups')} (+${groupArray.length - MAX_INLINE_BADGES})`}
               items={groupArray.map((g) => (
                 <GroupBadge
