@@ -323,11 +323,31 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            relaykit/go.sum
-            tokenkit/go.sum
-            services/inspiration/go.sum
+          cache: false
+
+      - name: Resolve Go cache paths
+        id: go-env
+        run: |
+          echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "goversion=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go module downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'relaykit/go.sum', 'tokenkit/go.sum', 'services/inspiration/go.sum') }}
+          restore-keys: |
+            go-mod-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Go build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.goversion }}-${{ hashFiles('go.sum', 'relaykit/go.sum', 'tokenkit/go.sum', 'services/inspiration/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            go-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.goversion }}-${{ hashFiles('go.sum', 'relaykit/go.sum', 'tokenkit/go.sum', 'services/inspiration/go.sum') }}-
+            go-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.goversion }}-
 
       - name: Install reference-media verification tools
         # Media tests skip themselves when ffmpeg is absent, so this step is an
@@ -347,34 +367,34 @@ jobs:
           touch web/dist/index.html
 
       - name: Vet root module
-        run: go vet ./...
+        run: go vet -trimpath ./...
 
       - name: Vet relaykit independently
         working-directory: relaykit
-        run: go vet ./...
+        run: go vet -trimpath ./...
 
       - name: Vet tokenkit independently
         working-directory: tokenkit
-        run: go vet ./...
+        run: go vet -trimpath ./...
 
       - name: Vet inspiration service independently
         working-directory: services/inspiration
-        run: GOWORK=off go vet ./...
+        run: GOWORK=off go vet -trimpath ./...
 
       - name: Build root module
-        run: go build ./...
+        run: go build -trimpath ./...
 
       - name: Build relaykit independently
         working-directory: relaykit
-        run: go build ./...
+        run: go build -trimpath ./...
 
       - name: Build tokenkit independently
         working-directory: tokenkit
-        run: go build ./...
+        run: go build -trimpath ./...
 
       - name: Build inspiration service independently
         working-directory: services/inspiration
-        run: GOWORK=off go build ./...
+        run: GOWORK=off go build -trimpath ./...
 
       - name: Test remaining root, relaykit, tokenkit, and inspiration modules
         env:
@@ -439,11 +459,31 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            relaykit/go.sum
-            tokenkit/go.sum
-            services/inspiration/go.sum
+          cache: false
+
+      - name: Resolve Go cache paths
+        id: go-env
+        run: |
+          echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "goversion=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'relaykit/go.sum', 'tokenkit/go.sum', 'services/inspiration/go.sum') }}
+          restore-keys: |
+            go-mod-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore Go build artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.goversion }}-${{ hashFiles('go.sum', 'relaykit/go.sum', 'tokenkit/go.sum', 'services/inspiration/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            go-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.goversion }}-${{ hashFiles('go.sum', 'relaykit/go.sum', 'tokenkit/go.sum', 'services/inspiration/go.sum') }}-
+            go-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.goversion }}-
 
       - name: Install reference-media verification tools
         # Media tests skip themselves when ffmpeg is absent, so this step is an
