@@ -88,7 +88,7 @@ function ChannelCardComponent({
 
   return (
     <ChannelRowActionsLayoutContext.Provider value='card'>
-      <div
+      <article
         data-state={isSelected ? 'selected' : undefined}
         className='@container/channel-card flex min-w-0 flex-col gap-3'
       >
@@ -157,24 +157,27 @@ function ChannelCardComponent({
           </div>
         </StatusBadgeTypeContext.Provider>
 
-        {/* Groups retain their compact, full-width footer. */}
-        <div className='min-w-0'>
+        <footer className='min-w-0'>
           {groups.length > 0 ? (
-            <div className='-ml-1.5 flex min-w-0 flex-wrap gap-1'>
+            <ul
+              aria-label={t('Groups')}
+              className='-ml-1.5 flex min-w-0 flex-wrap gap-1'
+            >
               {groups.map((g) => (
-                <GroupBadge
-                  key={g}
-                  group={g}
-                  label={sensitiveVisible ? undefined : SENSITIVE_MASK}
-                  size='sm'
-                />
+                <li key={g} className='flex max-w-full min-w-0'>
+                  <GroupBadge
+                    group={g}
+                    label={sensitiveVisible ? undefined : SENSITIVE_MASK}
+                    size='sm'
+                  />
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
             <span className='text-muted-foreground text-sm'>-</span>
           )}
-        </div>
-      </div>
+        </footer>
+      </article>
     </ChannelRowActionsLayoutContext.Provider>
   )
 }
