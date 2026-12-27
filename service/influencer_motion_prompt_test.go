@@ -1875,6 +1875,11 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 				want: "衣面纯色素面平整。衣面纯色素面平整。双耳保持素净留白。纯色素面平整[纯色素面平整。纯色素面平整，]]纯色素面平整。纯色素面平整，\n纯色素面平整。",
 			},
 			{
+				name: "adapted visible accessories combined with bare-area wording remain untouched",
+				in:   "耳畔佩戴一对哑光银色小圆环耳饰，头顶轻架深琥珀方框眼镜，颈部与双腕保持素净留白。",
+				want: "耳畔佩戴一对哑光银色小圆环耳饰，头顶轻架深琥珀方框眼镜，颈部与双腕保持素净留白。",
+			},
+			{
 				name: "garment prefix does not mask subsequent negation",
 				in:   "无袖连衣裙无任何刺绣印花，无袖礼服不佩戴耳饰与项链，无扣开衫无花纹。",
 				want: "无袖连衣裙纯色素面平整，无袖礼服保持素净留白，无扣开衫纯色素面平整。",
@@ -1916,6 +1921,10 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 		assert.Contains(t, influencerMotionDepthJointSystem, "core_highlights")
 		assert.Contains(t, influencerMotionDepthJointSystem, "shots")
 		assert.Contains(t, influencerMotionDepthJointSystem, "element_redesign_plan")
+		assert.Contains(t, influencerMotionDepthJointSystem, "accessory_adapt")
+		assert.Contains(t, influencerMotionDepthJointSystem, "scene_bg|scene_prop|outfit|accessory|makeup")
+		assert.Contains(t, influencerMotionDepthJointSystem, "饰品识别与同调性微调")
+		assert.Contains(t, influencerMotionDepthJointSystem, "其余未佩戴部位保持素净留白")
 		assert.Contains(t, influencerMotionDepthJointSystem, "wardrobe_state")
 		assert.Contains(t, influencerMotionDepthJointSystem, "保魂换皮")
 		assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡")
