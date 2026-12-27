@@ -4102,6 +4102,7 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 		{"seedance-2-6", "sd2.6-m9-1080p", "1080p", "1080p"},
 		{"seedance-2-6", "sd2.6-m9-4k", "4k", "4k"},
 		{"seedance-2-6", "sd2.6-j1-720", "720p", "720p"},
+		{"seedance-2-6", "sd2.6-j3-720p", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-ca720p", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-ca1080p", "1080p", "1080p"},
 		{"seedance-2-6", "sd2.6-ca4k", "4k", "4k"},
@@ -4109,6 +4110,7 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 		{"seedance-2-6-flash", "sd2.6-flash-m9-720p", "720p", "720p"},
 		{"seedance-2-6-flash", "sd2.6-flash-m9-1080p", "1080p", "1080p"},
 		{"seedance-2-6-flash", "sd2.6-j1-flash-720", "720p", "720p"},
+		{"seedance-2-6-flash", "sd2.6-vg-flash-720p", "720p", "720p"},
 		{"seedance-2-6-flash", "jiuyue-sd2.6-flash-720p", "720p", "720p"},
 	}
 	for _, tc := range cases {

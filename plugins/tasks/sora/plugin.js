@@ -62,11 +62,13 @@ const SEEDANCE_FIXED_RESOLUTION_MODELS = {
   "sd2.6-ca-flash-1080p": "1080p",
   "sd2.6-j1-720": "720p",
   "sd2.6-j1-flash-720": "720p",
+  "sd2.6-j3-720p": "720p",
   "sd2.6-m9-720p": "720p",
   "sd2.6-m9-1080p": "1080p",
   "sd2.6-m9-4k": "4k",
   "sd2.6-flash-m9-720p": "720p",
   "sd2.6-flash-m9-1080p": "1080p",
+  "sd2.6-vg-flash-720p": "720p",
 };
 const SEEDANCE_FLASH_FIXED_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
 

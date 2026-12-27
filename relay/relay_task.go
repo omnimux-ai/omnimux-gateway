@@ -1095,11 +1095,11 @@ func extractUpstreamTaskErrorCode(body []byte) string {
 // 503 JSON payload proves the request was rejected before any downstream task
 // was created: either an upstream new-api distributor model_not_found error
 // with a distributor stage marker and no retry marker, or a structured
-// pre-dispatch DNS resolution failure with no error envelope or task payload
-// that explicitly states generation was not initiated. Any non-null error
-// envelope that does not match distributor model_not_found, any non-null data
-// or task ID, retry-stage markers (case-insensitive), and ambiguous wording
-// stay uncertain to preserve the send fence.
+// pre-dispatch DNS resolution or temporary connection failure with no error
+// envelope or task payload that explicitly states generation was not initiated.
+// Any non-null error envelope that does not match distributor model_not_found,
+// any non-null data or task ID, retry-stage markers (case-insensitive), and
+// ambiguous wording stay uncertain to preserve the send fence.
 func isDeterministicUpstreamPreDispatchRejection(statusCode int, body []byte) bool {
 	if statusCode != http.StatusServiceUnavailable {
 		return false
@@ -1149,5 +1149,5 @@ func isDeterministicUpstreamPreDispatchRejection(statusCode int, body []byte) bo
 			return false
 		}
 	}
-	return strings.Contains(errMsg, "域名解析") && strings.Contains(errMsg, "未发起生成")
+	return (strings.Contains(errMsg, "域名解析") || strings.Contains(errMsg, "连接暂时失败")) && strings.Contains(errMsg, "未发起生成")
 }
