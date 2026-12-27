@@ -1643,7 +1643,7 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				wantModel:      "gpt-image-2.6",
 				wantResolution: "2K",
 				wantPath:       "/pg/images/generations",
-				wantPromptPart: "two side-by-side views",
+				wantPromptPart: "2 side-by-side views",
 				checkBody: func(t *testing.T, out map[string]any) {
 					assert.Equal(t, "16:9", out["size"])
 					assert.Equal(t, "2k", out["resolution"])
@@ -1662,7 +1662,7 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				wantModel:      "nano-banana-3",
 				wantResolution: "2K",
 				wantPath:       "/pg/images/generations",
-				wantPromptPart: "3-view character turnaround",
+				wantPromptPart: "3-view full-body turnaround",
 				checkBody: func(t *testing.T, out map[string]any) {
 					assert.Equal(t, "16:9", out["aspect_ratio"])
 					assert.Equal(t, "2K", out["resolution"])
@@ -1679,7 +1679,7 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				wantModel:      "seedream-5-5",
 				wantResolution: "2K",
 				wantPath:       "/pg/images/generations",
-				wantPromptPart: "2x2 grid",
+				wantPromptPart: "2x2 chest-up expression grid",
 				checkBody: func(t *testing.T, out map[string]any) {
 					assert.Equal(t, "2K", out["size"])
 					assert.Equal(t, float64(1), out["n"])
@@ -1720,10 +1720,10 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				wantModel:      "nano-banana-3",
 				wantResolution: "2K",
 				wantPath:       "/pg/images/edits",
-				wantPromptPart: "side-profile full-body standing photo",
+				wantPromptPart: "side-profile full-body posture",
 				checkBody: func(t *testing.T, out map[string]any) {
 					assert.Equal(t, []any{frontURL, halfURL, fullURL, sideFullURL}, out["image_urls"])
-					assert.Contains(t, out["prompt"], "SUBJECT IDENTITY LOCK")
+					assert.Contains(t, out["prompt"], "identity lock")
 				},
 			},
 			{
@@ -1741,9 +1741,9 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				wantModel:      "gpt-image-2.6",
 				wantResolution: "1K",
 				wantPath:       "/pg/images/edits",
-				wantPromptPart: "STYLE INSPIRATION ONLY",
+				wantPromptPart: "style inspiration only",
 				checkBody: func(t *testing.T, out map[string]any) {
-					assert.NotContains(t, out["prompt"], "SUBJECT IDENTITY LOCK")
+					assert.NotContains(t, out["prompt"], "identity lock")
 					assert.Equal(t, []any{frontURL, sideFullURL}, out["image_urls"])
 				},
 			},
@@ -2299,8 +2299,8 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 			cdnFurnitureURL,
 			cdnAnimalURL,
 		}, out["image_urls"])
-		assert.Contains(t, out["prompt"], "featured furniture piece")
-		assert.Contains(t, out["prompt"], "companion animal or creature")
+		assert.Contains(t, out["prompt"], "Furniture: include the piece")
+		assert.Contains(t, out["prompt"], "Animal: include the animal")
 		verifyRelayValidateAndBuild(t, "gpt-image-2.6", saved.PrivateData.GenerationQueue.Path, saved.PrivateData.GenerationQueue.Body)
 
 		// Replay returns same task_id; mismatched payload triggers 409 conflict.

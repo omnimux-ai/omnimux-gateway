@@ -180,9 +180,9 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 					assert.Equal(t, wire["prompt"], captured.body["prompt"])
 					assert.Contains(t, captured.body["prompt"], brief)
 					assert.Contains(t, captured.body["prompt"], "Female")
-					assert.Contains(t, captured.body["prompt"], "16:9 landscape canvas with exactly two side-by-side views")
-					assert.Contains(t, captured.body["prompt"], "LEFT HALF: a large front-facing chest-up portrait")
-					assert.Contains(t, captured.body["prompt"], "RIGHT HALF: a front-facing full-body standing view of the same single character")
+					assert.Contains(t, captured.body["prompt"], "16:9 landscape canvas with 2 side-by-side views")
+					assert.Contains(t, captured.body["prompt"], "LEFT HALF: front-facing chest-up close-up")
+					assert.Contains(t, captured.body["prompt"], "RIGHT HALF: front-facing full-body standing view")
 					assert.NotContains(t, captured.body, "aspect_ratio")
 					assert.NotContains(t, captured.body, "group", "routing groups are internal, not provider fields")
 					assert.Equal(t, "1920x1088", wire["size"])
@@ -245,7 +245,7 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 			captured := <-requests
 			require.NoError(t, captured.err)
 			assert.Contains(t, captured.body["prompt"], "anthropomorphic")
-			assert.NotContains(t, captured.body["prompt"], "soles of both shoes")
+			assert.NotContains(t, captured.body["prompt"], "both hands")
 			var response struct {
 				TaskID string `json:"task_id"`
 			}
@@ -304,7 +304,7 @@ func TestPostInfluencerSheetFixesLandscapeSizeThroughGoEasy(t *testing.T) {
 			assert.Equal(t, []any{parentImage}, childCaptured.body["images"])
 			assert.Equal(t, "/api/image-tasks/edits", childCaptured.path)
 			assert.Contains(t, childCaptured.body["prompt"], "anthropomorphic")
-			assert.NotContains(t, childCaptured.body["prompt"], "skin texture with visible pores")
+			assert.NotContains(t, childCaptured.body["prompt"], "pores")
 			var childResponse struct {
 				TaskID string `json:"task_id"`
 			}

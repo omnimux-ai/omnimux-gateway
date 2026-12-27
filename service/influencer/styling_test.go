@@ -67,7 +67,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		SubjectCount: 2,
 		References: []StylingReferenceSlot{
 			{Slot: "costume", TemplateID: "costume-smart-trench", Variant: "default"},
-			{Slot: "pose", TemplateID: "pose-stand-front", Variant: "depth"},
+			{Slot: "pose", TemplateID: "pose-stand-front", Variant: "depth", Title: "Standing front"},
 			{Slot: "scene", TemplateID: "scene-sunlit-studio", Variant: "default"},
 		},
 		Selection: Selection{
@@ -83,39 +83,60 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		UserPrompt:  "Keep soft window highlights on coat lapel.",
 	})
 
-	assert.Contains(t, depthPrompt, "Reference images 1 to 2")
-	assert.Contains(t, depthPrompt, "preserving the subject's exact facial features")
-	assert.Contains(t, depthPrompt, "Reference image 3 defines the target outfit")
-	assert.Contains(t, depthPrompt, "Reference image 4 is a grayscale spatial depth map")
-	assert.Contains(t, depthPrompt, "visual costume reference image takes priority")
-	assert.Contains(t, depthPrompt, "visual scene reference image takes priority")
-	assert.Contains(t, depthPrompt, "caramel brown hair")
-	assert.Contains(t, depthPrompt, "3:4 aspect ratio")
+	assert.Contains(t, depthPrompt, "Reference images 1 to 2 (same person; keep their identity).")
+	assert.Contains(t, depthPrompt, "- Outfit: apply the outfit, tailoring, neckline, and garment details from Reference image 3.")
+	assert.Contains(t, depthPrompt, "- Pose: follow only the body posture, limb positions, head orientation, and camera angle from Reference image 4 (depth map, Standing front); do not copy its grayscale depth rendering.")
+	assert.Contains(t, depthPrompt, "- Scene: use the environment and lighting from Reference image 5.")
+	assert.Contains(t, depthPrompt, "- Outfit: prioritize Reference image 3, harmonized with")
+	assert.Contains(t, depthPrompt, "- Scene: prioritize Reference image 5, harmonized with")
+	assert.Contains(t, depthPrompt, "- Hair Color: caramel brown hair.")
+	assert.Contains(t, depthPrompt, "- Framing: waist-up to mid-thigh half-body editorial portrait framing")
+	assert.Contains(t, depthPrompt, "- Prompt: Keep soft window highlights on coat lapel.")
+	assert.NotContains(t, depthPrompt, "3:4 aspect ratio")
+	assert.NotContains(t, depthPrompt, "editorial portrait of the subject")
+	assert.NotContains(t, depthPrompt, "Styling details:")
+
+	customPosePrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "pose", Title: "IMG_9912.png"}},
+		AspectRatio:  "9:16",
+	})
+	assert.Equal(t, "Generate a single image.\n- Subject: Reference image 1 (keep the same person's identity).\n- Pose: follow only the body posture, limb positions, head orientation, and camera angle from Reference image 2; do not copy its rendering style, face, outfit, or background.", customPosePrompt)
+	assert.NotContains(t, customPosePrompt, "3D clay mannequin")
+	assert.NotContains(t, customPosePrompt, "IMG_9912.png")
+	assert.NotContains(t, customPosePrompt, "editorial portrait")
+	assert.NotContains(t, customPosePrompt, "natural balanced editorial")
+	assert.NotContains(t, customPosePrompt, "centered single subject")
+	assert.NotContains(t, customPosePrompt, "Styling details:")
 
 	clayPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
-		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p017", Variant: "clay_back"}},
+		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p017", Variant: "clay_back", Title: "Standing back-turned glance"}},
 		Framing:      "full_body",
 		AspectRatio:  "9:16",
 	})
-	assert.Contains(t, clayPrompt, "3D clay mannequin pose guide")
-	assert.Contains(t, clayPrompt, "rear camera perspective")
+	assert.Contains(t, clayPrompt, "(3D mannequin, Standing back-turned glance, rear view); do not copy its clay or mannequin appearance.")
+
+	mannequinPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "pose-stand-front", Variant: "mannequin", Title: "Neutral stand"}},
+	})
+	assert.Contains(t, mannequinPrompt, "(3D mannequin, Neutral stand); do not copy its clay or mannequin appearance.")
 
 	linePrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
-		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p001", Variant: "line_front"}},
+		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p001", Variant: "line_front", Title: "Reclining sit"}},
 		Framing:      "full_body",
 	})
-	assert.Contains(t, linePrompt, "monochrome figure line drawing")
-	assert.Contains(t, linePrompt, "never as a sketch")
+	assert.Contains(t, linePrompt, "(line drawing, Reclining sit); do not copy its sketch or line-art style.")
+	assert.NotContains(t, linePrompt, "render as a real photograph")
 
 	photoPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
-		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p015", Variant: "photo_side"}},
+		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p015", Variant: "photo_side", Title: "Contrapposto stand"}},
 		Framing:      "full_body",
 	})
-	assert.Contains(t, photoPrompt, "real pose reference photo")
-	assert.Contains(t, photoPrompt, "side profile angle")
+	assert.Contains(t, photoPrompt, "(Contrapposto stand, side profile); do not copy the reference person's identity, outfit, or background.")
 
 	companionPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -126,24 +147,21 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Framing:     "full_body",
 		AspectRatio: "3:4",
 	})
-	assert.Contains(t, companionPrompt, "Reference image 2 defines a featured furniture piece")
-	assert.Contains(t, companionPrompt, "Reference image 3 defines a companion animal")
-	assert.Contains(t, companionPrompt, "side profile angle")
-	assert.Contains(t, companionPrompt, "Keep the styled subject and referenced companion/prop composed naturally")
+	assert.Contains(t, companionPrompt, "- Furniture: include the piece from Reference image 2 in the scene.")
+	assert.Contains(t, companionPrompt, "- Animal: include the animal from Reference image 3 (side profile) in the scene.")
 
 	minimalPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
-		Framing:      "half_body",
 		AspectRatio:  "3:4",
 	})
-	assert.Contains(t, minimalPrompt, "preserving the subject's exact facial features")
+	assert.Equal(t, "Generate a single image.\n- Subject: Reference image 1 (keep the same person's identity).", minimalPrompt)
 	assert.NotContains(t, minimalPrompt, "SUBJECT IDENTITY LOCK")
 	assert.NotContains(t, minimalPrompt, "IDENTITY PRIORITY")
 	assert.NotContains(t, minimalPrompt, "REFERENCE IMAGE ROLES")
 	assert.NotContains(t, minimalPrompt, "STYLING PARAMETERS:")
-	assert.NotContains(t, minimalPrompt, "real person")
-	assert.NotContains(t, minimalPrompt, "faceless")
-	assert.NotContains(t, minimalPrompt, "Keep original")
+	assert.NotContains(t, minimalPrompt, "natural balanced editorial")
+	assert.NotContains(t, minimalPrompt, "centered single subject")
+	assert.NotContains(t, minimalPrompt, "realistic hands")
 
 	companionOptionPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -156,7 +174,6 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	})
 	assert.Contains(t, companionOptionPrompt, "Ming-style wooden horseshoe armchair")
 	assert.Contains(t, companionOptionPrompt, "poised domestic cat")
-	assert.Contains(t, companionOptionPrompt, "Keep the styled subject and referenced companion/prop composed naturally")
 
 	legacyKeepRefPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -164,45 +181,41 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Selection:    Selection{"pose": {"keep_original"}, "body_type": {"keep_original"}},
 		Framing:      "half_body",
 	})
-	assert.Contains(t, legacyKeepRefPrompt, "Pose: follow the provided pose reference image accurately.")
+	assert.Contains(t, legacyKeepRefPrompt, "- Pose: follow only the body posture, limb positions, head orientation, and camera angle from Reference image 2 (3D mannequin);")
+	assert.NotContains(t, legacyKeepRefPrompt, "follow the provided pose reference image accurately")
 
 	turnaroundPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
 		ViewMode:     IdentityViewModeTurnaround3,
 		AspectRatio:  "16:9",
 	})
-	assert.Contains(t, turnaroundPrompt, "3-view character turnaround reference sheet")
-	assert.Contains(t, turnaroundPrompt, "Three equal standing full-body columns")
+	assert.Contains(t, turnaroundPrompt, "16:9 3-view full-body turnaround sheet")
+	assert.Contains(t, turnaroundPrompt, "do not turn head toward camera")
+	assert.Contains(t, turnaroundPrompt, "- Consistency: keep the exact same subject")
 
 	expressionPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
 		ViewMode:     IdentityViewModeExpression4,
 		AspectRatio:  "1:1",
 	})
-	assert.Contains(t, expressionPrompt, "4-panel facial expression reference sheet")
-	assert.Contains(t, expressionPrompt, "Four chest-up close-up portraits arranged in a clean 2x2 grid")
+	assert.Contains(t, expressionPrompt, "1:1 2x2 chest-up expression grid")
+	assert.Contains(t, expressionPrompt, "- Top-left: gentle smile facing camera.")
 
 	dualPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
 		ViewMode:     IdentityViewModeDualSheet,
 		AspectRatio:  "16:9",
 	})
-	assert.Contains(t, dualPrompt, "LEFT HALF:")
-	assert.Contains(t, dualPrompt, "RIGHT HALF:")
+	assert.Contains(t, dualPrompt, "- Left: front chest-up close-up.")
+	assert.Contains(t, dualPrompt, "- Right: front full-body standing view (head to shoes).")
 
 	multi8Prompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
 		ViewMode:     IdentityViewModeMultiView8,
 		AspectRatio:  "16:9",
 	})
-	assert.Contains(t, multi8Prompt, "8-panel 360-degree character turnaround sheet")
-
-	naturalPortraitPrompt := BuildStylingPrompt(StylingPromptInput{
-		SubjectCount: 1,
-		ViewMode:     IdentityViewModePortrait,
-		AspectRatio:  "3:4",
-	})
-	assert.Contains(t, naturalPortraitPrompt, "natural balanced editorial framing")
+	assert.Contains(t, multi8Prompt, "8-panel 360-degree turnaround sheet")
+	assert.Contains(t, multi8Prompt, "do not turn head toward camera")
 
 	hairRefPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -211,20 +224,9 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Framing:      "half_body",
 		AspectRatio:  "3:4",
 	})
-	assert.Contains(t, hairRefPrompt, "exact hairstyle silhouette, length, layering, parting, crown volume, and wave texture")
-	assert.Contains(t, hairRefPrompt, "keeping the forehead clear without bangs")
-	assert.Contains(t, hairRefPrompt, "keeping the subject's own face, makeup, and current outfit")
-	assert.NotContains(t, hairRefPrompt, "SUBJECT IDENTITY LOCK")
-	assert.NotContains(t, hairRefPrompt, "IDENTITY PRIORITY")
-	assert.NotContains(t, hairRefPrompt, "REFERENCE IMAGE ROLES")
-	assert.NotContains(t, hairRefPrompt, "real person")
-	assert.NotContains(t, hairRefPrompt, "faceless")
-	assert.NotContains(t, hairRefPrompt, "mannequin bust")
-	assert.NotContains(t, hairRefPrompt, "exposed")
-	assert.NotContains(t, hairRefPrompt, "uncovered")
-	assert.NotContains(t, hairRefPrompt, "sheer")
-	assert.Contains(t, hairRefPrompt, "Hairstyle: follow the provided hair reference image accurately.")
-	assert.Contains(t, hairRefPrompt, "caramel brown hair (override the reference hair color while keeping natural root depth)")
+	assert.Contains(t, hairRefPrompt, "- Hairstyle: apply the hairstyle shape, length, and texture from Reference image 2 onto the subject (keep the forehead clear without bangs if Reference image 2 has no bangs).")
+	assert.Contains(t, hairRefPrompt, "- Hair Color: caramel brown hair (override hair color from Reference image 2).")
+	assert.NotContains(t, hairRefPrompt, "Hairstyle: follow the provided hair reference image accurately.")
 
 	costumePrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -232,15 +234,19 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		Framing:      "half_body",
 		AspectRatio:  "3:4",
 	})
-	assert.Contains(t, costumePrompt, "exact neckline geometry, sleeve length, shoulder proportions")
+	assert.Contains(t, costumePrompt, "- Outfit: apply the outfit, tailoring, neckline, and garment details from Reference image 2.")
 
-	multiHairPrompt := BuildStylingPrompt(StylingPromptInput{
-		SubjectCount: 2,
-		References:   []StylingReferenceSlot{{Slot: "hair", TemplateID: "hair-butterfly-layers", Variant: "front"}},
-		Framing:      "half_body",
-		AspectRatio:  "3:4",
+	sceneStylePrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References: []StylingReferenceSlot{
+			{Slot: "scene", Variant: "below"},
+			{Slot: "style", Variant: "above"},
+			{Slot: "accessory", Variant: "front"},
+		},
 	})
-	assert.Contains(t, multiHairPrompt, "current outfit from the subject reference images")
+	assert.Contains(t, sceneStylePrompt, "- Scene: use the environment and lighting from Reference image 2 (low angle).")
+	assert.Contains(t, sceneStylePrompt, "- Style: apply only the visual style, color tone, lighting mood, and texture from Reference image 3 (high angle).")
+	assert.Contains(t, sceneStylePrompt, "- Accessory: include the item from Reference image 4 on the subject.")
 
 	autoStylingPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -248,6 +254,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "auto",
 		UserPrompt:   "柔和窗光",
 	})
+	assert.Contains(t, autoStylingPrompt, "- Prompt: 柔和窗光")
 	assert.NotContains(t, autoStylingPrompt, "at auto aspect ratio")
 
 	retouchDirectPrompt := BuildStylingPrompt(StylingPromptInput{
@@ -258,10 +265,6 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		UserPrompt:   "提取服饰",
 	})
 	assert.Equal(t, "提取服饰", retouchDirectPrompt)
-	assert.NotContains(t, retouchDirectPrompt, "photorealistic editorial portrait")
-	assert.NotContains(t, retouchDirectPrompt, "facial features")
-	assert.NotContains(t, retouchDirectPrompt, "half-body")
-	assert.NotContains(t, retouchDirectPrompt, "centered single subject")
 
 	retouchWithRefPrompt := BuildStylingPrompt(StylingPromptInput{
 		Mode:         StylingPromptModeRetouch,
@@ -277,4 +280,81 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		References:   []StylingReferenceSlot{{Slot: "style", Title: "修图参考图"}},
 	})
 	assert.Equal(t, "Edit Reference image 1 using the attached reference image as visual guidance.", retouchRefFallbackPrompt)
+}
+
+func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
+	portraitNoFraming := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+		ViewMode: IdentityViewModePortrait,
+		Prompt:   "minimal studio look",
+	})
+	assert.Equal(t, "Generate a single image.\n- Prompt: minimal studio look", portraitNoFraming)
+
+	portraitWithFraming := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+		ViewMode: IdentityViewModePortrait,
+		Framing:  "full_body",
+		Tier:     "freak",
+		Prompt:   "tall silhouette",
+	})
+	assert.Contains(t, portraitWithFraming, "- Style tier: stylized, slightly exaggerated proportions.")
+	assert.Contains(t, portraitWithFraming, "- Framing: head-to-toe full-body fashion portrait framing")
+	assert.Contains(t, portraitWithFraming, "- Prompt: tall silhouette")
+
+	lockedRefs := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+		ViewMode: IdentityViewModeTurnaround3,
+		Tier:     "total",
+		References: []IdentityReferenceInput{
+			{Slot: IdentityRefSlotFront},
+			{Slot: IdentityRefSlotHalf},
+			{Slot: IdentityRefSlotFull},
+			{Slot: IdentityRefSlotSideFull},
+		},
+		IdentityLock: true,
+		Selection:    Selection{"gender": {"female"}},
+		Prompt:       "keep outfit",
+	})
+	assert.Contains(t, lockedRefs, "3-view full-body turnaround sheet")
+	assert.Contains(t, lockedRefs, "do not turn head toward camera")
+	assert.Contains(t, lockedRefs, "- Reference mode: identity lock")
+	assert.Contains(t, lockedRefs, "- Reference image 1: front face reference.")
+	assert.Contains(t, lockedRefs, "- Reference image 2: upper-body and hairstyle reference.")
+	assert.Contains(t, lockedRefs, "- Reference image 3: front full-body proportions and outfit reference.")
+	assert.Contains(t, lockedRefs, "- Reference image 4: side-profile full-body posture and silhouette reference.")
+	assert.Contains(t, lockedRefs, "- Traits: Female.")
+	assert.Contains(t, lockedRefs, "- Consistency: keep the exact same character")
+	assert.Contains(t, lockedRefs, "- Prompt: keep outfit")
+	assert.NotContains(t, lockedRefs, "Style tier:")
+
+	inspiration := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+		ViewMode:     IdentityViewModeDualSheet,
+		Tier:         "total",
+		References:   []IdentityReferenceInput{{Slot: IdentityRefSlotFront}},
+		IdentityLock: false,
+	})
+	assert.Contains(t, inspiration, "- Left: front chest-up close-up.")
+	assert.Contains(t, inspiration, "- Right: front full-body standing view (head to shoes).")
+	assert.Contains(t, inspiration, "- Reference mode: style inspiration only")
+	assert.Contains(t, inspiration, "- Style tier: extreme caricature, exaggerated proportions.")
+
+	expr4 := BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: IdentityViewModeExpression4})
+	assert.Contains(t, expr4, "1:1 2x2 chest-up expression grid")
+
+	mv8 := BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: IdentityViewModeMultiView8})
+	assert.Contains(t, mv8, "8-panel 360-degree turnaround sheet")
+	assert.Contains(t, mv8, "do not turn head toward camera")
+
+	animal := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+		ViewMode:  IdentityViewModeDualSheet,
+		Tier:      "cats",
+		Selection: Selection{"coat_color": {"coat_black"}},
+	})
+	assert.Contains(t, animal, "- Species: an anthropomorphic bipedal cat character")
+	assert.Contains(t, animal, "- Traits: black coat fur.")
+
+	for _, p := range []string{portraitNoFraming, portraitWithFraming, lockedRefs, inspiration, expr4, mv8, animal} {
+		assert.NotContains(t, p, "photorealistic")
+		assert.NotContains(t, p, "full-frame camera")
+		assert.NotContains(t, p, "pores")
+		assert.NotContains(t, p, "SUBJECT IDENTITY LOCK")
+		assert.NotContains(t, p, "QUALITY AND CONSISTENCY")
+	}
 }

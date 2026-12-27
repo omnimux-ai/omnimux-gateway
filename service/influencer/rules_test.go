@@ -147,15 +147,16 @@ func TestBuildPromptPreservesCharacterInTwoFrontViews(t *testing.T) {
 		t.Run(tier, func(t *testing.T) {
 			p := BuildPrompt(tier, Selection{"gender": {"male"}}, "red bob haircut")
 			for _, fragment := range []string{
-				"16:9 landscape canvas", "exactly two side-by-side views",
-				"LEFT HALF", "front-facing chest-up portrait", "RIGHT HALF",
-				"front-facing full-body standing view", "highest point of the hairstyle",
-				"soles of both shoes", "same single character", "selected proportions",
-				"Male", "red bob haircut", "pure white background", "skin micro-texture",
+				"16:9 landscape canvas", "2 side-by-side views",
+				"LEFT HALF", "front-facing chest-up close-up", "RIGHT HALF",
+				"front-facing full-body standing view", "head-to-shoes",
+				"same single character", "selected proportions",
+				"Male", "red bob haircut", "pure white background",
 			} {
 				assert.Contains(t, p, fragment)
 			}
 			assert.NotContains(t, p, "9:16")
+			assert.NotContains(t, p, "skin micro-texture")
 			assert.NotContains(t, p, "high detail, sharp focus")
 			if tier == "total" {
 				assert.Contains(t, p, "Extreme caricature, exaggerated proportions")
@@ -170,7 +171,7 @@ func TestBuildPrompt(t *testing.T) {
 		"hair":      {"hair_afro"},
 		"skin_tone": {"st_deep"},
 	}, "")
-	if !strings.HasPrefix(p, "Extreme caricature, exaggerated proportions, character reference portrait of a") {
+	if !strings.HasPrefix(p, "Extreme caricature, exaggerated proportions, character reference of a") {
 		t.Fatalf("bad lead: %q", p)
 	}
 	for _, frag := range []string{"Male", "afro", "deep brown skin"} {
@@ -181,7 +182,7 @@ func TestBuildPrompt(t *testing.T) {
 	if !strings.HasSuffix(p, promptTail) {
 		t.Fatalf("bad suffix: %q", p)
 	}
-	for _, frag := range []string{"pure white background", "no gradient"} {
+	for _, frag := range []string{"pure white background", "no borders, labels, text"} {
 		if !strings.Contains(p, frag) {
 			t.Fatalf("missing background constraint %q in %q", frag, p)
 		}

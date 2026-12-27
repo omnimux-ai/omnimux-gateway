@@ -336,7 +336,7 @@ func TestInfluencerStylingCatalogInputs(t *testing.T) {
 	var hairBody map[string]any
 	require.NoError(t, common.Unmarshal(hairSaved.PrivateData.GenerationQueue.Body, &hairBody))
 	assert.Equal(t, []any{subjectURL, appHairURL}, hairBody["image_urls"])
-	assert.Contains(t, hairBody["prompt"], "Replace the subject's hairstyle with the exact hairstyle silhouette")
+	assert.Contains(t, hairBody["prompt"], "apply the hairstyle shape, length, and texture")
 
 	hairPayload["request_id"] = "cli-hair-pin-1"
 	hairPayload["surface"] = "cli"
@@ -443,7 +443,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	require.NoError(t, mvErr)
 	assert.Equal(t, "1k", mvOut["resolution"])
 	assert.Equal(t, "16:9", mvOut["size"])
-	assert.Contains(t, mvOut["prompt"], "3-view character turnaround reference sheet")
+	assert.Contains(t, mvOut["prompt"], "3-view full-body turnaround sheet")
 	assert.Equal(t, influencer.IdentityViewModeTurnaround3, mvMeta["view_mode"])
 	assert.NotContains(t, mvMeta, "framing")
 
@@ -470,11 +470,19 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 		referencetemplates.TemplateSentinelURL("costume-new-chinese", "back"),
 	}, out["image_urls"])
 	assert.Equal(t, influencerTaskKindStyling, meta["kind"])
-	assert.Contains(t, out["prompt"], "grayscale spatial depth map")
+	assert.Contains(t, out["prompt"], "depth map")
 
-	// A selection pinned to the same rendition works without a client URL.
+	// A pinned catalog pose reference populates its semantic catalog title into the prompt.
 	directory, err := referencetemplates.CurrentCatalog(t.Context())
 	require.NoError(t, err)
+	poseTpl, poseFound := directory.Find("pose-stand-front")
+	require.True(t, poseFound)
+	poseBody, _, _, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		References:    []influencerStylingRefInput{{Slot: "pose", TemplateID: poseTpl.ID, Revision: poseTpl.Revision, Variant: "depth"}},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, poseBody["prompt"], "(depth map, Front standing)")
 	coat, found := directory.Find("costume-new-chinese")
 	require.True(t, found)
 	assert.NotContains(t, coat.Usages, "download")
@@ -485,6 +493,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 	body, pinnedMeta, _, err := buildInfluencerStyling(t.Context(), 7, "gpt-image-2.6", "default", pinned)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"https://8.8.8.8/me.png", referencetemplates.TemplateSentinelURL(coat.ID, "back")}, body["image_urls"])
+	assert.Contains(t, body["prompt"], "Outfit: apply the outfit, tailoring, neckline, and garment details from Reference image 2")
 	refs := pinnedMeta["references"].([]influencerStylingMetaRef)
 	require.Len(t, refs, 1)
 	assert.Equal(t, coat.Revision, refs[0].Revision)
@@ -524,9 +533,9 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 		cdnFurnitureURL,
 		cdnAnimalURL,
 	}, outCDN["image_urls"])
-	assert.Contains(t, outCDN["prompt"], "monochrome figure line drawing")
-	assert.Contains(t, outCDN["prompt"], "featured furniture piece")
-	assert.Contains(t, outCDN["prompt"], "companion animal or creature")
+	assert.Contains(t, outCDN["prompt"], "line drawing")
+	assert.Contains(t, outCDN["prompt"], "Furniture: include the piece")
+	assert.Contains(t, outCDN["prompt"], "Animal: include the animal")
 	assert.Len(t, metaCDN["references"], 4)
 
 	outNB, _, _, err := buildInfluencerStyling(context.Background(), 7, "nano-banana-3", "default", influencerStylingRequest{
