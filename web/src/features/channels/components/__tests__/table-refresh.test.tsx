@@ -217,9 +217,12 @@ it.each(['card', 'table'])(
     localStorage.setItem('channels:view-mode', view)
     await renderChannelsPage(
       () => Promise.resolve(),
-      [channel('prod'), channel('prod backup', 4)]
+      [channel('prod'), channel('prod backup', 4), channel('prod', 5)]
     )
-    const trigger = screen.getByRole('button', { name: 'Actions for prod' })
+    const trigger = screen.getByRole('button', { name: 'Actions for prod #3' })
+    expect(
+      screen.getByRole('button', { name: 'Actions for prod #5' })
+    ).toBeVisible()
     const backup = screen.getByRole('button', {
       name: 'Actions for prod backup',
     })
@@ -233,7 +236,7 @@ it.each(['card', 'table'])(
     await waitFor(() => expect(trigger).toHaveFocus())
 
     await user.click(screen.getByRole('button', { name: 'Hide' }))
-    expect(screen.getAllByRole('button', { name: 'Open menu' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Open menu' })).toHaveLength(3)
     expect(
       screen.queryByRole('button', { name: /Actions for prod/ })
     ).not.toBeInTheDocument()
@@ -375,6 +378,25 @@ it.each([
     await renderChannelsPage(() => Promise.resolve())
     expect(await screen.findByText('Max Retries: 0')).toBeVisible()
     expect(screen.queryByRole('link', { name: /Retry Settings/ })).toBeNull()
+    if (!sensitiveWrite) {
+      const reason = 'No permission to perform this action'
+      const create = screen.getByRole('button', { name: /Create Channel/ })
+      expect(create).toBeDisabled()
+      expect(create).toHaveAttribute('title', reason)
+      expect(create).toHaveAccessibleDescription(reason)
+      const user = userEvent.setup()
+      screen.getByRole('button', { name: 'More actions' }).focus()
+      await user.tab({ shift: true })
+      expect(
+        screen.getByRole('group', { name: 'Create Channel' })
+      ).toHaveFocus()
+      expect(document.activeElement).toHaveAccessibleDescription(reason)
+      expect(
+        await screen.findByText(reason, {
+          selector: '[data-slot=tooltip-content]',
+        })
+      ).toBeVisible()
+    }
     expect(screen.getByRole('textbox', { name: placeholder })).toBe(
       screen.getByPlaceholderText(placeholder)
     )

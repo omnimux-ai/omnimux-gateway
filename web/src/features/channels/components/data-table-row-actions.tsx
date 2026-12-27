@@ -75,13 +75,17 @@ import { useChannels } from './channels-provider'
 
 interface DataTableRowActionsProps {
   row: Row<Channel>
+  menuLabel: string
 }
 
-export function DataTableRowActions({ row }: DataTableRowActionsProps) {
+export function DataTableRowActions({
+  row,
+  menuLabel,
+}: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const layout = useContext(ChannelRowActionsLayoutContext)
   const channel = row.original
-  const { setOpen, setCurrentRow, sensitiveVisible, upstream } = useChannels()
+  const { setOpen, setCurrentRow, upstream } = useChannels()
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.auth.user)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
@@ -262,11 +266,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           render={
             <Button
               variant='ghost'
-              aria-label={
-                sensitiveVisible && channel.name.trim()
-                  ? t('Actions for {{name}}', { name: channel.name })
-                  : t('Open menu')
-              }
+              aria-label={menuLabel}
               className='data-popup-open:bg-muted flex h-8 w-8 p-0'
             />
           }

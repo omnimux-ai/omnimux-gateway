@@ -1346,7 +1346,7 @@ export function useChannelsColumns(
       {
         id: 'actions',
         header: () => t('Actions'),
-        cell: ({ row }) => {
+        cell: ({ row, table }) => {
           // Check if this is a tag row (has children)
           const isTagRow = isTagAggregateRow(row.original)
 
@@ -1359,7 +1359,24 @@ export function useChannelsColumns(
             )
           }
 
-          return <DataTableRowActions row={row} />
+          const channel = row.original
+          let menuLabel = t('Open menu')
+          if (sensitiveVisible) {
+            const name = channel.name.trim()
+            const duplicate = table
+              .getCoreRowModel()
+              .flatRows.some(
+                (other) =>
+                  other.id !== row.id &&
+                  !isTagAggregateRow(other.original) &&
+                  other.original.name.trim() === name
+              )
+            menuLabel = t('Actions for {{name}}', {
+              name: name && !duplicate ? name : `${name} #${channel.id}`.trim(),
+            })
+          }
+
+          return <DataTableRowActions row={row} menuLabel={menuLabel} />
         },
         enableSorting: false,
         enableHiding: false,
