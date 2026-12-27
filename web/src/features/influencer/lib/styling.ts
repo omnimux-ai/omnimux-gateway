@@ -75,6 +75,8 @@ export const STYLING_ASPECT_RATIOS: readonly StylingAspectRatio[] = [
   '9:16',
   '1:1',
   '16:9',
+  '3:2',
+  '4:3',
 ]
 
 export const STYLING_FRAMINGS: ReadonlyArray<{
@@ -93,12 +95,57 @@ export interface StylingViewModeItem {
   defaultAspectRatio: StylingAspectRatio
 }
 
+export const DEFAULT_VISIBLE_STYLING_VIEW_MODES = 6
+
+export const STYLING_VIEW_MODE_TOOLTIPS: Record<StylingViewModeId, string> = {
+  portrait: 'Single image with selectable aspect ratio',
+  multiview_6: '3x2 grid: 3 head close-ups above 3 headless full-body views',
+  outfit_sheet: '3 headless full-body views beside garment breakdown and palette',
+  grey_studio_4: 'Grey studio: large portrait beside 3 headless full-body views',
+  white_grid_6: 'White backdrop: 3 headless full-body views beside 3 headshots',
+  classic_sheet: 'Visual profile, 3 headless full-body views, and detail stack',
+  dual_sheet: 'Front close-up beside headless front full-body view',
+  turnaround_3: 'Front, side, and back headless full-body turnaround',
+  multiview_8: '5 headless 360 full-body views above 3 head close-ups',
+  expression_4: '2x2 chest-up expression grid',
+}
+
 export const STYLING_VIEW_MODES: readonly StylingViewModeItem[] = [
   {
     id: 'portrait',
     labelKey: 'Single',
-    allowedAspectRatios: ['3:4', '9:16', '1:1', '16:9'],
+    allowedAspectRatios: ['3:4', '9:16', '1:1', '16:9', '3:2', '4:3'],
     defaultAspectRatio: '3:4',
+  },
+  {
+    id: 'multiview_6',
+    labelKey: '6-view',
+    allowedAspectRatios: ['3:2'],
+    defaultAspectRatio: '3:2',
+  },
+  {
+    id: 'outfit_sheet',
+    labelKey: 'Outfit sheet',
+    allowedAspectRatios: ['3:2'],
+    defaultAspectRatio: '3:2',
+  },
+  {
+    id: 'grey_studio_4',
+    labelKey: 'Grey 4-panel',
+    allowedAspectRatios: ['3:2'],
+    defaultAspectRatio: '3:2',
+  },
+  {
+    id: 'white_grid_6',
+    labelKey: 'White 6-panel',
+    allowedAspectRatios: ['16:9'],
+    defaultAspectRatio: '16:9',
+  },
+  {
+    id: 'classic_sheet',
+    labelKey: 'Classic sheet',
+    allowedAspectRatios: ['4:3'],
+    defaultAspectRatio: '4:3',
   },
   {
     id: 'dual_sheet',
@@ -113,16 +160,16 @@ export const STYLING_VIEW_MODES: readonly StylingViewModeItem[] = [
     defaultAspectRatio: '16:9',
   },
   {
-    id: 'expression_4',
-    labelKey: '4-expressions',
-    allowedAspectRatios: ['1:1'],
-    defaultAspectRatio: '1:1',
-  },
-  {
     id: 'multiview_8',
     labelKey: '8-view',
     allowedAspectRatios: ['16:9'],
     defaultAspectRatio: '16:9',
+  },
+  {
+    id: 'expression_4',
+    labelKey: '4-expressions',
+    allowedAspectRatios: ['1:1'],
+    defaultAspectRatio: '1:1',
   },
 ]
 

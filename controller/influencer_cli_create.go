@@ -64,7 +64,7 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		MaxReferenceImages: 4,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 	},
 	{
 		ID:                 "gpt-image-2.6",
@@ -74,7 +74,7 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		MaxReferenceImages: 4,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 	},
 	{
 		ID:                 "nano-banana-2-lite",
@@ -90,7 +90,7 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		MaxReferenceImages: 0,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "2K",
-		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 	},
 	{
 		ID:                 "nano-banana-2",
@@ -98,7 +98,7 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		MaxReferenceImages: 4,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 	},
 	{
 		ID:                 "nano-banana-pro",
@@ -106,7 +106,7 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		MaxReferenceImages: 4,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1"},
+		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 	},
 	{
 		ID:                 "seedream-5-5",
@@ -1246,14 +1246,14 @@ var influencerCLIStylingModelSpecs = []influencerCLIStylingModelSpec{
 		MaxReferenceImages: 14,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9", "3:2", "4:3"},
 	},
 	{
 		ID:                 "nano-banana-pro",
 		MaxReferenceImages: 14,
 		Resolutions:        []string{"1K", "2K"},
 		DefaultResolution:  "1K",
-		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9"},
+		AspectRatios:       []string{"auto", "3:4", "9:16", "1:1", "16:9", "3:2", "4:3"},
 	},
 }
 

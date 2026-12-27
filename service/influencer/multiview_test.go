@@ -11,12 +11,12 @@ func TestBuildMultiViewPromptKeepsEveryPanel(t *testing.T) {
 	prompt := BuildMultiViewPrompt(Selection{"gender": {"female"}, "hair": {"hair_bob"}}, "")
 
 	for _, want := range []string{
-		"Front view",
-		"Three-quarter front view",
-		"Side profile view (strict left-facing 90-degree silhouette)",
-		"Three-quarter back view",
-		"never repeating the same side profile",
-		"Back view (facing directly away, do not turn head toward camera)",
+		"Front view (HEADLESS)",
+		"Three-quarter front view (45 degrees left, HEADLESS)",
+		"Side profile view (strict left-facing 90-degree silhouette, HEADLESS)",
+		"Three-quarter back view (135 degrees, distinct from panel 3 and never repeating the same side profile, HEADLESS)",
+		"Back view (facing directly away, do not turn head toward camera, HEADLESS)",
+		"FULL-BODY RULE: " + headlessFullBodyRule,
 		"Front headshot, eyes gently closed",
 		"Three-quarter headshot, thoughtful gaze",
 		"Front headshot, calm direct gaze",

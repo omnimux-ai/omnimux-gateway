@@ -94,6 +94,7 @@ describe('buildPrompt', () => {
         'front-facing chest-up close-up',
         'RIGHT HALF',
         'front-facing full-body standing view',
+        'HEADLESS',
         'same single character',
         'selected proportions',
         'red bob haircut',

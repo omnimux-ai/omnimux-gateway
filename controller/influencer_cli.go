@@ -863,7 +863,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		"character": gin.H{
 			"types":                surfacePolicy.AllowedCharacterTypes,
 			"aspect_ratio":         "16:9",
-			"aspect_ratios":        []string{"16:9", "3:4", "9:16", "1:1"},
+			"aspect_ratios":        []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 			"max_brief_characters": 4000,
 			"view_modes":           influencer.IdentityViewModes,
 			"default_view_mode":    influencer.IdentityViewModeDualSheet,

@@ -9,7 +9,8 @@ import (
 const expectedDualViewSheetTail = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
 - LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with clean white margins, preserving selected proportions without cropping.
+- FULL-BODY RULE: ` + headlessFullBodyRule + `
 - CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
 
 func TestReferencePromptAllowsNewCharacterAndPreservesExaggeration(t *testing.T) {

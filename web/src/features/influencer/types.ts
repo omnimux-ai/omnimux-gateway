@@ -192,16 +192,21 @@ export type StylingRefSlot =
   | 'furniture'
   | 'animal'
 
-export type StylingAspectRatio = '3:4' | '9:16' | '1:1' | '16:9'
+export type StylingAspectRatio = '3:4' | '9:16' | '1:1' | '16:9' | '3:2' | '4:3'
 
 export type StylingFramingId = 'closeup' | 'half_body' | 'full_body'
 
 export type StylingViewModeId =
   | 'portrait'
+  | 'multiview_6'
+  | 'outfit_sheet'
+  | 'grey_studio_4'
+  | 'white_grid_6'
+  | 'classic_sheet'
   | 'dual_sheet'
   | 'turnaround_3'
-  | 'expression_4'
   | 'multiview_8'
+  | 'expression_4'
 
 export interface StylingReferenceMeta {
   slot: StylingRefSlot

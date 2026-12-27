@@ -3414,7 +3414,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
     "For content that sells,": "Pour des contenus qui vendent,",
@@ -10123,6 +10123,22 @@
     "Photo posts are not supported. Paste a video link instead.": "Les publications photo ne sont pas prises en charge. Collez un lien vidéo.",
     "Could not recognize a valid video link. Check the link and try again.": "Lien vidéo valide introuvable. Vérifiez le lien et réessayez.",
     "Too many requests. Please wait a moment and try again.": "Trop de requêtes. Veuillez patienter un instant avant de réessayer.",
-    "Could not extract this video. Please check the link or upload a local file.": "Impossible d’extraire cette vidéo. Vérifiez le lien ou importez un fichier local."
+    "Could not extract this video. Please check the link or upload a local file.": "Impossible d’extraire cette vidéo. Vérifiez le lien ou importez un fichier local.",
+    "6-view": "6 vues",
+    "Outfit sheet": "Fiche tenue",
+    "Grey 4-panel": "Gris 4 cases",
+    "White 6-panel": "Blanc 6 cases",
+    "Classic sheet": "Fiche classique",
+    "More layouts ({{count}})": "Plus de mises en page ({{count}})",
+    "Single image with selectable aspect ratio": "Image unique avec format au choix",
+    "3x2 grid: 3 head close-ups above 3 headless full-body views": "Grille 3x2 : 3 gros plans tête au-dessus de 3 silhouettes sans tête",
+    "3 headless full-body views beside garment breakdown and palette": "3 silhouettes sans tête avec détail de tenue et palette",
+    "Grey studio: large portrait beside 3 headless full-body views": "Studio gris : grand portrait et 3 silhouettes sans tête",
+    "White backdrop: 3 headless full-body views beside 3 headshots": "Fond blanc : 3 silhouettes sans tête et 3 portraits",
+    "Visual profile, 3 headless full-body views, and detail stack": "Profil visuel, 3 silhouettes sans tête et détails",
+    "Front close-up beside headless front full-body view": "Portrait face et corps entier sans tête",
+    "Front, side, and back headless full-body turnaround": "Face, profil et dos sans tête",
+    "5 headless 360 full-body views above 3 head close-ups": "5 vues corps entier sans tête au-dessus de 3 portraits",
+    "2x2 chest-up expression grid": "Grille d expressions 2x2 buste"
   }
 }

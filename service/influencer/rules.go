@@ -170,7 +170,8 @@ func tierLead(tier string) string {
 const promptTail = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
 - LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with clean white margins, preserving selected proportions without cropping.
+- FULL-BODY RULE: ` + headlessFullBodyRule + `
 - CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
 
 // BuildPrompt assembles the generation prompt.
@@ -220,8 +221,24 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 
 // multiViewLayout is the fixed 8-panel turnaround-sheet layout without camera
 // or rendering-style boilerplate.
+// multiViewLayout is the fixed human 8-panel turnaround-sheet layout with
+// consistent headless full-body panels and no camera or rendering boilerplate.
 const multiViewLayout = `Generate a single 16:9 8-panel 360-degree character turnaround sheet of the exact same character from the reference image on a plain seamless neutral grey backdrop, separated by thin white dividing lines, no text, labels, or logos.
 LAYOUT: two rows on one wide 16:9 image.
+Top row (5 full-body standing panels at identical scale along one continuous clockwise turnaround, ALL HEADLESS):
+1. Front view (HEADLESS)
+2. Three-quarter front view (45 degrees left, HEADLESS)
+3. Side profile view (strict left-facing 90-degree silhouette, HEADLESS)
+4. Three-quarter back view (135 degrees, distinct from panel 3 and never repeating the same side profile, HEADLESS)
+5. Back view (facing directly away, do not turn head toward camera, HEADLESS)
+FULL-BODY RULE: ` + headlessFullBodyRule + `
+Bottom row (3 chest-up close-up portraits):
+6. Front headshot, eyes gently closed, serene closed-lip smile
+7. Three-quarter headshot, thoughtful gaze
+8. Front headshot, calm direct gaze`
+
+// animalMultiViewLayout preserves full animal heads across all 8 panels.
+const animalMultiViewLayout = `LAYOUT: two rows on one wide 16:9 image.
 Top row (5 full-body standing panels at identical scale along one continuous clockwise turnaround):
 1. Front view
 2. Three-quarter front view (45 degrees left)

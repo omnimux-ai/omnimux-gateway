@@ -4,14 +4,46 @@
     "3:4",
     "9:16",
     "1:1",
-    "16:9"
+    "16:9",
+    "3:2",
+    "4:3"
   ],
   "view_modes": [
     {
       "id": "portrait",
       "label_en": "Single",
-      "allowed_aspect_ratios": ["3:4", "9:16", "1:1", "16:9"],
+      "allowed_aspect_ratios": ["3:4", "9:16", "1:1", "16:9", "3:2", "4:3"],
       "default_aspect_ratio": "3:4"
+    },
+    {
+      "id": "multiview_6",
+      "label_en": "6-view",
+      "allowed_aspect_ratios": ["3:2"],
+      "default_aspect_ratio": "3:2"
+    },
+    {
+      "id": "outfit_sheet",
+      "label_en": "Outfit sheet",
+      "allowed_aspect_ratios": ["3:2"],
+      "default_aspect_ratio": "3:2"
+    },
+    {
+      "id": "grey_studio_4",
+      "label_en": "Grey 4-panel",
+      "allowed_aspect_ratios": ["3:2"],
+      "default_aspect_ratio": "3:2"
+    },
+    {
+      "id": "white_grid_6",
+      "label_en": "White 6-panel",
+      "allowed_aspect_ratios": ["16:9"],
+      "default_aspect_ratio": "16:9"
+    },
+    {
+      "id": "classic_sheet",
+      "label_en": "Classic sheet",
+      "allowed_aspect_ratios": ["4:3"],
+      "default_aspect_ratio": "4:3"
     },
     {
       "id": "dual_sheet",
@@ -26,16 +58,16 @@
       "default_aspect_ratio": "16:9"
     },
     {
-      "id": "expression_4",
-      "label_en": "4-expressions",
-      "allowed_aspect_ratios": ["1:1"],
-      "default_aspect_ratio": "1:1"
-    },
-    {
       "id": "multiview_8",
       "label_en": "8-view",
       "allowed_aspect_ratios": ["16:9"],
       "default_aspect_ratio": "16:9"
+    },
+    {
+      "id": "expression_4",
+      "label_en": "4-expressions",
+      "allowed_aspect_ratios": ["1:1"],
+      "default_aspect_ratio": "1:1"
     }
   ],
   "framings": [

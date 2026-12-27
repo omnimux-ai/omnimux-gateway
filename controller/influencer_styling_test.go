@@ -464,6 +464,39 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 		AspectRatio:   "3:4",
 	})
 	assert.Error(t, badRatioVMErr)
+
+	// New fixed-ratio character card layouts auto-resolve 3:2 / 4:3 / 16:9 and emit HEADLESS anchors.
+	for _, tc := range []struct {
+		mode      string
+		wantRatio string
+		wantPart  string
+	}{
+		{influencer.IdentityViewModeMultiView6, "3:2", "3:2 6-panel character reference sheet"},
+		{influencer.IdentityViewModeOutfitSheet, "3:2", "3:2 outfit reference sheet"},
+		{influencer.IdentityViewModeGreyStudio4, "3:2", "3:2 4-panel studio casting sheet"},
+		{influencer.IdentityViewModeWhiteGrid6, "16:9", "16:9 6-panel vertical character sheet"},
+		{influencer.IdentityViewModeClassicSheet, "4:3", "4:3 classic 3-column character sheet"},
+	} {
+		cardOut, cardMeta, _, cardErr := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+			Model:         "gpt-image-2.6",
+			Group:         "default",
+			SubjectImages: []string{"https://8.8.8.8/me.png"},
+			ViewMode:      tc.mode,
+		})
+		require.NoError(t, cardErr, tc.mode)
+		assert.Equal(t, tc.wantRatio, cardOut["size"], tc.mode)
+		assert.Equal(t, tc.mode, cardMeta["view_mode"], tc.mode)
+		assert.Contains(t, cardOut["prompt"], tc.wantPart, tc.mode)
+		assert.Contains(t, cardOut["prompt"], "HEADLESS", tc.mode)
+	}
+	_, _, _, badNewRatioErr := buildInfluencerStyling(context.Background(), 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		Group:         "default",
+		SubjectImages: []string{"https://8.8.8.8/me.png"},
+		ViewMode:      influencer.IdentityViewModeClassicSheet,
+		AspectRatio:   "3:2",
+	})
+	assert.Error(t, badNewRatioErr)
 	assert.Equal(t, []string{
 		"https://8.8.8.8/me.png",
 		referencetemplates.TemplateSentinelURL("pose-stand-front", "depth"),

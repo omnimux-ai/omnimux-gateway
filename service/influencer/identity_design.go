@@ -7,25 +7,37 @@ import (
 )
 
 const (
-	IdentityViewModePortrait    = "portrait"
-	IdentityViewModeDualSheet   = "dual_sheet"
-	IdentityViewModeTurnaround3 = "turnaround_3"
-	IdentityViewModeExpression4 = "expression_4"
-	IdentityViewModeMultiView8  = "multiview_8"
+	IdentityViewModePortrait     = "portrait"
+	IdentityViewModeMultiView6   = "multiview_6"
+	IdentityViewModeOutfitSheet  = "outfit_sheet"
+	IdentityViewModeGreyStudio4  = "grey_studio_4"
+	IdentityViewModeWhiteGrid6   = "white_grid_6"
+	IdentityViewModeClassicSheet = "classic_sheet"
+	IdentityViewModeDualSheet    = "dual_sheet"
+	IdentityViewModeTurnaround3  = "turnaround_3"
+	IdentityViewModeMultiView8   = "multiview_8"
+	IdentityViewModeExpression4  = "expression_4"
 
 	IdentityRefSlotFront    = "front"
 	IdentityRefSlotHalf     = "half"
 	IdentityRefSlotFull     = "full"
 	IdentityRefSlotSideFull = "side_full"
+
+	headlessFullBodyRule = "All full-body panels use a completely headless ghost-mannequin presentation (HEADLESS: no head, no face, no hair above or behind the collar; open necklines terminate cleanly with a flat horizontal skin-tone cut at the base of the neck, high collars remain empty hollow collars; preserve generous empty backdrop headroom above the shoulders so shoulder lines and soles align at identical scale, never cropping at the top edge)."
 )
 
 var (
 	IdentityViewModes = []string{
 		IdentityViewModePortrait,
+		IdentityViewModeMultiView6,
+		IdentityViewModeOutfitSheet,
+		IdentityViewModeGreyStudio4,
+		IdentityViewModeWhiteGrid6,
+		IdentityViewModeClassicSheet,
 		IdentityViewModeDualSheet,
 		IdentityViewModeTurnaround3,
-		IdentityViewModeExpression4,
 		IdentityViewModeMultiView8,
+		IdentityViewModeExpression4,
 	}
 
 	IdentityReferenceSlots = []string{
@@ -68,11 +80,15 @@ func ValidIdentityReferenceSlot(slot string) bool {
 func IdentityViewModeAllowedRatios(mode string) []string {
 	switch strings.TrimSpace(mode) {
 	case IdentityViewModePortrait:
-		return []string{"3:4", "9:16", "1:1"}
+		return []string{"3:4", "9:16", "1:1", "16:9", "3:2", "4:3"}
 	case IdentityViewModeExpression4:
 		return []string{"1:1"}
-	case IdentityViewModeDualSheet, IdentityViewModeTurnaround3, IdentityViewModeMultiView8:
+	case IdentityViewModeDualSheet, IdentityViewModeTurnaround3, IdentityViewModeMultiView8, IdentityViewModeWhiteGrid6:
 		return []string{"16:9"}
+	case IdentityViewModeMultiView6, IdentityViewModeOutfitSheet, IdentityViewModeGreyStudio4:
+		return []string{"3:2"}
+	case IdentityViewModeClassicSheet:
+		return []string{"4:3"}
 	default:
 		return nil
 	}
@@ -81,7 +97,7 @@ func IdentityViewModeAllowedRatios(mode string) []string {
 // IdentityViewModeDefaultResolution returns the recommended output resolution tier for mode.
 func IdentityViewModeDefaultResolution(mode string) string {
 	switch strings.TrimSpace(mode) {
-	case IdentityViewModeTurnaround3, IdentityViewModeExpression4, IdentityViewModeMultiView8:
+	case IdentityViewModeTurnaround3, IdentityViewModeExpression4, IdentityViewModeMultiView6, IdentityViewModeMultiView8, IdentityViewModeOutfitSheet, IdentityViewModeGreyStudio4, IdentityViewModeWhiteGrid6, IdentityViewModeClassicSheet:
 		return "2K"
 	default:
 		return "1K"
@@ -91,13 +107,23 @@ func IdentityViewModeDefaultResolution(mode string) string {
 func viewModeLayoutHeader(viewMode string) string {
 	switch strings.TrimSpace(viewMode) {
 	case IdentityViewModeDualSheet:
-		return "Generate a single 16:9 sheet with 2 side-by-side views separated by a thin white gap on a plain white backdrop, no text or labels:\n- Left: front chest-up close-up.\n- Right: front full-body standing view (head to shoes)."
+		return "Generate a single 16:9 sheet with 2 side-by-side views separated by a thin white gap on a plain white backdrop, no text or labels:\n- Left: front chest-up close-up (full head).\n- Right: front full-body standing view from neck base to shoes (HEADLESS).\n- Full-body rule: " + headlessFullBodyRule
 	case IdentityViewModeTurnaround3:
-		return "Generate a single 16:9 3-view full-body turnaround sheet at identical height on a plain white backdrop, no text or labels:\n- Left: front view.\n- Center: 90-degree side profile (facing left).\n- Right: back view (facing away, do not turn head toward camera)."
+		return "Generate a single 16:9 3-view full-body turnaround sheet at identical height on a plain white backdrop, no text or labels:\n- Left: front view (HEADLESS).\n- Center: 90-degree side profile (facing left, HEADLESS).\n- Right: back view (facing directly away, HEADLESS).\n- Full-body rule: " + headlessFullBodyRule
 	case IdentityViewModeExpression4:
 		return "Generate a single 1:1 2x2 chest-up expression grid on a plain neutral backdrop, no text or labels:\n- Top-left: gentle smile facing camera.\n- Top-right: calm direct gaze.\n- Bottom-left: subtle wink.\n- Bottom-right: three-quarter glance."
+	case IdentityViewModeMultiView6:
+		return "Generate a single 3:2 6-panel character reference sheet arranged in a 3x2 equal grid separated by crisp thin white lines on a plain seamless neutral grey backdrop, no text or labels:\n- Top row (3 chest-up close-up portraits with full head): 1. Front facing camera, 2. Three-quarter view (45° left), 3. Strict 90-degree side profile (facing left).\n- Bottom row (3 full-body standing views at identical scale, ALL HEADLESS): 4. Front (HEADLESS), 5. Strict 90-degree side profile facing left (HEADLESS), 6. Back facing directly away (HEADLESS).\n- Full-body rule: " + headlessFullBodyRule
 	case IdentityViewModeMultiView8:
-		return "Generate a single 16:9 8-panel 360-degree turnaround sheet separated by thin white lines on a plain neutral grey backdrop, no text or labels:\n- Top row (5 full-body standing views at identical scale): 1. Front, 2. 3/4 front (45° left), 3. 90° side profile (facing left), 4. 3/4 back (135°, distinct from side profile), 5. Back (facing away, do not turn head toward camera).\n- Bottom row (3 chest-up portraits): 6. Front eyes-closed serene smile, 7. 3/4 thoughtful gaze, 8. Front calm direct gaze."
+		return "Generate a single 16:9 8-panel 360-degree turnaround sheet separated by thin white lines on a plain neutral grey backdrop, no text or labels:\n- Top row (5 full-body standing views at identical scale, ALL HEADLESS): 1. Front (HEADLESS), 2. 3/4 front (45° left, HEADLESS), 3. 90° side profile (facing left, HEADLESS), 4. 3/4 back (135°, distinct from side profile, HEADLESS), 5. Back (facing directly away, HEADLESS).\n- Bottom row (3 chest-up portraits with full head): 6. Front eyes-closed serene smile, 7. 3/4 thoughtful gaze, 8. Front calm direct gaze.\n- Full-body rule: " + headlessFullBodyRule
+	case IdentityViewModeOutfitSheet:
+		return "Generate a single 3:2 outfit reference sheet on a seamless light neutral backdrop, no text or labels:\n- Left (~55% width, 3 equal-height full-body standing views, ALL HEADLESS): Front (HEADLESS), 90° side profile facing left (HEADLESS), Back facing directly away (HEADLESS).\n- Right (~45% width): tidy 2x2 grid of floating invisible ghost-mannequin garment breakdowns (main outfit front, main outfit back, neckline and fabric detail, footwear and accessories detail — zero person or visible skin) above a horizontal 5-swatch flat color palette bar matching the outfit.\n- Full-body rule: " + headlessFullBodyRule
+	case IdentityViewModeWhiteGrid6:
+		return "Generate a single 16:9 6-panel vertical character sheet on a seamless pure white backdrop (#FFFFFF) separated by thin dividing lines, no text or labels:\n- Panels 1 to 3 (left half, 3 full-body standing views at identical scale, ALL HEADLESS): 1. Front (HEADLESS), 2. 90° side profile facing left (HEADLESS), 3. Back facing directly away (HEADLESS).\n- Panels 4 to 6 (right half, 3 head-and-shoulders close-ups with full head): 4. Front facing camera, 5. Three-quarter view (45° left), 6. 90° side profile facing left.\n- Full-body rule: " + headlessFullBodyRule
+	case IdentityViewModeGreyStudio4:
+		return "Generate a single 3:2 4-panel studio casting sheet on a seamless neutral light grey backdrop, no text or labels:\n- Panel 1 (left ~35% width): large chest-up portrait close-up looking at camera (full head).\n- Panels 2 to 4 (right ~65% width, 3 equal-height full-body standing views, ALL HEADLESS): 2. Front (HEADLESS), 3. 90° side profile facing left (HEADLESS), 4. Back facing directly away (HEADLESS).\n- Full-body rule: " + headlessFullBodyRule
+	case IdentityViewModeClassicSheet:
+		return "Generate a single 4:3 classic 3-column character sheet on a clean warm-white backdrop, no text, labels, or watermarks:\n- Left column (~25% width): visual profile card featuring a front chest-up portrait (full head) above minimal flat color palette swatches matching the styling (zero printed text).\n- Center column (~50% width, 3 equal-height full-body standing views, ALL HEADLESS): Front (HEADLESS), 90° side profile facing left (HEADLESS), Back facing directly away (HEADLESS).\n- Right column (~25% width, 3 stacked detail panels): Top — three-quarter head-and-shoulders close-up (full head); Middle — upper garment neckline and fabric detail; Bottom — footwear and styling detail.\n- Full-body rule: " + headlessFullBodyRule
 	default:
 		return "Generate a single image."
 	}

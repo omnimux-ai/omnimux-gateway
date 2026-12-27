@@ -65,7 +65,8 @@ function lead(tier: string): string {
 export const PROMPT_TAIL = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
 - LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with clean white margins, preserving selected proportions without cropping.
+- FULL-BODY RULE: All full-body panels use a completely headless ghost-mannequin presentation (HEADLESS: no head, no face, no hair above or behind the collar; open necklines terminate cleanly with a flat horizontal skin-tone cut at the base of the neck, high collars remain empty hollow collars; preserve generous empty backdrop headroom above the shoulders so shoulder lines and soles align at identical scale, never cropping at the top edge).
 - CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
 
 const ANIMAL_PROMPT_ORDER = [

@@ -149,7 +149,7 @@ func TestBuildPromptPreservesCharacterInTwoFrontViews(t *testing.T) {
 			for _, fragment := range []string{
 				"16:9 landscape canvas", "2 side-by-side views",
 				"LEFT HALF", "front-facing chest-up close-up", "RIGHT HALF",
-				"front-facing full-body standing view", "head-to-shoes",
+				"front-facing full-body standing view", "HEADLESS",
 				"same single character", "selected proportions",
 				"Male", "red bob haircut", "pure white background",
 			} {
