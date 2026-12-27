@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
+import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import {
   Tooltip,
   TooltipContent,
@@ -68,6 +69,7 @@ function keepTableFocusVisible({
 
 export function Channels() {
   const { t } = useTranslation()
+  const { isMobile, openMobile } = useSidebar()
   const isRoot = useAuthStore(
     (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
   )
@@ -90,7 +92,7 @@ export function Channels() {
               to='/system-settings/request-policies/$section'
               params={{ section: 'routing' }}
               className='focus-visible:ring-ring inline-flex min-h-9 shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset max-sm:min-h-11'
-              aria-label={t('Retry Settings')}
+              aria-label={`${retryLabel}, ${t('Retry Settings')}`}
             />
           }
         >
@@ -119,6 +121,12 @@ export function Channels() {
       >
         <SectionPageLayout fixedContent>
           <SectionPageLayout.Title>
+            {isMobile && (
+              <SidebarTrigger
+                aria-haspopup='dialog'
+                aria-expanded={openMobile}
+              />
+            )}
             <span
               data-channel-title
               className='flex min-w-0 flex-wrap items-center gap-2'

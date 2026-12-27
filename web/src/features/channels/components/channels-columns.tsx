@@ -102,6 +102,8 @@ import {
 } from './dialogs/codex-usage-dialog'
 import { NumericSpinnerInput } from './numeric-spinner-input'
 
+const MAX_INLINE_BADGES = 2
+
 function parseIonetMeta(otherInfo: string | null | undefined): null | {
   source?: string
   deployment_id?: string
@@ -124,6 +126,7 @@ function parseIonetMeta(otherInfo: string | null | undefined): null | {
  * Upstream update tags (+N / -N) shown on channel name for model-fetchable channels
  */
 function UpstreamUpdateTags({ channel }: { channel: Channel }) {
+  const { t } = useTranslation()
   const { upstream, setCurrentRow } = useChannels()
   if (!MODEL_FETCHABLE_TYPES.has(channel.type)) {
     return null
@@ -143,13 +146,13 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
   return (
     <div className='flex items-center gap-0.5'>
       {addCount > 0 && (
-        <StatusBadge
-          label={`+${addCount}`}
-          variant='success'
+        <Button
+          variant='ghost'
           size='sm'
-          copyable={false}
-          className='cursor-pointer'
-          onClick={(e: React.MouseEvent) => {
+          className='h-auto rounded-full p-0'
+          aria-label={`${t('Add Models')} (+${addCount})`}
+          aria-haspopup='dialog'
+          onClick={(e) => {
             e.stopPropagation()
             setCurrentRow(channel)
             upstream.openModal(
@@ -159,16 +162,23 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
               'add'
             )
           }}
-        />
+        >
+          <StatusBadge
+            label={`+${addCount}`}
+            variant='success'
+            size='sm'
+            copyable={false}
+          />
+        </Button>
       )}
       {removeCount > 0 && (
-        <StatusBadge
-          label={`-${removeCount}`}
-          variant='danger'
+        <Button
+          variant='ghost'
           size='sm'
-          copyable={false}
-          className='cursor-pointer'
-          onClick={(e: React.MouseEvent) => {
+          className='h-auto rounded-full p-0'
+          aria-label={`${t('Remove Models')} (-${removeCount})`}
+          aria-haspopup='dialog'
+          onClick={(e) => {
             e.stopPropagation()
             setCurrentRow(channel)
             upstream.openModal(
@@ -178,7 +188,14 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
               'remove'
             )
           }}
-        />
+        >
+          <StatusBadge
+            label={`-${removeCount}`}
+            variant='danger'
+            size='sm'
+            copyable={false}
+          />
+        </Button>
       )}
     </div>
   )
@@ -439,6 +456,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
 
   // Regular channel row: show used and remaining with click to update
   const variant = getBalanceVariant(balance)
+  const isCodexChannel = channel.type === 57
   const isInferenceChannel =
     channel.type === CHANNEL_TYPE_VLLM || channel.type === CHANNEL_TYPE_SGLANG
   const inferenceStatusLabel =
@@ -455,7 +473,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
     }
 
     setIsUpdating(true)
-    if (channel.type === 57) {
+    if (isCodexChannel) {
       try {
         const res = await getCodexUsage(channel.id)
         if (!res.success) {
@@ -501,7 +519,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   let remainingBadgeLabel = sensitiveVisible ? remainingDisplay : SENSITIVE_MASK
   if (sensitiveVisible && isUpdating) {
     remainingBadgeLabel = t('Updating...')
-  } else if (sensitiveVisible && channel.type === 57) {
+  } else if (sensitiveVisible && isCodexChannel) {
     remainingBadgeLabel = t('Account Info')
   } else if (sensitiveVisible && isInferenceChannel) {
     remainingBadgeLabel = inferenceStatusLabel
@@ -509,28 +527,24 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   let remainingTooltipLabel = remainingLabel
   if (!sensitiveVisible) {
     remainingTooltipLabel = maskedRemainingLabel
-  } else if (channel.type === 57) {
+  } else if (isCodexChannel) {
     remainingTooltipLabel = t('Click to view Codex usage')
   } else if (isInferenceChannel) {
     remainingTooltipLabel = inferenceStatusLabel
   }
   let remainingBadgeVariant: StatusBadgeProps['variant'] = variant
-  if (channel.type === 57 || isInferenceChannel) {
+  if (isCodexChannel || isInferenceChannel) {
     remainingBadgeVariant = 'info'
   } else if (isUpdating) {
     remainingBadgeVariant = 'neutral'
   }
-  const remainingBadge = (
-    <StatusBadge
-      label={remainingBadgeLabel}
-      variant={remainingBadgeVariant}
-      size='sm'
-      copyable={false}
-      showDot={false}
-      className='cursor-pointer'
-      onClick={isInferenceChannel ? undefined : handleClickUpdate}
-    />
-  )
+  const opensUsageDialog = isCodexChannel || isInferenceChannel
+  let balanceAction = t('Update Balance')
+  if (isInferenceChannel) {
+    balanceAction = inferenceStatusLabel
+  } else if (isCodexChannel) {
+    balanceAction = t('Account Info')
+  }
 
   return (
     <TooltipProvider>
@@ -555,26 +569,34 @@ export function BalanceCell({ channel }: { channel: Channel }) {
         <Tooltip>
           <TooltipTrigger
             render={
-              isInferenceChannel ? (
-                <Button
-                  variant='ghost'
+              <Button
+                variant='ghost'
+                size='sm'
+                className='h-auto shrink rounded-full p-0'
+                aria-label={
+                  remainingBadgeLabel === balanceAction
+                    ? balanceAction
+                    : `${remainingBadgeLabel}, ${balanceAction}`
+                }
+                aria-haspopup={opensUsageDialog ? 'dialog' : undefined}
+                aria-busy={isUpdating}
+                disabled={isUpdating}
+                focusableWhenDisabled
+                onClick={handleClickUpdate}
+              >
+                <StatusBadge
+                  label={remainingBadgeLabel}
+                  variant={remainingBadgeVariant}
                   size='sm'
-                  className='h-auto rounded-full p-0'
-                  aria-haspopup='dialog'
-                  onClick={handleClickUpdate}
-                >
-                  {remainingBadge}
-                </Button>
-              ) : (
-                remainingBadge
-              )
+                  copyable={false}
+                  showDot={false}
+                />
+              </Button>
             }
           />
           <TooltipContent>
             <p>{remainingTooltipLabel}</p>
-            {channel.type !== 57 && !isInferenceChannel && (
-              <p>{t('Click to update balance')}</p>
-            )}
+            {!opensUsageDialog && <p>{t('Click to update balance')}</p>}
           </TooltipContent>
         </Tooltip>
       </div>
@@ -955,17 +977,17 @@ export function useChannelsColumns(
                   <Tooltip>
                     <TooltipTrigger
                       render={
-                        <span
-                          className='flex cursor-pointer items-center gap-1.5 text-xs font-medium'
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            if (!deploymentId) {
-                              return
-                            }
-                            const targetUrl = `/models/deployments?dFilter=${encodeURIComponent(String(deploymentId))}`
-                            window.open(targetUrl, '_blank', 'noopener')
-                          }}
-                        />
+                        deploymentId ? (
+                          <a
+                            href={`/models/deployments?dFilter=${encodeURIComponent(deploymentId)}`}
+                            target='_blank'
+                            rel='noopener'
+                            className='focus-visible:ring-ring inline-flex min-h-(--channel-target) shrink-0 items-center rounded-md focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset'
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        ) : (
+                          <span />
+                        )
                       }
                     >
                       <StatusBadge
@@ -973,7 +995,6 @@ export function useChannelsColumns(
                         variant='purple'
                         size='sm'
                         copyable={false}
-                        className='cursor-pointer'
                       />
                     </TooltipTrigger>
                     <TooltipContent side='top'>
@@ -986,9 +1007,11 @@ export function useChannelsColumns(
                             {t('Deployment ID')}: {deploymentId}
                           </div>
                         )}
-                        <div className='text-muted-foreground text-xs'>
-                          {t('Click to open deployment')}
-                        </div>
+                        {deploymentId && (
+                          <div className='text-muted-foreground text-xs'>
+                            {t('Click to open deployment')}
+                          </div>
+                        )}
                       </div>
                     </TooltipContent>
                   </Tooltip>
@@ -1149,13 +1172,17 @@ export function useChannelsColumns(
           const modelArray = parseModelsList(models)
           return (
             <BadgeListCell
+              expandable
+              max={MAX_INLINE_BADGES}
+              popupTitle={t('All Models')}
+              expandLabel={`${t('All Models')} (+${modelArray.length - MAX_INLINE_BADGES})`}
               items={modelArray.map((model) => (
                 <StatusBadge
                   key={model}
                   label={model}
                   autoColor={model}
                   size='sm'
-                  className='font-mono'
+                  className='channel-list-value font-mono'
                 />
               ))}
             />
@@ -1175,10 +1202,15 @@ export function useChannelsColumns(
           const groupArray = parseGroupsList(group)
           return (
             <BadgeListCell
+              expandable
+              max={MAX_INLINE_BADGES}
+              popupTitle={t('All Groups')}
+              expandLabel={`${t('All Groups')} (+${groupArray.length - MAX_INLINE_BADGES})`}
               items={groupArray.map((g) => (
                 <GroupBadge
                   key={g}
                   group={g}
+                  className='channel-list-value'
                   label={sensitiveVisible ? undefined : SENSITIVE_MASK}
                   size='sm'
                 />
@@ -1330,7 +1362,14 @@ export function useChannelsColumns(
             )
           }
 
-          return <DataTableRowActions row={row} />
+          const channel = row.original
+          const menuLabel = sensitiveVisible
+            ? t('Actions for {{name}}', {
+                name: `${channel.name.trim()} #${channel.id}`.trim(),
+              })
+            : t('Open menu')
+
+          return <DataTableRowActions row={row} menuLabel={menuLabel} />
         },
         enableSorting: false,
         enableHiding: false,

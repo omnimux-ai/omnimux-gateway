@@ -30,7 +30,7 @@ import {
   RefreshCw,
   ArrowUpFromLine,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -87,6 +87,11 @@ export function ChannelsPrimaryButtons() {
     ADMIN_PERMISSION_RESOURCES.CHANNEL,
     ADMIN_PERMISSION_ACTIONS.SENSITIVE_WRITE
   )
+
+  const createReasonId = useId()
+  const createDisabledReason = canEditSensitive
+    ? undefined
+    : t('No permission to perform this action')
 
   const handleTagModeToggle = (checked: boolean) => {
     localStorage.setItem('enable-tag-mode', String(checked))
@@ -151,7 +156,20 @@ export function ChannelsPrimaryButtons() {
       <div className='flex shrink-0 items-center gap-2'>
         {/* Create Channel */}
         <Tooltip>
-          <TooltipTrigger render={<span className='inline-flex' />}>
+          <TooltipTrigger
+            render={
+              <span
+                className='focus-visible:ring-ring inline-flex rounded-md focus-visible:ring-2 focus-visible:outline-none'
+                role={canEditSensitive ? undefined : 'group'}
+                tabIndex={canEditSensitive ? undefined : 0}
+                aria-label={
+                  createDisabledReason
+                    ? `${t('Create Channel')}, ${createDisabledReason}`
+                    : undefined
+                }
+              />
+            }
+          >
             <Button
               onClick={() => {
                 if (!canEditSensitive) return
@@ -160,6 +178,8 @@ export function ChannelsPrimaryButtons() {
               }}
               size='sm'
               disabled={!canEditSensitive}
+              title={createDisabledReason}
+              aria-describedby={canEditSensitive ? undefined : createReasonId}
               className='min-h-(--channel-target) max-sm:h-11'
             >
               <Plus className='h-4 w-4' />
@@ -167,12 +187,15 @@ export function ChannelsPrimaryButtons() {
               <span className='sm:hidden'>{t('Create')}</span>
             </Button>
           </TooltipTrigger>
-          {!canEditSensitive && (
-            <TooltipContent>
-              {t('No permission to perform this action')}
-            </TooltipContent>
+          {createDisabledReason && (
+            <TooltipContent>{createDisabledReason}</TooltipContent>
           )}
         </Tooltip>
+        {createDisabledReason && (
+          <span id={createReasonId} hidden>
+            {createDisabledReason}
+          </span>
+        )}
 
         {/* More Actions */}
         <DropdownMenu>

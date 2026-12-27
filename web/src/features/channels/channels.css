@@ -18,6 +18,17 @@ body:has([data-channel-page]) {
   }
 
   & [data-sidebar='sidebar'][data-mobile='true'] {
+    padding-top: var(--channel-target);
+
+    & > [data-slot='sheet-close'] {
+      display: inline-flex;
+      top: 0;
+      right: 0;
+      transition-property: background-color, color, box-shadow;
+      width: var(--channel-target);
+      height: var(--channel-target);
+    }
+
     /* Keep the rail on the backdrop, clear of the scrollable menu. */
     @media (min-width: 40rem) {
       overflow: visible;
@@ -97,6 +108,11 @@ body:has([data-channel-page]) {
   /* Wrap the shared header at the title's natural width before truncation. */
   & div:has(> h2 > [data-channel-title]) {
     flex-basis: auto;
+  }
+  & h2:has(> [data-sidebar='trigger']) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   & div:has(> [data-channel-actions]) {
     max-width: 100%;
@@ -196,6 +212,21 @@ body:has([data-channel-page]):has(
   & [data-slot='command-input-wrapper'] [data-slot='input-group'] {
     min-height: calc(var(--channel-target) + 2px);
   }
+}
+
+/* A full name must be readable without hovering, including in portaled lists. */
+.channel-list-value {
+  height: auto;
+
+  & > .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: color-mix(in oklab, currentColor 45%, var(--foreground));
+  }
+}
+
+[data-channel-page] td div:has(> .channel-list-value) {
+  flex-wrap: wrap;
 }
 
 /* Light surfaces need opaque secondary text and darker generated badge colors. */

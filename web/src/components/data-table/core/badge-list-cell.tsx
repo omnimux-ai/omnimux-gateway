@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
+  PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
 import {
@@ -39,6 +40,7 @@ interface BadgeListCellProps {
   tooltipClassName?: string
   expandable?: boolean
   expandLabel?: string
+  popupTitle?: string
 }
 
 /**
@@ -52,8 +54,10 @@ export function BadgeListCell({
   tooltipClassName,
   expandable = false,
   expandLabel,
+  popupTitle,
 }: BadgeListCellProps) {
   const { t } = useTranslation()
+  const titleId = React.useId()
   if (items.length === 0) {
     return <span className='text-muted-foreground text-xs'>-</span>
   }
@@ -82,7 +86,24 @@ export function BadgeListCell({
             +{items.length - max}
           </PopoverTrigger>
           <PopoverContent className='max-h-64 overflow-auto'>
-            <div className='flex flex-wrap gap-2'>{items}</div>
+            {popupTitle ? (
+              <>
+                <PopoverTitle id={titleId} className='shrink-0'>
+                  {popupTitle}
+                </PopoverTitle>
+                <ul
+                  role='list'
+                  aria-labelledby={titleId}
+                  className='flex min-w-0 shrink-0 flex-wrap gap-2'
+                >
+                  {React.Children.map(items, (item) => (
+                    <li className='flex max-w-full min-w-0'>{item}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <div className='flex flex-wrap gap-2'>{items}</div>
+            )}
           </PopoverContent>
         </Popover>
       </div>

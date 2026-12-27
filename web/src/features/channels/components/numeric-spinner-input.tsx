@@ -145,11 +145,8 @@ export function NumericSpinnerInput({
   const atMin = min !== undefined && Number(localValue) <= min
   const atMax = max !== undefined && Number(localValue) >= max
 
-  const stepButtonClass = cn(
-    'size-(--channel-target) text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-30',
-    !isCard &&
-      'dark:sm:text-muted-foreground/0 dark:sm:group-hover/spinner:text-muted-foreground dark:sm:group-focus-within/spinner:text-muted-foreground'
-  )
+  const stepButtonClass =
+    'size-(--channel-target) text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-30'
   const cardValueSize = 'h-(--channel-target) w-[3.25rem] shrink-0'
 
   return (
@@ -167,7 +164,7 @@ export function NumericSpinnerInput({
       >
         <button
           type='button'
-          aria-label={t('Decrement')}
+          aria-label={`${label}, ${t('Decrement')}`}
           onClick={handleDecrement}
           disabled={disabled || atMin}
           className={cn(
@@ -220,7 +217,7 @@ export function NumericSpinnerInput({
 
         <button
           type='button'
-          aria-label={t('Increment')}
+          aria-label={`${label}, ${t('Increment')}`}
           onClick={handleIncrement}
           disabled={disabled || atMax}
           className={cn(

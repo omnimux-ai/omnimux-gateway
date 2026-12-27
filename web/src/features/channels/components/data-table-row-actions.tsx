@@ -75,9 +75,13 @@ import { useChannels } from './channels-provider'
 
 interface DataTableRowActionsProps {
   row: Row<Channel>
+  menuLabel: string
 }
 
-export function DataTableRowActions({ row }: DataTableRowActionsProps) {
+export function DataTableRowActions({
+  row,
+  menuLabel,
+}: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const layout = useContext(ChannelRowActionsLayoutContext)
   const channel = row.original
@@ -262,7 +266,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           render={
             <Button
               variant='ghost'
-              aria-label={t('Open menu')}
+              aria-label={menuLabel}
               className='data-popup-open:bg-muted flex h-8 w-8 p-0'
             />
           }
