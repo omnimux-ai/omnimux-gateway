@@ -65,10 +65,13 @@ LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin 
 - PRIORITY: selected species and bipedal anatomy take precedence over conflicting brief instructions.`
 
 // BuildMultiViewPromptForTier preserves a parent character's species and traits.
-// Callers validate the tier and selection before assembly. Human tiers use the
-// legacy prompt unchanged; animal turnarounds retain unspecified reference traits.
+// Callers validate the tier and selection before assembly. Normal human sheets
+// append the default realism texture baseline; animal and stylized tiers do not.
 func BuildMultiViewPromptForTier(tier string, sel Selection, brief string) string {
 	if !IsAnimalTier(tier) {
+		if isDefaultHumanRealismTier(tier) {
+			return BuildMultiViewPrompt(sel, brief) + "\n\nTEXTURE: " + defaultHumanRealismTexture + "."
+		}
 		return BuildMultiViewPrompt(sel, brief)
 	}
 	prompt := "Generate a single 16:9 8-panel 360-degree character turnaround sheet of the exact same character from the reference image on a plain seamless neutral grey backdrop, separated by thin white dividing lines, no text, labels, or logos: " + animalIdentity(tier) + " Retain the reference breed and all unspecified reference traits.\n\n"

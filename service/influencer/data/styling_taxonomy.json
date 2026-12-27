@@ -219,7 +219,8 @@
         { "id": "film_35mm", "label_en": "35mm film", "fragment": "analog 35mm color film look with gentle highlight rolloff and organic fine film grain", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L048_front.webp" },
         { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy diffused daylight portrait photography with clean neutral tones and gentle luminance", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L016_front.webp" },
         { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic dramatic Rembrandt chiaroscuro lighting with rich shadow detail and depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L038_front.webp" },
-        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L045_front.webp" }
+        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L045_front.webp" },
+        { "id": "smartphone_candid", "label_en": "Smartphone candid", "fragment": "handheld 24mm-28mm smartphone candid photography with subtle wide-angle lens distortion, realistic deep smartphone depth of field, lived-in everyday background atmosphere, natural uneven ambient light with gentle color spill onto cheeks and hair edges, understated imperfect daily makeup, and visible smartphone CMOS digital grain unified across subject and background", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L034_front.webp" }
       ]
     },
     {

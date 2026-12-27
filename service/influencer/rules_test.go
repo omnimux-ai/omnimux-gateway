@@ -158,6 +158,11 @@ func TestBuildPromptPreservesCharacterInTwoFrontViews(t *testing.T) {
 			assert.NotContains(t, p, "9:16")
 			assert.NotContains(t, p, "skin micro-texture")
 			assert.NotContains(t, p, "high detail, sharp focus")
+			if tier == "normal" {
+				assert.Contains(t, p, "- TEXTURE: "+defaultHumanRealismTexture+".")
+			} else {
+				assert.NotContains(t, p, "- TEXTURE:")
+			}
 			if tier == "total" {
 				assert.Contains(t, p, "Extreme caricature, exaggerated proportions")
 			}

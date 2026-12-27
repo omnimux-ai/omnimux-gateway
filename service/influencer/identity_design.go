@@ -88,6 +88,13 @@ func IdentityViewModeDefaultResolution(mode string) string {
 	}
 }
 
+const defaultHumanRealismTexture = "natural unretouched human skin with visible fine pores and peach fuzz, subtle skin-tone variation with a soft flush across the nose and cheeks, fine vertical lip lines, individual hair strands with natural loose flyaways, realistic catchlights in the eyes, and authentic fabric folds and weave texture; no beauty filter or artificial skin smoothing"
+
+func isDefaultHumanRealismTier(tier string) bool {
+	trimmed := strings.TrimSpace(tier)
+	return trimmed == "" || trimmed == "normal"
+}
+
 func viewModeLayoutHeader(viewMode string) string {
 	switch strings.TrimSpace(viewMode) {
 	case IdentityViewModeDualSheet:
@@ -165,6 +172,9 @@ func BuildIdentityDesignPrompt(in IdentityDesignPromptInput) string {
 		}
 	}
 
+	if !IsAnimalTier(in.Tier) && (isDefaultHumanRealismTier(in.Tier) || (hasRefs && in.IdentityLock)) {
+		lines = append(lines, "- Texture: "+defaultHumanRealismTexture+".")
+	}
 	if viewMode == IdentityViewModePortrait && strings.TrimSpace(in.Framing) != "" {
 		lines = append(lines, "- Framing: "+stylingFramingFragment(in.Framing)+".")
 	}

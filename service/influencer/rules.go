@@ -173,6 +173,15 @@ LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin 
 - RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
 - CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
 
+const normalHumanPromptTail = promptTail + "\n- TEXTURE: " + defaultHumanRealismTexture + "."
+
+func humanPromptTail(tier string) string {
+	if isDefaultHumanRealismTier(tier) {
+		return normalHumanPromptTail
+	}
+	return promptTail
+}
+
 // BuildPrompt assembles the generation prompt.
 func BuildPrompt(tier string, sel Selection, brief string) string {
 	if IsAnimalTier(tier) {
@@ -196,7 +205,7 @@ func BuildPrompt(tier string, sel Selection, brief string) string {
 		b.WriteString(". ")
 		b.WriteString(brief)
 	}
-	b.WriteString(promptTail)
+	b.WriteString(humanPromptTail(tier))
 	return b.String()
 }
 
@@ -215,7 +224,7 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 	if brief = strings.TrimSpace(brief); brief != "" {
 		prompt += ". " + brief
 	}
-	return referenceInstruction + prompt + promptTail
+	return referenceInstruction + prompt + humanPromptTail(tier)
 }
 
 // multiViewLayout is the fixed 8-panel turnaround-sheet layout without camera
