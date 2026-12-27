@@ -188,7 +188,7 @@ export function ChannelsPrimaryButtons() {
           >
             <MoreHorizontal className='size-4' aria-hidden />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align='end' className='channel-menu w-56'>
+          <DropdownMenuContent align='end' className='w-56'>
             {channelOptions.map(
               ({ id, label, Icon, checked, onCheckedChange }) => (
                 <DropdownMenuCheckboxItem

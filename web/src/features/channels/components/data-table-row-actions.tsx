@@ -269,7 +269,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         >
           <MoreHorizontal aria-hidden='true' className='h-4 w-4' />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align='end' className='channel-menu w-48'>
+        <DropdownMenuContent align='end' className='w-48'>
           {layout === 'card' && (
             <DropdownMenuItem onClick={handleEdit}>
               {t('Edit')}

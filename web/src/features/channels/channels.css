@@ -1,12 +1,14 @@
 /* The shared shell stays mounted between routes. Scope its changes to the list. */
-[data-slot='sidebar-wrapper']:has([data-channel-page]) {
+body:has([data-channel-page]) {
   --channel-target: max(2.25rem, var(--spacing) * 8);
 
   /* Match the table's inclusive mobile breakpoint. */
   @media (max-width: 640px) {
     --channel-target: max(2.75rem, var(--spacing) * 11);
   }
+}
 
+[data-slot='sidebar-wrapper']:has([data-channel-page]) {
   & > a,
   & > header :is(a, button) {
     min-width: 2.25rem;
@@ -155,11 +157,17 @@
   }
 }
 
-/* Base UI places the list menus in a portal outside the page. */
-.channel-menu [role^='menuitem'] {
-  min-height: 2.25rem;
+/* Base UI mounts popups outside the page. Match only an open list trigger. */
+body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
+  & [data-slot='dropdown-menu-content'] [role^='menuitem'],
+  & [data-slot='select-item'],
+  &
+    [data-slot='popover-content']
+    :is([data-slot='command-input'], [data-slot='command-item']) {
+    min-height: var(--channel-target);
+  }
 
-  @media (max-width: 640px) {
-    min-height: 2.75rem;
+  & [data-slot='command-input-wrapper'] [data-slot='input-group'] {
+    min-height: calc(var(--channel-target) + 2px);
   }
 }
