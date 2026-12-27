@@ -19,11 +19,13 @@
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { isTransientGhError } from './gh-retry.mjs'
 import { readCheckRuns, readRequiredChecks } from './required-pr-checks.mjs'
 
 const DEFAULT_REPO = process.env.OMNIMUX_PR_REPO || 'omnimux-ai/omnimux-gateway'
 const DEFAULT_INTERVAL_SECONDS = 20
 const DEFAULT_TIMEOUT_SECONDS = 1800
+const DEFAULT_MAX_TRANSIENT_ERRORS = 5
 
 const FAILURE_STATES = new Set([
   'FAILURE',
@@ -200,31 +202,56 @@ export async function waitForPr(options, deps = {}) {
   const sleep = deps.sleep || (ms => new Promise(resolvePromise => setTimeout(resolvePromise, ms)))
   const now = deps.now || (() => Date.now())
   const log = deps.log || (() => {})
+  const maxTransientErrors = deps.maxTransientErrors ?? DEFAULT_MAX_TRANSIENT_ERRORS
   const startedAt = now()
   let polls = 0
+  let consecutiveTransientErrors = 0
   let lastReason = ''
   const expected = { head: options.head?.toLowerCase(), base: '', requiredChecks: options.requiredChecks || [] }
 
   for (;;) {
     polls += 1
-    const pr = await query(options.pr, options.repo)
-    const observedHead = FULL_SHA.test(pr?.headRefOid) ? pr.headRefOid.toLowerCase() : ''
-    expected.head ||= observedHead
-    const matchesHead = observedHead && observedHead === expected.head
-    const matchesBase = !expected.base || pr?.baseRefName === expected.base
-    // A branch can add or retire a check without changing the PR head or base.
-    if (options.required && matchesHead && matchesBase && pr.state !== 'CLOSED') {
-      if (!pr.baseRefName) throw new Error('cannot verify required checks without the PR base branch')
-      expected.base = pr.baseRefName
-      const configured = await (deps.requiredChecks || readRequiredChecks)(options.repo, expected.base)
-      if (!Array.isArray(configured) || configured.length === 0) {
-        throw new Error(`no configured required checks found for ${options.repo}:${expected.base}`)
+    let verdict
+    let pr
+    try {
+      pr = await query(options.pr, options.repo)
+      const observedHead = FULL_SHA.test(pr?.headRefOid) ? pr.headRefOid.toLowerCase() : ''
+      expected.head ||= observedHead
+      const matchesHead = observedHead && observedHead === expected.head
+      const matchesBase = !expected.base || pr?.baseRefName === expected.base
+      // A branch can add or retire a check without changing the PR head or base.
+      if (options.required && matchesHead && matchesBase && pr.state !== 'CLOSED') {
+        if (!pr.baseRefName) throw new Error('cannot verify required checks without the PR base branch')
+        expected.base = pr.baseRefName
+        const configured = deps.requiredChecks
+          ? await deps.requiredChecks(options.repo, expected.base)
+          : await readRequiredChecks(options.repo, expected.base, undefined, { maxAttempts: 1 })
+        if (!Array.isArray(configured) || configured.length === 0) {
+          throw new Error(`no configured required checks found for ${options.repo}:${expected.base}`)
+        }
+        expected.requiredChecks = [...(options.requiredChecks || []), ...configured.filter(rule => rule.appId === null).map(rule => rule.name)]
+        expected.requiredSources = configured.filter(rule => rule.appId !== null)
+        expected.checkRuns = expected.requiredSources.length
+          ? (deps.checkRuns
+            ? await deps.checkRuns(options.repo, observedHead)
+            : await readCheckRuns(options.repo, observedHead, undefined, { maxAttempts: 1 }))
+          : []
       }
-      expected.requiredChecks = [...(options.requiredChecks || []), ...configured.filter(rule => rule.appId === null).map(rule => rule.name)]
-      expected.requiredSources = configured.filter(rule => rule.appId !== null)
-      expected.checkRuns = expected.requiredSources.length ? await (deps.checkRuns || readCheckRuns)(options.repo, observedHead) : []
+      consecutiveTransientErrors = 0
+      verdict = evaluatePr(pr, options.until, expected)
+    } catch (error) {
+      if (!isTransientGhError(error)) throw error
+      consecutiveTransientErrors += 1
+      const detail = String(error?.message || error).split(/\r?\n/)[0]
+      log(`[pr-wait] #${options.pr} transient network error (${consecutiveTransientErrors}/${maxTransientErrors}): ${detail}`)
+      if (consecutiveTransientErrors >= maxTransientErrors) throw error
+      if (now() - startedAt >= options.timeoutMs) {
+        return { ok: false, status: 'timeout', reason: `timed out after ${Math.round(options.timeoutMs / 1000)}s: transient error: ${detail}`, checks: summarizeChecks([]), polls, elapsedMs: now() - startedAt, pr: snapshot(null) }
+      }
+      const remaining = options.timeoutMs - (now() - startedAt)
+      await sleep(Math.min(options.intervalMs, remaining))
+      continue
     }
-    const verdict = evaluatePr(pr, options.until, expected)
     if (verdict.reason !== lastReason) {
       log(`[pr-wait] #${options.pr} ${verdict.status}: ${verdict.reason} (poll ${polls})`)
       lastReason = verdict.reason

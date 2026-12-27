@@ -167,3 +167,49 @@ test('a merge receipt proves identity independently of PR test results', async (
   assert.equal(evaluatePr({ ...open, state: 'CLOSED' }, 'merged').status, 'fail')
   assert.throws(() => parseArgs(['--pr', '1', '--until', 'merged', '--required']), /only valid with --until checks/)
 })
+
+test('retries transient network errors up to the limit and fails immediately on non-transient errors', async () => {
+  let time = 0
+  let calls = 0
+  const recovered = await waitForPr(parseArgs([...args, '--interval', '1', '--timeout', '10']), {
+    query: () => {
+      calls += 1
+      if (calls === 1) throw new Error('Post "https://api.github.com/graphql": EOF')
+      if (calls === 2) throw new Error('Get "https://api.github.com/x": net/http: TLS handshake timeout')
+      return open
+    },
+    now: () => time,
+    sleep: ms => { time += ms },
+  })
+  assert.equal(recovered.status, 'pass')
+  assert.equal(calls, 3)
+
+  time = 0
+  await assert.rejects(
+    waitForPr(parseArgs([...args, '--interval', '1', '--timeout', '10']), {
+      query: () => { throw new Error('HTTP 502 Bad Gateway') },
+      now: () => time,
+      sleep: ms => { time += ms },
+      maxTransientErrors: 3,
+    }),
+    /502 Bad Gateway/,
+  )
+
+  await assert.rejects(
+    waitForPr(parseArgs([...args, '--interval', '1', '--timeout', '10']), {
+      query: () => { throw new Error('HTTP 401 Bad credentials') },
+      now: () => 0,
+      sleep: () => { throw new Error('must not sleep on non-transient error') },
+    }),
+    /Bad credentials/,
+  )
+
+  await assert.rejects(
+    waitForPr(parseArgs([...args, '--interval', '1', '--timeout', '10']), {
+      query: () => { throw Object.assign(new Error('HTTP 409 Conflict'), { stdout: 'unexpected EOF in body' }) },
+      now: () => 0,
+      sleep: () => { throw new Error('must not retry 4xx or match stdout') },
+    }),
+    /409 Conflict/,
+  )
+})

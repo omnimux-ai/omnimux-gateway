@@ -132,11 +132,91 @@ print_wt() {
   printf '  %-52s %-34s dirty:%s\n' "${rel}" "${branch}" "${dirty}"
 }
 
+is_merged_branch_tip() {
+  local head_sha="${1:-}"
+  [ -n "${head_sha}" ] || return 1
+  git -C "${ROOT}" rev-parse --verify --quiet "${UPSTREAM}/${MAIN}^{commit}" >/dev/null 2>&1 || return 1
+  git -C "${ROOT}" merge-base --is-ancestor "${head_sha}" "${UPSTREAM}/${MAIN}" 2>/dev/null || return 1
+  local line
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    # First parent is mainline; match only non-first parents so fresh worktrees
+    # branched from origin/main (or an older mainline commit) are never swept.
+    case "${line}" in
+      *" ${head_sha}" | *" ${head_sha} "*)
+        return 0
+        ;;
+    esac
+  done < <(git -C "${ROOT}" rev-list --merges --first-parent -n 200 --format='%P' "${UPSTREAM}/${MAIN}" 2>/dev/null | awk '!/^commit / && NF >= 2')
+  return 1
+}
+
+sweep_merged_worktrees() {
+  local primary_branch
+  primary_branch="$(git -C "${ROOT}" symbolic-ref --short HEAD 2>/dev/null || true)"
+  if [ "${primary_branch}" = "${MAIN}" ] && primary_is_clean; then
+    git -C "${ROOT}" merge --ff-only "${UPSTREAM}/${MAIN}" >/dev/null 2>&1 || true
+  fi
+
+  local caller_top=""
+  caller_top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "${caller_top}" ] && [ -d "${caller_top}" ]; then
+    caller_top="$(cd "${caller_top}" && pwd -P)"
+  fi
+
+  local removed=0 wt="" branch="" line=""
+  sweep_one() {
+    local cur_wt="$1" cur_branch="$2" cur_head="" status_out="" latest_head=""
+    [ -n "${cur_wt}" ] || return 0
+    [ "${cur_wt}" = "${ROOT}" ] && return 0
+    if [ -n "${caller_top}" ] && [ "${cur_wt}" = "${caller_top}" ]; then
+      return 0
+    fi
+    is_managed_branch "${cur_branch}" || return 0
+    status_out="$(GIT_OPTIONAL_LOCKS=0 git --no-optional-locks -C "${cur_wt}" status --porcelain 2>/dev/null)" || return 0
+    [ -z "${status_out}" ] || return 0
+    cur_head="$(git -C "${cur_wt}" rev-parse --verify 'HEAD^{commit}' 2>/dev/null || true)"
+    is_merged_branch_tip "${cur_head}" || return 0
+    latest_head="$(git -C "${ROOT}" rev-parse --verify "refs/heads/${cur_branch}^{commit}" 2>/dev/null || true)"
+    [ "${latest_head}" = "${cur_head}" ] || return 0
+    say "auto-sweep ${cur_wt#${ROOT}/} + ${cur_branch} (merged into ${UPSTREAM}/${MAIN})"
+    if git -C "${ROOT}" worktree remove "${cur_wt}" >/dev/null 2>&1; then
+      # Atomic compare-and-delete ensures a concurrent commit on cur_branch is never dropped.
+      if git -C "${ROOT}" show-ref --verify --quiet "refs/heads/${cur_branch}"; then
+        git -C "${ROOT}" update-ref -d "refs/heads/${cur_branch}" "${cur_head}" >/dev/null 2>&1 || true
+      fi
+      removed=$((removed + 1))
+    fi
+  }
+
+  while IFS= read -r line; do
+    case "${line}" in
+      worktree*)
+        if [ -n "${wt}" ]; then sweep_one "${wt}" "${branch}"; fi
+        wt="${line#worktree }"
+        branch=""
+        ;;
+      branch*)
+        branch="${line#branch refs/heads/}"
+        ;;
+      detached)
+        branch=""
+        ;;
+    esac
+  done < <(git -C "${ROOT}" worktree list --porcelain)
+  if [ -n "${wt}" ]; then sweep_one "${wt}" "${branch}"; fi
+
+  if [ "${removed}" -gt 0 ]; then
+    git -C "${ROOT}" worktree prune
+  fi
+}
+
 cmd_new() {
   local task="${1:-}"
   shift || true
   local base=""
   local btype="feat"
+  local no_sweep=0
 
   validate_task "${task}"
   while [ "$#" -gt 0 ]; do
@@ -148,6 +228,9 @@ cmd_new() {
         ;;
       --type=*)
         btype="${1#--type=}"
+        ;;
+      --no-sweep)
+        no_sweep=1
         ;;
       -*)
         die "unknown flag for new: $1"
@@ -174,6 +257,9 @@ cmd_new() {
 
   say "fetch ${UPSTREAM} (latest base per contract)"
   git -C "${ROOT}" fetch "${UPSTREAM}" --prune || die "git fetch ${UPSTREAM} failed"
+  if [ "${no_sweep}" -eq 0 ]; then
+    sweep_merged_worktrees
+  fi
 
   if ! git -C "${ROOT}" rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
     die "unknown base ref: ${base}"
@@ -190,8 +276,8 @@ cmd_new() {
   echo "            # 1. implement, test, commit"
   echo "            # 2. node scripts/ops/check-pr-body.mjs --file <pr-body.md>"
   echo "            # 3. node scripts/ops/review-packet.mjs --pr-body <pr-body.md> --evidence <evidence.txt>"
-  echo "            # 4. push + gh pr create + pr-wait.mjs + pr-enqueue.mjs --pr <num> --wait"
-  echo "            # 5. scripts/ops/worktree.sh ship ${task} --pr <num>"
+  echo "            # 4. push + gh pr create + node scripts/ops/pr-enqueue.mjs --pr <num> --head <sha> --auto --json"
+  echo "            #    (or add --wait then scripts/ops/worktree.sh ship ${task} --pr <num> when post-merge work follows)"
 }
 
 cmd_list() {
@@ -776,7 +862,7 @@ usage() {
 worktree.sh — worktree lifecycle for the OmniMux fork contract.
 
 Usage:
-  worktree.sh new <task> [base] [--type feat|fix|chore|docs|refactor]
+  worktree.sh new <task> [base] [--type feat|fix|chore|docs|refactor] [--no-sweep]
   worktree.sh list
   worktree.sh audit
   worktree.sh ship <task> --pr <num> [--keep-worktree]
@@ -792,7 +878,7 @@ EOF
 cmd="${1:-}"
 shift || true
 case "${cmd}" in
-  new)            [ "$#" -ge 1 ] || die "usage: worktree.sh new <task> [base] [--type feat|fix|chore|docs|refactor]"; cmd_new "$@" ;;
+  new)            [ "$#" -ge 1 ] || die "usage: worktree.sh new <task> [base] [--type feat|fix|chore|docs|refactor] [--no-sweep]"; cmd_new "$@" ;;
   list)           cmd_list ;;
   audit)          cmd_audit ;;
   ship)           [ "$#" -ge 1 ] || die "usage: worktree.sh ship <task> --pr <num> [--keep-worktree]"; cmd_ship "$@" ;;

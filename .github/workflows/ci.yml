@@ -5,8 +5,9 @@ on:
     types: [opened, synchronize]
   merge_group:
     types: [checks_requested]
-  push:
-    branches: [main]
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,20 +16,66 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Always check the exact event commit. Main checks and cloud preparation run
-# independently; readiness is published only after all required checks pass.
+# Always check the exact event commit. Scope classification fails closed to all
+# suites on unknown paths, missing diffs, schedule, or manual dispatch.
 jobs:
-  cli-installer-parity:
-    name: CLI installer copy parity
+  changes:
+    name: Classify CI scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.classify.outputs.backend }}
+      frontend: ${{ steps.classify.outputs.frontend }}
+      cli: ${{ steps.classify.outputs.cli }}
+      cli_installer: ${{ steps.classify.outputs.cli_installer }}
+      model_contract: ${{ steps.classify.outputs.model_contract }}
+      reason: ${{ steps.classify.outputs.reason }}
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: node scripts/ops/ci-scope.mjs --github-output "$GITHUB_OUTPUT"
+
+  cli-installer-parity:
+    name: CLI installer copy parity
+    needs: [changes]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require CI scope classification to succeed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SCOPE_FLAG: ${{ needs.changes.outputs.cli_installer }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid cli_installer scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
+
+      - name: Skip notice (no installer changes)
+        if: needs.changes.result == 'success' && needs.changes.outputs.cli_installer != 'true'
+        env:
+          REASON: ${{ needs.changes.outputs.reason }}
+        run: echo "CLI installer copy parity skipped by scope classifier ($REASON)"
+
+      - name: Checkout
+        if: needs.changes.result == 'success' && needs.changes.outputs.cli_installer == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
 
       - name: Require web/public installers to match cli/scripts
+        if: needs.changes.result == 'success' && needs.changes.outputs.cli_installer == 'true'
         run: |
           set -euo pipefail
           status=0
@@ -42,6 +89,8 @@ jobs:
 
   cli:
     name: CLI test and pack smoke
+    needs: [changes]
+    if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -204,20 +253,39 @@ jobs:
 
   model-contract-gate:
     name: Model capability contract
+    needs: [changes]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Require CI scope classification to succeed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SCOPE_FLAG: ${{ needs.changes.outputs.model_contract }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid model_contract scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
+
+      - name: Skip notice (no model contract changes)
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract != 'true'
+        env:
+          REASON: ${{ needs.changes.outputs.reason }}
+        run: echo "Model capability contract skipped by scope classifier ($REASON)"
+
       - name: Checkout
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.sha }}
 
       - name: Set up Go
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
 
       - name: Set up Node
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
@@ -225,28 +293,49 @@ jobs:
       # The committed projection must equal a fresh projection of the governance
       # specs, and every declared limit must trace to a source.
       - name: Contract projection is current
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         run: GOWORK=off go test ./modelcontracts
 
       - name: Declared limits carry evidence
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         run: node scripts/ops/check-spec-traceability.mjs
 
       - name: Specs satisfy public boundary and repo-source hygiene
+        if: needs.changes.result == 'success' && needs.changes.outputs.model_contract == 'true'
         run: node scripts/ops/check-spec-hygiene.mjs
 
   backend:
     name: Backend vet, build, and test
+    needs: [changes]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       GOWORK: 'off'
 
     steps:
+      - name: Require CI scope classification to succeed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SCOPE_FLAG: ${{ needs.changes.outputs.backend }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid backend scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
+
+      - name: Skip notice (no backend or ops script changes)
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend != 'true'
+        env:
+          REASON: ${{ needs.changes.outputs.reason }}
+        run: echo "Backend vet, build, and test skipped by scope classifier ($REASON)"
+
       - name: Checkout
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.sha }}
 
       - name: Set up Go
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
@@ -256,6 +345,7 @@ jobs:
             tokenkit/go.sum
 
       - name: Install reference-media verification tools
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         # Media tests skip themselves when ffmpeg is absent, so this step is an
         # accelerator, not a gate. Install only from the signed Ubuntu APT
         # repository instead of unverified rolling third-party tarballs.
@@ -268,49 +358,62 @@ jobs:
           echo "ffmpeg unavailable; media tests will skip" >&2
 
       - name: Create frontend embed placeholder
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         run: |
           mkdir -p web/dist
           touch web/dist/index.html
 
       - name: Vet root module
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         run: go vet ./...
 
       - name: Vet relaykit independently
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         working-directory: relaykit
         run: go vet ./...
 
       - name: Vet tokenkit independently
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         working-directory: tokenkit
         run: go vet ./...
 
       - name: Vet inspiration service independently
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         working-directory: services/inspiration
         run: GOWORK=off go vet ./...
 
       - name: Build root module
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         run: go build ./...
 
       - name: Build relaykit independently
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         working-directory: relaykit
         run: go build ./...
 
       - name: Build tokenkit independently
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         working-directory: tokenkit
         run: go build ./...
 
       - name: Build inspiration service independently
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         working-directory: services/inspiration
         run: GOWORK=off go build ./...
 
       - name: Test root, relaykit, tokenkit, and inspiration modules
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         run: make test
 
       - name: Verify thumbnail backfill resume and rate-limit handling
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         run: node --test scripts/ops/image-thumbnails/backfill.test.mjs
 
       - name: Test PR readiness and merge receipts
+        if: needs.changes.result == 'success' && needs.changes.outputs.backend == 'true'
         run: |
           node --test \
+            scripts/ops/ci-scope.test.mjs \
             scripts/ops/pr-wait.test.mjs \
             scripts/ops/required-pr-checks.test.mjs \
             scripts/ops/check-spec-hygiene.test.mjs \
@@ -324,6 +427,8 @@ jobs:
 
   frontend-static:
     name: Frontend typecheck and translation coverage
+    needs: [changes]
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -359,6 +464,8 @@ jobs:
 
   frontend-tests:
     name: Frontend full tests (${{ matrix.id }})
+    needs: [changes]
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -404,11 +511,26 @@ jobs:
     # The canonical release verifier requires this one exact check name.
     name: Frontend typecheck and test
     if: always()
-    needs: [frontend-static, frontend-tests]
+    needs: [changes, frontend-static, frontend-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require CI scope classification to succeed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SCOPE_FLAG: ${{ needs.changes.outputs.frontend }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid frontend scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
+
+      - name: Skip notice (no frontend changes)
+        if: needs.changes.result == 'success' && needs.changes.outputs.frontend != 'true'
+        env:
+          REASON: ${{ needs.changes.outputs.reason }}
+        run: echo "Frontend typecheck and test skipped by scope classifier ($REASON)"
+
       - name: Require every frontend prerequisite to succeed
+        if: needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true'
         env:
           STATIC_RESULT: ${{ needs.frontend-static.result }}
           TEST_RESULT: ${{ needs.frontend-tests.result }}
@@ -416,23 +538,27 @@ jobs:
           test "$STATIC_RESULT" = success
           test "$TEST_RESULT" = success
       - name: Checkout
+        if: needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ github.sha }}
       - name: Download same-run test evidence
+        if: needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: frontend-ci-${{ github.run_id }}-*
           path: ${{ runner.temp }}/frontend-evidence
       - name: Refuse incomplete, duplicated or mismatched tests
+        if: needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true'
         env:
           SOURCE_COMMIT: ${{ github.sha }}
           RESULT_DIRECTORY: ${{ runner.temp }}/frontend-evidence
         run: python3 scripts/ops/frontend-ci.py aggregate --artifacts "$RESULT_DIRECTORY" --source "$SOURCE_COMMIT" --groups 4
       - name: Summarize measured frontend checks
+        if: needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true'
         run: cat "${{ runner.temp }}/frontend-evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve aggregate acceptance
-        if: always()
+        if: always() && needs.changes.result == 'success' && needs.changes.outputs.frontend == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: frontend-acceptance-${{ github.run_id }}

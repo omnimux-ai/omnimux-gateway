@@ -322,3 +322,236 @@ test('returns idempotent merged receipt when PR is already merged at exact headS
   assert.equal(res.status, 'merged')
   assert.equal(res.mergeCommit, MERGE_SHA)
 })
+
+test('auto mode arms auto-merge when pending, enqueues directly when ready, handles clean-status race, and fails fast on failure', async () => {
+  const pendingQuery = async () => ({
+    number: 180,
+    state: 'OPEN',
+    headRefOid: HEAD_SHA,
+    baseRefName: 'main',
+    statusCheckRollup: [{ name: 'Backend vet, build, and test', status: 'IN_PROGRESS', conclusion: null }],
+  })
+  const pendingRuns = async () => [
+    { name: 'Backend vet, build, and test', appId: 15368, status: 'IN_PROGRESS', conclusion: null },
+  ]
+  const autoCalls = []
+  const armed = await enqueueReviewedPr(
+    parseArgs(['--pr', '180', '--auto']),
+    baseDeps(makePr(), {
+      queryPr: pendingQuery,
+      readCheckRuns: pendingRuns,
+      remote: {
+        readPr: async () => makePr(),
+        enqueue: async () => {
+          throw new Error('should not enqueue directly while checks pending')
+        },
+        enableAutoMerge: async (id, head) => {
+          autoCalls.push({ id, head })
+          return { enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' }
+        },
+      },
+    }),
+  )
+  assert.equal(armed.status, 'auto-merge-enabled')
+  assert.equal(armed.autoMergeEnabledAt, '2026-12-27T13:30:00Z')
+  assert.deepEqual(autoCalls, [{ id: 'PR_kwDO123', head: HEAD_SHA }])
+
+  // Idempotent re-run when auto-merge is already armed
+  let secondEnableCalled = false
+  const alreadyArmed = await enqueueReviewedPr(
+    parseArgs(['--pr', '180', '--auto']),
+    baseDeps(
+      makePr({ autoMergeRequest: { enabledAt: '2026-12-27T13:25:00Z', mergeMethod: 'MERGE' } }),
+      {
+        queryPr: pendingQuery,
+        readCheckRuns: pendingRuns,
+        remote: {
+          readPr: async () =>
+            makePr({ autoMergeRequest: { enabledAt: '2026-12-27T13:25:00Z', mergeMethod: 'MERGE' } }),
+          enqueue: async () => {
+            throw new Error('should not enqueue directly')
+          },
+          enableAutoMerge: async () => {
+            secondEnableCalled = true
+            return null
+          },
+        },
+      },
+    ),
+  )
+  assert.equal(alreadyArmed.status, 'auto-merge-enabled')
+  assert.equal(secondEnableCalled, false)
+
+  // Already-green PR enqueues immediately instead of calling enableAutoMerge
+  const greenDeps = baseDeps(makePr())
+  greenDeps.remote.enableAutoMerge = async () => {
+    throw new Error('should not call enableAutoMerge when checks are green')
+  }
+  const greenEnqueued = await enqueueReviewedPr(parseArgs(['--pr', '180', '--auto']), greenDeps)
+  assert.equal(greenEnqueued.status, 'enqueued')
+  assert.equal(greenDeps.enqueueCalls.length, 1)
+
+  // Race where GitHub reports clean status falls back to enqueue
+  const raceEnqueueCalls = []
+  const raceRes = await enqueueReviewedPr(
+    parseArgs(['--pr', '180', '--auto']),
+    baseDeps(makePr(), {
+      queryPr: pendingQuery,
+      readCheckRuns: pendingRuns,
+      remote: {
+        readPr: async () => makePr(),
+        enableAutoMerge: async () => {
+          throw new EnqueueError('GitHub GraphQL error: Pull request is in clean status')
+        },
+        enqueue: async (id, head) => {
+          raceEnqueueCalls.push({ id, head })
+          return { id: 'MQE_RACE', position: 1, state: 'QUEUED' }
+        },
+      },
+    }),
+  )
+  assert.equal(raceRes.status, 'enqueued')
+  assert.equal(raceRes.queueId, 'MQE_RACE')
+  assert.deepEqual(raceEnqueueCalls, [{ id: 'PR_kwDO123', head: HEAD_SHA }])
+
+  // Already-failed required check fails fast
+  await assert.rejects(
+    () =>
+      enqueueReviewedPr(
+        parseArgs(['--pr', '180', '--auto']),
+        baseDeps(makePr(), {
+          readCheckRuns: async () => [
+            { name: 'Backend vet, build, and test', appId: 15368, status: 'COMPLETED', conclusion: 'FAILURE' },
+          ],
+          queryPr: async () => ({
+            number: 180,
+            state: 'OPEN',
+            headRefOid: HEAD_SHA,
+            baseRefName: 'main',
+            statusCheckRollup: [{ name: 'Backend vet, build, and test', status: 'COMPLETED', conclusion: 'FAILURE' }],
+          }),
+        }),
+      ),
+    /required checks failed/,
+  )
+})
+
+test('auto --wait transitions from auto-merge-enabled through queue to MERGED and retries transient read errors', async () => {
+  let reads = 0
+  const seq = [
+    makePr(),
+    new Error('Post "https://api.github.com/graphql": EOF'),
+    makePr({ autoMergeRequest: { enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' } }),
+    makePr({ isInMergeQueue: true, mergeQueueEntry: { id: 'MQE_2', position: 1, state: 'QUEUED' } }),
+    makePr({
+      state: 'MERGED',
+      isInMergeQueue: false,
+      mergedAt: '2026-12-27T13:40:00Z',
+      mergeCommit: { oid: MERGE_SHA },
+    }),
+  ]
+  const res = await enqueueReviewedPr(
+    parseArgs(['--pr', '180', '--auto', '--wait']),
+    baseDeps(makePr(), {
+      queryPr: async () => ({
+        number: 180,
+        state: 'OPEN',
+        headRefOid: HEAD_SHA,
+        baseRefName: 'main',
+        statusCheckRollup: [{ name: 'Backend vet, build, and test', status: 'IN_PROGRESS', conclusion: null }],
+      }),
+      readCheckRuns: async () => [
+        { name: 'Backend vet, build, and test', appId: 15368, status: 'IN_PROGRESS', conclusion: null },
+      ],
+      remote: {
+        readPr: async () => {
+          const item = seq[Math.min(reads++, seq.length - 1)]
+          if (item instanceof Error) throw item
+          return item
+        },
+        enableAutoMerge: async () => ({ enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' }),
+        enqueue: async () => {
+          throw new Error('should not enqueue directly')
+        },
+      },
+    }),
+  )
+  assert.equal(res.status, 'merged')
+  assert.equal(res.mergeCommit, MERGE_SHA)
+
+  // Fail fast if a required check fails while waiting on armed auto-merge
+  let checkReads = 0
+  await assert.rejects(
+    () =>
+      enqueueReviewedPr(
+        parseArgs(['--pr', '180', '--auto', '--wait']),
+        baseDeps(makePr(), {
+          queryPr: async () => {
+            checkReads += 1
+            const failed = checkReads >= 2
+            return {
+              number: 180,
+              state: 'OPEN',
+              headRefOid: HEAD_SHA,
+              baseRefName: 'main',
+              statusCheckRollup: [
+                {
+                  name: 'Backend vet, build, and test',
+                  status: failed ? 'COMPLETED' : 'IN_PROGRESS',
+                  conclusion: failed ? 'FAILURE' : null,
+                },
+              ],
+            }
+          },
+          readCheckRuns: async () => [
+            {
+              name: 'Backend vet, build, and test',
+              appId: 15368,
+              status: checkReads >= 2 ? 'COMPLETED' : 'IN_PROGRESS',
+              conclusion: checkReads >= 2 ? 'FAILURE' : null,
+            },
+          ],
+          remote: {
+            readPr: async () =>
+              makePr({ autoMergeRequest: { enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' } }),
+            enableAutoMerge: async () => ({ enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' }),
+          },
+        }),
+      ),
+    /required checks failed while auto-merge was armed/,
+  )
+
+  // Persistent transient errors in REST check polling must still hit maxTransientErrors
+  let restAttempt = 0
+  await assert.rejects(
+    () =>
+      enqueueReviewedPr(
+        parseArgs(['--pr', '180', '--auto', '--wait']),
+        baseDeps(makePr(), {
+          maxTransientErrors: 2,
+          queryPr: async () => {
+            restAttempt += 1
+            if (restAttempt >= 2) throw new Error('HTTP 502 Bad Gateway')
+            return {
+              number: 180,
+              state: 'OPEN',
+              headRefOid: HEAD_SHA,
+              baseRefName: 'main',
+              statusCheckRollup: [{ name: 'Backend vet, build, and test', status: 'IN_PROGRESS', conclusion: null }],
+            }
+          },
+          readCheckRuns: async () => [
+            { name: 'Backend vet, build, and test', appId: 15368, status: 'IN_PROGRESS', conclusion: null },
+          ],
+          remote: {
+            readPr: async () =>
+              makePr({ autoMergeRequest: { enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' } }),
+            enableAutoMerge: async () => ({ enabledAt: '2026-12-27T13:30:00Z', mergeMethod: 'MERGE' }),
+          },
+        }),
+      ),
+    /502 Bad Gateway/,
+  )
+
+  assert.throws(() => parseArgs(['--pr', '180', '--auto', '--wait-checks']), /cannot be combined/)
+})

@@ -220,3 +220,46 @@ test('rescue-primary atomically moves tracked and untracked dirty files into a c
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('new auto-sweeps clean merged-branch worktrees and syncs primary main while preserving fresh and unmerged worktrees', () => {
+  const { root, bare, primary, ghBin } = setupRepo()
+  try {
+    // 1. A task merged via a --no-ff merge commit (non-first parent on origin/main)
+    assert.equal(runWt(primary, ghBin, ['new', 'merged-task', '--type', 'fix']).status, 0)
+    const mergedWt = join(primary, '.worktrees/merged-task')
+    writeFileSync(join(mergedWt, 'README.md'), 'base\nmerged\n')
+    git(mergedWt, 'add', 'README.md')
+    git(mergedWt, 'commit', '-m', 'fix: merged task')
+    git(mergedWt, 'push', '-u', 'origin', 'fix/merged-task')
+
+    const merger = join(root, 'merger')
+    execFileSync('git', ['clone', bare, merger], { encoding: 'utf8' })
+    git(merger, 'config', 'user.name', 'Merger Bot')
+    git(merger, 'config', 'user.email', 'merger@example.com')
+    git(merger, 'checkout', 'main')
+    git(merger, 'merge', '--no-ff', 'origin/fix/merged-task', '-m', 'Merge pull request #90')
+    git(merger, 'push', 'origin', 'main')
+    const remoteMainSha = git(merger, 'rev-parse', 'HEAD')
+
+    // 2. A fresh uncommitted worktree sitting directly at an older mainline commit
+    assert.equal(runWt(primary, ghBin, ['new', 'fresh-idle', '--type', 'feat', '--no-sweep']).status, 0)
+    const freshWt = join(primary, '.worktrees/fresh-idle')
+
+    // 3. A dirty unmerged worktree
+    assert.equal(runWt(primary, ghBin, ['new', 'dirty-wip', '--type', 'fix', '--no-sweep']).status, 0)
+    const dirtyWt = join(primary, '.worktrees/dirty-wip')
+    writeFileSync(join(dirtyWt, 'WIP.md'), 'work in progress\n')
+
+    // Running `new` for the next task sweeps only `merged-task` and fast-forwards primary main.
+    const nextRes = runWt(primary, ghBin, ['new', 'next-task', '--type', 'feat'])
+    assert.equal(nextRes.status, 0, nextRes.stderr)
+    assert.equal(existsSync(mergedWt), false)
+    assert.equal(git(primary, 'branch', '--list', 'fix/merged-task'), '')
+    assert.equal(git(primary, 'rev-parse', 'HEAD'), remoteMainSha)
+    assert.equal(existsSync(freshWt), true)
+    assert.equal(existsSync(dirtyWt), true)
+    assert.equal(existsSync(join(primary, '.worktrees/next-task')), true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
