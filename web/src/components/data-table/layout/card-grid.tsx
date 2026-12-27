@@ -85,6 +85,7 @@ export interface DataTableCardGridProps<TData> {
    * Responsive grid className override. Defaults to a 1/2/3-column grid.
    */
   gridClassName?: string
+  listLabel?: string
   /** Stable key prefix for skeleton cards. */
   skeletonKeyPrefix?: string
 }
@@ -175,7 +176,11 @@ export function DataTableCardGrid<TData>(props: DataTableCardGridProps<TData>) {
   }
 
   return (
-    <div className={props.gridClassName ?? DEFAULT_GRID_CLASSNAME}>
+    <div
+      className={props.gridClassName ?? DEFAULT_GRID_CLASSNAME}
+      role={props.listLabel ? 'list' : undefined}
+      aria-label={props.listLabel}
+    >
       {rows.map((row) => {
         const key = props.getRowKey ? props.getRowKey(row) : row.id
         const isSelected = row.getIsSelected()
@@ -183,6 +188,7 @@ export function DataTableCardGrid<TData>(props: DataTableCardGridProps<TData>) {
           <div
             key={key}
             data-slot='data-table-card'
+            role={props.listLabel ? 'listitem' : undefined}
             data-state={isSelected ? 'selected' : undefined}
             className={cn(
               'rounded-lg border bg-(--data-table-card-bg,var(--table-row)) px-3 py-2.5 transition-[background-color,border-color] duration-150 data-[state=selected]:[--data-table-card-bg:color-mix(in_oklch,var(--primary)_7%,var(--table-row))] data-[state=selected]:border-primary/40',

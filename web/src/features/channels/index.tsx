@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Settings2 } from 'lucide-react'
+import type { FocusEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -37,6 +38,33 @@ import { ChannelsDialogs } from './components/channels-dialogs'
 import { ChannelsPrimaryButtons } from './components/channels-primary-buttons'
 import { ChannelsProvider } from './components/channels-provider'
 import { ChannelsTable } from './components/channels-table'
+
+import './channels.css'
+
+// Browser focus scrolling doesn't account for the sticky actions column.
+function keepTableFocusVisible({
+  currentTarget,
+  target,
+}: FocusEvent<HTMLDivElement>) {
+  if (!currentTarget.contains(target) || !target.matches(':focus-visible')) {
+    return
+  }
+  const cell = target.closest('td,th')
+  if (!cell || cell.getAttribute('data-column-id') === 'actions') return
+
+  const table = cell.closest('table')
+  const scroller = table?.parentElement
+  const actions = table?.querySelector('th[data-column-id=actions]')
+  if (!scroller || !actions || scroller.scrollWidth <= scroller.clientWidth) {
+    return
+  }
+
+  const bounds = target.getBoundingClientRect()
+  const left = scroller.getBoundingClientRect().left + 4
+  const right = actions.getBoundingClientRect().left - 4
+  if (bounds.right > right) scroller.scrollLeft += bounds.right - right
+  else if (bounds.left < left) scroller.scrollLeft -= left - bounds.left
+}
 
 export function Channels() {
   const { t } = useTranslation()
@@ -84,8 +112,11 @@ export function Channels() {
 
   return (
     <ChannelsProvider>
-      {/* Let the shared header wrap at the title's natural width before truncating it. */}
-      <div className='contents [--channel-target:max(2.25rem,var(--spacing)*8)] [&_div:has(>[data-channel-actions])]:max-w-full [&_div:has(>h2>[data-channel-title])]:basis-auto [@media(max-width:640px)]:[--channel-target:max(2.75rem,var(--spacing)*11)]'>
+      <div
+        data-channel-page
+        className='contents'
+        onFocusCapture={keepTableFocusVisible}
+      >
         <SectionPageLayout fixedContent>
           <SectionPageLayout.Title>
             <span

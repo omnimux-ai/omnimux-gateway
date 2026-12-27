@@ -146,10 +146,10 @@ export function NumericSpinnerInput({
   const atMax = max !== undefined && Number(localValue) >= max
 
   const stepButtonClass = cn(
-    'text-muted-foreground/0 group-hover/spinner:text-muted-foreground group-focus-within/spinner:text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 max-sm:text-muted-foreground max-sm:disabled:opacity-30',
-    isCard ? 'size-(--step-size)' : 'h-7 w-6 max-sm:h-11 max-sm:w-11'
+    'size-(--channel-target) text-muted-foreground/0 group-hover/spinner:text-muted-foreground group-focus-within/spinner:text-muted-foreground focus-visible:ring-ring flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 max-sm:text-muted-foreground max-sm:disabled:opacity-30',
+    isCard && 'text-muted-foreground'
   )
-  const cardValueSize = 'h-(--step-size) w-[3.25rem] shrink-0'
+  const cardValueSize = 'h-(--channel-target) w-[3.25rem] shrink-0'
 
   return (
     <div className={cn('inline-flex items-center', className)}>
@@ -159,9 +159,7 @@ export function NumericSpinnerInput({
         onBlur={handleControlBlur}
         className={cn(
           'group/spinner border-input inline-flex items-center gap-0 rounded-md border transition-colors',
-          isCard
-            ? '[--step-size:2.25rem] max-sm:[--step-size:2.75rem]'
-            : 'h-7 max-sm:h-auto',
+          isCard && 'bg-muted focus-within:border-ring border-transparent',
           !disabled && 'hover:bg-muted/60',
           editing && 'bg-muted/60 ring-primary/30 ring-1'
         )}
@@ -194,7 +192,7 @@ export function NumericSpinnerInput({
             onKeyDown={handleKeyDown}
             className={cn(
               'bg-transparent text-center font-mono text-sm outline-none max-sm:text-base',
-              isCard ? cardValueSize : 'h-7 w-10 max-sm:h-11 max-sm:w-11'
+              isCard ? cardValueSize : 'h-(--channel-target) w-12'
             )}
             autoFocus
           />
@@ -210,7 +208,7 @@ export function NumericSpinnerInput({
               'focus-visible:ring-ring cursor-text truncate text-center font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2',
               isCard
                 ? cardValueSize
-                : 'h-7 min-w-8 max-w-16 px-1 max-sm:h-11 max-sm:min-w-11',
+                : 'h-(--channel-target) min-w-12 max-w-16 px-1',
               isCard && localValue.length === 6 && 'text-[14px]',
               isCard && localValue.length > 6 && 'text-[12px]',
               disabled && 'cursor-default opacity-50'

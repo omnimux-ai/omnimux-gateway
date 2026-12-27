@@ -1,0 +1,173 @@
+/* The shared shell stays mounted between routes. Scope its changes to the list. */
+body:has([data-channel-page]) {
+  --channel-target: max(2.25rem, var(--spacing) * 8);
+
+  /* Match the table's inclusive mobile breakpoint. */
+  @media (max-width: 640px) {
+    --channel-target: max(2.75rem, var(--spacing) * 11);
+  }
+}
+
+[data-slot='sidebar-wrapper']:has([data-channel-page]) {
+  & > a,
+  & > header :is(a, button) {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+  }
+  @media (max-width: 640px) {
+    & > a,
+    & > header :is(a, button) {
+      min-height: 2.75rem;
+      min-width: 2.75rem;
+    }
+  }
+
+  & .transition-all {
+    transition-property:
+      background-color, border-color, color, box-shadow, opacity, translate,
+      transform;
+  }
+
+  & [data-slot='sidebar-group-label'] {
+    font-weight: 400;
+  }
+
+  & [data-slot='sidebar-inset'] {
+    box-shadow: none;
+  }
+
+  /* Grow the rail towards the page without covering either adjacent control. */
+  @media (min-width: 48rem) {
+    & [data-slot='sidebar'][data-variant='inset'][data-side='left'] {
+      /* Expanded links already use one spacing unit of the gap for taps. */
+      &[data-state='expanded'] [data-sidebar='menu-button'] {
+        min-height: calc(2.25rem - var(--spacing));
+      }
+      &[data-state='collapsed'] [data-sidebar='menu-button'] {
+        min-width: 2.25rem;
+        min-height: 2.25rem;
+        justify-content: center;
+        margin-inline-start: min(0px, calc(var(--spacing) * 8 - 2.25rem));
+      }
+
+      & [data-slot='sidebar-rail'] {
+        width: 2.25rem;
+        right: -2.625rem;
+
+        &::after {
+          margin-inline-start: -0.375rem;
+        }
+      }
+
+      & ~ [data-slot='sidebar-inset'] {
+        margin-inline-start: 0.75rem;
+      }
+
+      &[data-state='collapsed'] ~ [data-slot='sidebar-inset'] {
+        margin-inline-start: calc(0.75rem + var(--spacing) * 2);
+      }
+    }
+  }
+}
+
+[data-channel-page] {
+  /* Wrap the shared header at the title's natural width before truncation. */
+  & div:has(> h2 > [data-channel-title]) {
+    flex-basis: auto;
+  }
+  & div:has(> [data-channel-actions]) {
+    max-width: 100%;
+  }
+
+  &
+    :is(
+      button,
+      input:not([type='hidden'], [aria-hidden]),
+      [data-channel-title] a
+    ) {
+    min-height: var(--channel-target);
+    min-width: var(--channel-target);
+  }
+
+  & .channel-filters[data-slot='collapsible'] {
+    border: 0;
+    padding-inline: 0;
+    background: transparent;
+  }
+  & .channel-filters [role='group']:has(button[aria-pressed]) {
+    height: auto;
+  }
+
+  & [data-slot='data-table-card'] {
+    --data-table-card-bg: color-mix(
+      in oklab,
+      var(--foreground) 4%,
+      var(--background)
+    );
+    padding: 0.875rem;
+    border: 0;
+    border-radius: 0.625rem;
+
+    &[data-state='selected'] {
+      --data-table-card-bg: color-mix(
+        in oklab,
+        var(--primary) 15%,
+        var(--background)
+      );
+      box-shadow: inset 3px 0 var(--primary);
+    }
+
+    & :is(dd, [data-slot='status-badge']):not([data-slot='provider-badge'] *) {
+      font-weight: 400;
+    }
+  }
+
+  & table {
+    & th button {
+      margin: 0;
+    }
+    & :is(td, [data-slot='status-badge']) {
+      font-weight: 400;
+    }
+    & [data-column-id='status'] .text-success {
+      color: var(--foreground);
+    }
+    & [data-column-id='group'] .text-info {
+      color: var(--muted-foreground);
+    }
+  }
+
+  & [data-slot='page-footer'] nav {
+    overflow: visible;
+
+    & > div {
+      flex-wrap: wrap;
+      justify-content: end;
+    }
+    & :is(p, div) {
+      font-weight: 400;
+    }
+  }
+}
+
+/* The shared mobile toolbar sets an important density-scaled minimum in this layer. */
+@layer utilities {
+  [data-channel-page] .channel-filters button {
+    min-height: var(--channel-target) !important;
+  }
+}
+
+/* Base UI mounts popups outside the page. Match only an open list trigger. */
+body:has([data-channel-page] [data-popup-open][aria-expanded='true']) {
+  & [data-slot='dropdown-menu-content'] [role^='menuitem'],
+  & [data-slot='select-item'],
+  &
+    [data-slot='popover-content']
+    :is([data-slot='command-input'], [data-slot='command-item']) {
+    min-height: var(--channel-target);
+  }
+
+  & [data-slot='command-input-wrapper'] [data-slot='input-group'] {
+    min-height: calc(var(--channel-target) + 2px);
+  }
+}

@@ -24,7 +24,13 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -168,6 +174,40 @@ it('opens the named channel menu by keyboard and returns focus on Escape', async
   expect(await screen.findByRole('menu')).toBeVisible()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(trigger).toHaveFocus())
+})
+
+it('shares the Sort by ID setting between the keyboard switch and the More actions menu', async () => {
+  const user = userEvent.setup()
+  await renderChannelsPage(() => Promise.resolve())
+  const sortSwitch = screen.getByRole('switch', { name: 'Sort by ID' })
+  expect(sortSwitch).toHaveAttribute('type', 'button')
+  expect(sortSwitch).toHaveAttribute('aria-checked', 'false')
+
+  sortSwitch.focus()
+  await user.keyboard('{Enter}')
+  expect(sortSwitch).toHaveAttribute('aria-checked', 'true')
+
+  await user.click(screen.getByRole('button', { name: 'More actions' }))
+  const menuItem = await screen.findByRole('menuitemcheckbox', {
+    name: 'Sort by ID',
+    checked: true,
+  })
+  await user.click(menuItem)
+  expect(sortSwitch).toHaveAttribute('aria-checked', 'false')
+
+  await user.keyboard('{Escape}')
+  sortSwitch.focus()
+  await user.keyboard(' ')
+  expect(sortSwitch).toHaveAttribute('aria-checked', 'true')
+})
+
+it('exposes channel cards as a named list with a heading for each channel', async () => {
+  await renderChannelsPage(() => Promise.resolve())
+  const list = screen.getByRole('list', { name: 'Channels' })
+  const card = within(list).getByRole('listitem')
+  expect(
+    within(card).getByRole('heading', { level: 3, name: 'prod' })
+  ).toBeVisible()
 })
 
 it.each([
