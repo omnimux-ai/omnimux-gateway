@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import en from '@/i18n/locales/en.json'
+import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -60,7 +61,7 @@ async function renderLinks(lng = 'en') {
   await i18n.init({
     lng,
     fallbackLng: 'en',
-    resources: { en },
+    resources: { en, zh },
     interpolation: { escapeValue: false },
   })
   const client = new QueryClient({
@@ -73,9 +74,9 @@ async function renderLinks(lng = 'en') {
   )
   const { result } = renderHook(() => useTopNavLinks(), { wrapper })
   await waitFor(() => {
-    expect(
-      result.current.some((link) => link.href === '/influencer')
-    ).toBe(true)
+    expect(result.current.some((link) => link.href === '/influencer')).toBe(
+      true
+    )
   })
   return result
 }
@@ -99,18 +100,24 @@ describe('Top navigation influencer entry', () => {
 })
 
 describe('Top navigation for a signed-in visitor', () => {
-  test('keeps the create entry as the only destination', async () => {
-    useAuthStore.getState().auth.setUser({ id: 1, username: 'ops', role: 1 })
-    try {
-      const result = await renderLinks()
+  test.each([
+    ['en', 'Workspace'],
+    ['zh', '工作台'],
+  ])(
+    'keeps the workspace entry as the only destination in %s',
+    async (lng, expectedTitle) => {
+      useAuthStore.getState().auth.setUser({ id: 1, username: 'ops', role: 1 })
+      try {
+        const result = await renderLinks(lng)
 
-      expect(result.current).toEqual([
-        { title: en.translation['Create Video'], href: '/influencer' },
-      ])
-    } finally {
-      useAuthStore.getState().auth.setUser(null)
+        expect(result.current).toEqual([
+          { title: expectedTitle, href: '/influencer' },
+        ])
+      } finally {
+        useAuthStore.getState().auth.setUser(null)
+      }
     }
-  })
+  )
 })
 
 describe('Top navigation docs entry', () => {
@@ -118,20 +125,19 @@ describe('Top navigation docs entry', () => {
     ['en', 'https://docs.omnimux.ai', 'https://docs.omnimux.ai/en/quickstart'],
     ['en', 'https://docs.omnimux.ai/', 'https://docs.omnimux.ai/en/quickstart'],
     ['zh', 'https://docs.omnimux.ai', 'https://docs.omnimux.ai/zh/quickstart'],
-    ['zh-TW', 'https://docs.omnimux.ai', 'https://docs.omnimux.ai/zh/quickstart'],
+    [
+      'zh-TW',
+      'https://docs.omnimux.ai',
+      'https://docs.omnimux.ai/zh/quickstart',
+    ],
     ['ja', 'https://docs.omnimux.ai', 'https://docs.omnimux.ai/en/quickstart'],
-  ])(
-    'in %s a bare docs root %s opens %s',
-    async (lng, docsLink, expected) => {
-      stubStatus({ system_name: 'OmniMux', docs_link: docsLink })
-      const result = await renderLinks(lng)
-      await waitFor(() => {
-        expect(result.current.find((link) => link.external)?.href).toBe(
-          expected
-        )
-      })
-    }
-  )
+  ])('in %s a bare docs root %s opens %s', async (lng, docsLink, expected) => {
+    stubStatus({ system_name: 'OmniMux', docs_link: docsLink })
+    const result = await renderLinks(lng)
+    await waitFor(() => {
+      expect(result.current.find((link) => link.external)?.href).toBe(expected)
+    })
+  })
 
   test('keeps any other configured docs URL unchanged', async () => {
     stubStatus({

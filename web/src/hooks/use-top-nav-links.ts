@@ -79,7 +79,7 @@ export function useTopNavLinks(): TopNavLink[] {
   // Signed in, the header carries the one thing the workspace is for. Discovery
   // and reference pages stay reachable from the marketing site.
   if (isAuthed) {
-    return [{ title: t('Create Video'), href: '/influencer' }]
+    return [{ title: t('Workspace'), href: '/influencer' }]
   }
 
   const links: TopNavLink[] = []
