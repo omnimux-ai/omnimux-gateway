@@ -224,7 +224,7 @@ export function CharacterSlot(props: Props) {
                     <FadeInImage
                       src={item.previewUrl || item.url}
                       alt=''
-                      className='h-full w-full object-cover'
+                      className='h-full w-full object-contain object-center'
                     />
                     <Maximize2
                       className='inf-character-enlarge size-4'

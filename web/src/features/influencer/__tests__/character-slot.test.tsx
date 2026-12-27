@@ -297,6 +297,30 @@ describe('CharacterSlot', () => {
       screen.queryByRole('button', { name: /Add reference image/ })
     ).toBeNull()
   })
+
+  it('fits populated reference thumbnails proportionally and centered inside the slot', () => {
+    render(
+      <CharacterSlot
+        label='Character'
+        hint='Assets'
+        characters={[
+          { url: 'https://example.com/vertical.png', fileName: 'vertical.png' },
+        ]}
+        onOpenPicker={vi.fn()}
+        onRemoveCharacter={vi.fn()}
+        onPickDirectFiles={vi.fn()}
+      />
+    )
+
+    const previewBtn = screen.getByRole('button', {
+      name: 'Preview: vertical.png',
+    })
+    expect(previewBtn.closest('.inf-slot')).toBeInTheDocument()
+    const image = previewBtn.querySelector('img')
+    expect(image).not.toBeNull()
+    expect(image).toHaveClass('object-contain', 'object-center')
+    expect(image).not.toHaveClass('object-cover')
+  })
 })
 
 describe('CharacterPickerPanel', () => {
