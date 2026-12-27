@@ -295,9 +295,8 @@ it('opens all groups in table view by keyboard and returns focus on Escape', asy
   show.focus()
   await user.keyboard('{Enter}')
   const popup = await screen.findByRole('dialog', { name: 'All Groups' })
-  expect(
-    within(popup).getByRole('heading', { name: 'All Groups' })
-  ).toBeInTheDocument()
+  const heading = within(popup).getByRole('heading', { name: 'All Groups' })
+  await waitFor(() => expect(heading).toHaveFocus())
   expect(within(popup).getByText('vip B')).toBeVisible()
   expect(show).toHaveAttribute('aria-expanded', 'true')
 
@@ -323,9 +322,8 @@ it('shows the remaining models in table view after the Models column is enabled'
 
   await user.click(show)
   const popup = await screen.findByRole('dialog', { name: 'All Models' })
-  expect(
-    within(popup).getByRole('heading', { name: 'All Models' })
-  ).toBeInTheDocument()
+  const heading = within(popup).getByRole('heading', { name: 'All Models' })
+  await waitFor(() => expect(heading).toHaveFocus())
   expect(within(popup).getByText('model-3')).toBeVisible()
 })
 

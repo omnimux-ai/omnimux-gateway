@@ -167,6 +167,7 @@ function ChannelCardComponent({
                 <li key={g} className='flex max-w-full min-w-0'>
                   <GroupBadge
                     group={g}
+                    className='channel-list-value'
                     label={sensitiveVisible ? undefined : SENSITIVE_MASK}
                     size='sm'
                   />

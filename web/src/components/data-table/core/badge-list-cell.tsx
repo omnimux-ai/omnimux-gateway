@@ -57,6 +57,8 @@ export function BadgeListCell({
   popupTitle,
 }: BadgeListCellProps) {
   const { t } = useTranslation()
+  const titleRef = React.useRef<HTMLHeadingElement>(null)
+  const listId = React.useId()
   if (items.length === 0) {
     return <span className='text-muted-foreground text-xs'>-</span>
   }
@@ -84,9 +86,26 @@ export function BadgeListCell({
           >
             +{items.length - max}
           </PopoverTrigger>
-          <PopoverContent className='max-h-64 overflow-auto'>
-            {popupTitle && <PopoverTitle>{popupTitle}</PopoverTitle>}
-            <div className='flex flex-wrap gap-2'>{items}</div>
+          <PopoverContent
+            className='max-h-64 overflow-auto'
+            initialFocus={popupTitle ? titleRef : undefined}
+          >
+            {popupTitle && (
+              <PopoverTitle
+                ref={titleRef}
+                tabIndex={-1}
+                aria-describedby={listId}
+                className='shrink-0'
+              >
+                {popupTitle}
+              </PopoverTitle>
+            )}
+            <div
+              id={popupTitle ? listId : undefined}
+              className='flex flex-wrap gap-2'
+            >
+              {items}
+            </div>
           </PopoverContent>
         </Popover>
       </div>
