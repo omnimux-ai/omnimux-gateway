@@ -1174,6 +1174,7 @@ export function useChannelsColumns(
             <BadgeListCell
               expandable
               max={MAX_INLINE_BADGES}
+              popupLabel={t('All Models')}
               expandLabel={`${t('All Models')} (+${modelArray.length - MAX_INLINE_BADGES})`}
               items={modelArray.map((model) => (
                 <StatusBadge
@@ -1203,6 +1204,7 @@ export function useChannelsColumns(
             <BadgeListCell
               expandable
               max={MAX_INLINE_BADGES}
+              popupLabel={t('All Groups')}
               expandLabel={`${t('All Groups')} (+${groupArray.length - MAX_INLINE_BADGES})`}
               items={groupArray.map((g) => (
                 <GroupBadge
@@ -1346,7 +1348,7 @@ export function useChannelsColumns(
       {
         id: 'actions',
         header: () => t('Actions'),
-        cell: ({ row, table }) => {
+        cell: ({ row }) => {
           // Check if this is a tag row (has children)
           const isTagRow = isTagAggregateRow(row.original)
 
@@ -1360,21 +1362,11 @@ export function useChannelsColumns(
           }
 
           const channel = row.original
-          let menuLabel = t('Open menu')
-          if (sensitiveVisible) {
-            const name = channel.name.trim()
-            const duplicate = table
-              .getCoreRowModel()
-              .flatRows.some(
-                (other) =>
-                  other.id !== row.id &&
-                  !isTagAggregateRow(other.original) &&
-                  other.original.name.trim() === name
-              )
-            menuLabel = t('Actions for {{name}}', {
-              name: name && !duplicate ? name : `${name} #${channel.id}`.trim(),
-            })
-          }
+          const menuLabel = sensitiveVisible
+            ? t('Actions for {{name}}', {
+                name: `${channel.name.trim()} #${channel.id}`.trim(),
+              })
+            : t('Open menu')
 
           return <DataTableRowActions row={row} menuLabel={menuLabel} />
         },

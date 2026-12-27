@@ -39,6 +39,7 @@ interface BadgeListCellProps {
   tooltipClassName?: string
   expandable?: boolean
   expandLabel?: string
+  popupLabel?: string
 }
 
 /**
@@ -52,6 +53,7 @@ export function BadgeListCell({
   tooltipClassName,
   expandable = false,
   expandLabel,
+  popupLabel,
 }: BadgeListCellProps) {
   const { t } = useTranslation()
   if (items.length === 0) {
@@ -81,7 +83,10 @@ export function BadgeListCell({
           >
             +{items.length - max}
           </PopoverTrigger>
-          <PopoverContent className='max-h-64 overflow-auto'>
+          <PopoverContent
+            aria-label={popupLabel}
+            className='max-h-64 overflow-auto'
+          >
             <div className='flex flex-wrap gap-2'>{items}</div>
           </PopoverContent>
         </Popover>

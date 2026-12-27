@@ -217,21 +217,21 @@ it.each(['card', 'table'])(
     localStorage.setItem('channels:view-mode', view)
     await renderChannelsPage(
       () => Promise.resolve(),
-      [channel('prod'), channel('prod backup', 4), channel('prod', 5)]
+      [channel('prod'), channel('prod #3', 4), channel('prod', 5)]
     )
     const trigger = screen.getByRole('button', { name: 'Actions for prod #3' })
     expect(
       screen.getByRole('button', { name: 'Actions for prod #5' })
     ).toBeVisible()
-    const backup = screen.getByRole('button', {
-      name: 'Actions for prod backup',
+    const numbered = screen.getByRole('button', {
+      name: 'Actions for prod #3 #4',
     })
 
     trigger.focus()
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('menu')).toBeVisible()
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    expect(backup).toHaveAttribute('aria-expanded', 'false')
+    expect(numbered).toHaveAttribute('aria-expanded', 'false')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(trigger).toHaveFocus())
 
@@ -294,7 +294,7 @@ it('opens all groups in table view by keyboard and returns focus on Escape', asy
 
   show.focus()
   await user.keyboard('{Enter}')
-  const popup = await screen.findByRole('dialog')
+  const popup = await screen.findByRole('dialog', { name: 'All Groups' })
   expect(within(popup).getByText('vip B')).toBeVisible()
   expect(show).toHaveAttribute('aria-expanded', 'true')
 
@@ -320,7 +320,9 @@ it('shows the remaining models in table view after the Models column is enabled'
 
   await user.click(show)
   expect(
-    within(await screen.findByRole('dialog')).getByText('model-3')
+    within(await screen.findByRole('dialog', { name: 'All Models' })).getByText(
+      'model-3'
+    )
   ).toBeVisible()
 })
 
