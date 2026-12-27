@@ -215,6 +215,38 @@ func spanOverlaps(spans []byteSpan, start, end int) bool {
 	return false
 }
 
+func replaceInfluencerThinSheer(prompt string) (string, bool) {
+	if !strings.Contains(prompt, "薄透") {
+		return prompt, false
+	}
+	var out strings.Builder
+	pos := 0
+	changed := false
+	for {
+		rel := strings.Index(prompt[pos:], "薄透")
+		if rel < 0 {
+			out.WriteString(prompt[pos:])
+			break
+		}
+		idx := pos + rel
+		end := idx + len("薄透")
+		rest := prompt[end:]
+		// Preserve benign garment/makeup/optical compounds and keep 透视装 fail-closed for moderation.
+		if strings.HasPrefix(rest, "气") || strings.HasPrefix(rest, "明") || strings.HasPrefix(rest, "亮") || strings.HasPrefix(rest, "光") || strings.HasPrefix(rest, "视") {
+			out.WriteString(prompt[pos:end])
+		} else {
+			out.WriteString(prompt[pos:idx])
+			out.WriteString("轻柔")
+			changed = true
+		}
+		pos = end
+	}
+	if !changed {
+		return prompt, false
+	}
+	return out.String(), true
+}
+
 // NeutralizeInfluencerMotionPrompt deterministically replaces known high-risk
 // planner phrasing (such as exclusion-clause garment/mannequin terms and sensual
 // qualifiers) with neutral production wording.
@@ -226,6 +258,10 @@ func NeutralizeInfluencerMotionPrompt(prompt string) (string, []string) {
 			cleaned = strings.ReplaceAll(cleaned, rule.from, rule.to)
 			replaced = append(replaced, rule.from)
 		}
+	}
+	if next, changed := replaceInfluencerThinSheer(cleaned); changed {
+		cleaned = next
+		replaced = append(replaced, "薄透")
 	}
 	return cleaned, replaced
 }

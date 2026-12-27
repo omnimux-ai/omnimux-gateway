@@ -323,7 +323,84 @@ var (
 	influencerMotionStickerMotifs     = []string{"兔耳", "兔子", "猫耳", "熊耳", "蝴蝶结", "徽章", "爱心", "卡通", "昵称", "花字"}
 	influencerMotionGarmentNoPrefixes = []string{"无袖", "无领", "无肩", "无痕", "无框", "无缝"}
 	influencerMotionDupStickerSafeRe  = regexp.MustCompile(`无贴纸水印与多余贴片装饰(?:[，,；;、\s]*无贴纸水印与多余贴片装饰)+`)
+	influencerMotionNegationModifiers = `(?:任何|多余|明显|额外|繁复|夸张|闪亮|金属|金色|银色|白色|黑色|粉色|红色|彩色|珍珠|水钻|花朵|卡通|复古|简约|细小|大型|小型|长款|短款|细|粗|大|小|长|短)*`
+	influencerMotionAccessoryNouns    = `(?:耳饰|耳坠|耳环|耳钉|项链|颈链|吊坠|手镯|手链|腕饰|戒指|指环|发夹|发卡|发箍|头饰|胸针|配饰|饰品|饰物|首饰|墨镜|眼镜)`
+	influencerMotionPatternNouns      = `(?:刺绣|绣花|印花|花纹|暗纹|纹样|图案)`
+	influencerMotionAccessoryNounRe   = regexp.MustCompile(influencerMotionAccessoryNouns)
+	influencerMotionPatternNounRe     = regexp.MustCompile(influencerMotionPatternNouns)
+	influencerMotionNamedNegationRe   = regexp.MustCompile(
+		`(?:(?:严禁|禁止|避免)(?:佩戴|戴|出现|添补)|不佩戴|未佩戴|不戴|未戴|不凭空添补|不添补|(?:绝|毫|并|均)?无|不含|不带)` +
+			influencerMotionNegationModifiers +
+			`(?:` + influencerMotionPatternNouns + `|` + influencerMotionAccessoryNouns + `)` +
+			`(?:(?:[、与和及或]?|以及|等)` + influencerMotionNegationModifiers +
+			`(?:` + influencerMotionPatternNouns + `|` + influencerMotionAccessoryNouns + `|贴片|贴纸|装饰品|装饰))*`,
+	)
+	influencerMotionDupMixedSafeRe     = regexp.MustCompile(`纯色素面且保持素净留白(?:[，,；;、 \t]*纯色素面且保持素净留白)+`)
+	influencerMotionDupAccessorySafeRe = regexp.MustCompile(`保持素净留白(?:[，,；;、 \t]*保持素净留白)+`)
+	influencerMotionDupPatternSafeRe   = regexp.MustCompile(`纯色素面平整(?:[，,；;、 \t]*纯色素面平整)+`)
 )
+
+func isInfluencerMotionClosedClauseEnd(rest string) bool {
+	if rest == "" {
+		return true
+	}
+	for _, boundary := range []string{"，", ",", "。", "；", ";", "！", "!", "）", ")", "】", "」", "』", "\n", "\r", "且", "但", "并"} {
+		if strings.HasPrefix(rest, boundary) {
+			return true
+		}
+	}
+	return false
+}
+
+// sanitizeInfluencerMotionNamedNegations rewrites closed negative clauses naming
+// concrete accessories and/or garment patterns in a single pass into
+// positive-only wording so video models do not hallucinate negated items while
+// preserving mixed-category clauses, unlisted list tails, modifiers, and word boundaries.
+func sanitizeInfluencerMotionNamedNegations(prompt string) string {
+	var out strings.Builder
+	pos := 0
+	changed := false
+	for pos < len(prompt) {
+		loc := influencerMotionNamedNegationRe.FindStringIndex(prompt[pos:])
+		if loc == nil {
+			out.WriteString(prompt[pos:])
+			break
+		}
+		start := pos + loc[0]
+		end := pos + loc[1]
+		match := prompt[start:end]
+		if strings.HasPrefix(match, "无") && strings.HasSuffix(prompt[:start], "有") {
+			out.WriteString(prompt[pos : start+len("无")])
+			pos = start + len("无")
+			continue
+		}
+		if !isInfluencerMotionClosedClauseEnd(prompt[end:]) {
+			out.WriteString(prompt[pos:end])
+			pos = end
+			continue
+		}
+		hasPattern := influencerMotionPatternNounRe.MatchString(match)
+		hasAccessory := influencerMotionAccessoryNounRe.MatchString(match)
+		replacement := "保持素净留白"
+		switch {
+		case hasPattern && hasAccessory:
+			replacement = "纯色素面且保持素净留白"
+		case hasPattern:
+			replacement = "纯色素面平整"
+		}
+		out.WriteString(prompt[pos:start])
+		out.WriteString(replacement)
+		pos = end
+		changed = true
+	}
+	if !changed {
+		return prompt
+	}
+	cleaned := influencerMotionDupMixedSafeRe.ReplaceAllString(out.String(), "纯色素面且保持素净留白")
+	cleaned = influencerMotionDupPatternSafeRe.ReplaceAllString(cleaned, "纯色素面平整")
+	cleaned = influencerMotionDupAccessorySafeRe.ReplaceAllString(cleaned, "保持素净留白")
+	return cleaned
+}
 
 // sanitizeInfluencerMotionStickerNegations rewrites negative clauses that name
 // concrete sticker/motif shapes paired with an overlay noun into abstract
@@ -356,6 +433,7 @@ func GuardInfluencerMotionDepthPrompt(prompt string) (string, error) {
 	cleaned := strings.TrimSpace(prompt)
 	cleaned, _ = NeutralizeInfluencerMotionPrompt(cleaned)
 	cleaned = sanitizeInfluencerMotionStickerNegations(cleaned)
+	cleaned = sanitizeInfluencerMotionNamedNegations(cleaned)
 	if cleaned == "" || len([]rune(cleaned)) > 6000 {
 		return "", errors.New("motion depth prompt is empty or too long")
 	}
