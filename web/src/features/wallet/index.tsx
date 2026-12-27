@@ -24,14 +24,18 @@ import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
 
+import { getMonthlyUsageStat } from './api'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
+import { BalanceAlertCard } from './components/balance-alert-card'
+import { BalanceAlertDialog } from './components/dialogs/balance-alert-dialog'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
+import { RedeemCodeDialog } from './components/dialogs/redeem-code-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { RechargeFormCard } from './components/recharge-form-card'
-import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { SocialSeatsCard } from './components/social-seats-card'
+import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { DEFAULT_DISCOUNT_RATE, PAYMENT_TYPES } from './constants'
 import {
@@ -64,6 +68,10 @@ export function Wallet(props: WalletProps) {
   const { t } = useTranslation()
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
+  const [monthlyUsageQuota, setMonthlyUsageQuota] = useState<number | null>(
+    null
+  )
+  const [monthlyUsageLoading, setMonthlyUsageLoading] = useState(true)
   const [topupAmount, setTopupAmount] = useState(0)
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
@@ -76,6 +84,8 @@ export function Wallet(props: WalletProps) {
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
   const [billingDialogOpen, setBillingDialogOpen] = useState(false)
+  const [redeemDialogOpen, setRedeemDialogOpen] = useState(false)
+  const [alertDialogOpen, setAlertDialogOpen] = useState(false)
   const [redemptionCode, setRedemptionCode] = useState('')
   const [creemDialogOpen, setCreemDialogOpen] = useState(false)
   const [selectedCreemProduct, setSelectedCreemProduct] =
@@ -139,9 +149,36 @@ export function Wallet(props: WalletProps) {
     }
   }, [])
 
+  const fetchMonthlyUsage = useCallback(async () => {
+    try {
+      setMonthlyUsageLoading(true)
+      const now = new Date()
+      const monthStart = Math.floor(
+        new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000
+      )
+      const endTimestamp = Math.floor(now.getTime() / 1000)
+      const response = await getMonthlyUsageStat(monthStart, endTimestamp)
+      if (
+        response.success &&
+        response.data &&
+        typeof response.data.quota === 'number' &&
+        Number.isFinite(response.data.quota)
+      ) {
+        setMonthlyUsageQuota(response.data.quota)
+      } else {
+        setMonthlyUsageQuota(null)
+      }
+    } catch {
+      setMonthlyUsageQuota(null)
+    } finally {
+      setMonthlyUsageLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     fetchUser()
-  }, [fetchUser])
+    fetchMonthlyUsage()
+  }, [fetchUser, fetchMonthlyUsage])
 
   useEffect(() => {
     if (props.initialShowHistory) {
@@ -258,14 +295,13 @@ export function Wallet(props: WalletProps) {
   }
 
   // Handle redemption
-  const handleRedeem = async () => {
-    if (!redemptionCode) return
-
+  const handleRedeem = async (): Promise<boolean> => {
     const success = await redeemCode(redemptionCode)
     if (success) {
       setRedemptionCode('')
       await fetchUser()
     }
+    return success
   }
 
   // Handle transfer
@@ -344,20 +380,18 @@ export function Wallet(props: WalletProps) {
         <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
-            <WalletStatsCard user={user} loading={userLoading} />
-            <SocialSeatsCard />
+            <WalletStatsCard
+              user={user}
+              loading={userLoading}
+              monthlyUsageQuota={monthlyUsageQuota}
+              monthlyUsageLoading={monthlyUsageLoading}
+              onOpenBilling={() => setBillingDialogOpen(true)}
+              onOpenRedeem={() => setRedeemDialogOpen(true)}
+              redemptionEnabled={topupInfo?.enable_redemption !== false}
+            />
 
-            <div className='flex flex-col gap-4'>
-              {showSubscriptionPanel ? (
-                <SubscriptionPlansCard
-                  topupInfo={topupInfo}
-                  onAvailabilityChange={handleSubscriptionAvailabilityChange}
-                  userQuota={user?.quota}
-                  onPurchaseSuccess={fetchUser}
-                />
-              ) : null}
-
-              <div id='wallet-add-funds' className='scroll-mt-4'>
+            <div className='grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]'>
+              <div id='wallet-add-funds' className='min-w-0 scroll-mt-4'>
                 <RechargeFormCard
                   topupInfo={topupInfo}
                   presetAmounts={presetAmounts}
@@ -371,15 +405,9 @@ export function Wallet(props: WalletProps) {
                   onPaymentMethodChange={handlePaymentMethodChange}
                   onPurchase={handleDirectPurchase}
                   paymentLoading={paymentLoading}
-                  redemptionCode={redemptionCode}
-                  onRedemptionCodeChange={setRedemptionCode}
-                  onRedeem={handleRedeem}
-                  redeeming={redeeming}
-                  topupLink={topupInfo?.topup_link}
                   loading={topupLoading}
                   priceRatio={(status?.price as number) || 1}
                   usdExchangeRate={effectiveUsdExchangeRate}
-                  onOpenBilling={() => setBillingDialogOpen(true)}
                   creemProducts={topupInfo?.creem_products}
                   enableCreemTopup={topupInfo?.enable_creem_topup}
                   onCreemProductSelect={handleCreemProductSelect}
@@ -392,17 +420,35 @@ export function Wallet(props: WalletProps) {
                   }
                 />
               </div>
+
+              <aside className='flex min-w-0 flex-col gap-4'>
+                <AffiliateRewardsCard
+                  user={user}
+                  affiliateLink={affiliateLink}
+                  onTransfer={() => setTransferDialogOpen(true)}
+                  complianceConfirmed={
+                    topupInfo?.payment_compliance_confirmed !== false
+                  }
+                  loading={affiliateLoading}
+                />
+                <BalanceAlertCard
+                  userSetting={user?.setting}
+                  loading={userLoading}
+                  onOpenAlert={() => setAlertDialogOpen(true)}
+                />
+              </aside>
             </div>
 
-            <AffiliateRewardsCard
-              user={user}
-              affiliateLink={affiliateLink}
-              onTransfer={() => setTransferDialogOpen(true)}
-              complianceConfirmed={
-                topupInfo?.payment_compliance_confirmed !== false
-              }
-              loading={affiliateLoading}
-            />
+            <SocialSeatsCard />
+
+            {showSubscriptionPanel ? (
+              <SubscriptionPlansCard
+                topupInfo={topupInfo}
+                onAvailabilityChange={handleSubscriptionAvailabilityChange}
+                userQuota={user?.quota}
+                onPurchaseSuccess={fetchUser}
+              />
+            ) : null}
           </div>
         </SectionPageLayout.Content>
       </SectionPageLayout>
@@ -439,6 +485,23 @@ export function Wallet(props: WalletProps) {
         onConfirm={handleCreemConfirm}
         product={selectedCreemProduct}
         processing={creemProcessing}
+      />
+
+      <RedeemCodeDialog
+        open={redeemDialogOpen}
+        onOpenChange={setRedeemDialogOpen}
+        redemptionCode={redemptionCode}
+        onRedemptionCodeChange={setRedemptionCode}
+        onRedeem={handleRedeem}
+        redeeming={redeeming}
+        topupLink={topupInfo?.topup_link}
+      />
+
+      <BalanceAlertDialog
+        open={alertDialogOpen}
+        onOpenChange={setAlertDialogOpen}
+        userSetting={user?.setting}
+        onSaved={fetchUser}
       />
     </>
   )
