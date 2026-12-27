@@ -1105,7 +1105,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .influencer-page .inf-character-slot .inf-character-image {
   overflow: hidden;
-  background: var(--inf-surface-soft);
+  background: var(--surface-media-dark);
 }
 .influencer-page .inf-character-slot .inf-character-add {
   background: var(--inf-surface-soft);
@@ -1292,7 +1292,9 @@ For commercial licensing, please contact support@quantumnous.com
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  object-position: center;
+  background: var(--surface-media-dark);
 }
 
 /* A chosen template has no file to preview, but the slot must not look empty. */
@@ -2204,7 +2206,10 @@ For commercial licensing, please contact support@quantumnous.com
   flex: none;
   width: 88px;
   height: 88px;
-  object-fit: cover;
+  object-fit: contain;
+  object-position: center;
+  background: var(--surface-media-dark);
+  border: 1px solid var(--inf-line);
   border-radius: 8px;
 }
 .influencer-page .inf-reference-target {
@@ -2223,7 +2228,9 @@ For commercial licensing, please contact support@quantumnous.com
   flex: none;
   width: 58px;
   height: 78px;
-  object-fit: cover;
+  object-fit: contain;
+  object-position: center;
+  background: var(--surface-media-dark);
   border-radius: 8px;
   border: 1px solid var(--inf-line);
 }
