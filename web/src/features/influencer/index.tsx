@@ -37,6 +37,8 @@ import {
   deletePublishedPreset,
   fetchInfluencerOptions,
   fetchInfluencerTasks,
+  fetchExploreCatalog,
+  fetchExploreFeed,
   fetchPricing,
   fetchPublishedPresets,
   fetchTaxonomy,
@@ -45,6 +47,7 @@ import {
   type MultiViewSubmitBody,
 } from './api'
 import { BuilderPanel } from './components/builder-panel'
+import { BuilderReferencePicker } from './components/builder-reference-picker'
 import { CharacterModeSwitch } from './components/character-mode-switch'
 import { CharacterPickerPanel } from './components/character-picker-panel'
 import { ExploreHero } from './components/explore-hero'
@@ -569,6 +572,7 @@ export function InfluencerWorkbench() {
   const assetsRef = useRef<HTMLElement>(null)
   const upscaleAssetsRef = useRef<HTMLElement>(null)
   const stylingAssetsRef = useRef<HTMLDivElement>(null)
+  const [builderPickerOpen, setBuilderPickerOpen] = useState(false)
 
   const onSourceChange = useCallback((next: InfluencerSource) => {
     setSource(next)
@@ -580,8 +584,35 @@ export function InfluencerWorkbench() {
     writeExploreTab(next)
   }, [])
 
-  const motionPresets = useMemo(() => motionExplorePresets(), [])
-  const trendPresets = useMemo(() => communityTrendPresets(), [])
+  const liveExploreCatalogQ = useQuery({
+    queryKey: ['influencer-explore-catalog-web'],
+    queryFn: ({ signal }) => fetchExploreCatalog(signal),
+    staleTime: 5 * 60_000,
+    enabled: exploreTab === 'presets',
+    retry: 1,
+  })
+  const liveExploreFeedQ = useQuery({
+    queryKey: ['influencer-explore-feed-web'],
+    queryFn: ({ signal }) => fetchExploreFeed({ pageSize: 40 }, signal),
+    staleTime: 5 * 60_000,
+    enabled: exploreTab === 'trends',
+    retry: 1,
+  })
+
+  const motionPresets = useMemo(
+    () =>
+      liveExploreCatalogQ.data && liveExploreCatalogQ.data.presets.length > 0
+        ? liveExploreCatalogQ.data.presets
+        : motionExplorePresets(),
+    [liveExploreCatalogQ.data]
+  )
+  const trendPresets = useMemo(
+    () =>
+      liveExploreFeedQ.data && liveExploreFeedQ.data.items.length > 0
+        ? liveExploreFeedQ.data.items
+        : communityTrendPresets(),
+    [liveExploreFeedQ.data]
+  )
 
   const presets = useMemo(() => usablePresets(taxonomy), [taxonomy])
   // 自制条目排在静态竞品预设之前：管理员刚发布的形象应当第一眼可见。
@@ -1095,6 +1126,29 @@ export function InfluencerWorkbench() {
       }
     },
     [motion, workbenchMode, t]
+  )
+
+  const onSelectVideoTemplate = useCallback(
+    async (preset: MotionExplorePreset) => {
+      const applyId = ++motionApplyRequest.current
+      applyingCatalogMotion.current = true
+      try {
+        const accepted = await motion.setRemoteVideo(
+          preset.referenceVideoUrl ?? preset.videoUrl,
+          preset.title,
+          preset.videoUrl,
+          motion.mode,
+          preset.videoMetadata
+        )
+        if (!accepted || applyId !== motionApplyRequest.current) return
+        toast.success(t('Motion preset applied to the sidebar'))
+      } finally {
+        if (applyId === motionApplyRequest.current) {
+          applyingCatalogMotion.current = false
+        }
+      }
+    },
+    [motion, t]
   )
 
   const turnToMotionDisabledReason = (task: TaskRecord): string | undefined => {
@@ -1673,6 +1727,10 @@ export function InfluencerWorkbench() {
       uploading={builder.imageUploading}
       onPreviewImage={onPreviewImage}
       onBeforePick={beforeReferencePick}
+      onOpenPicker={() => {
+        if (!beforeReferencePick()) return
+        setBuilderPickerOpen(true)
+      }}
       onPick={(file) => {
         if (!referenceBusy) void builder.pickImage(file)
       }}
@@ -2058,6 +2116,32 @@ export function InfluencerWorkbench() {
           </div>
         </section>
 
+        {workbenchMode === 'image' && imageSubMode === 'design' ? (
+          <BuilderReferencePicker
+            open={builderPickerOpen}
+            anchorRef={builderRef}
+            selectedUrl={builder.state.imageUrl || undefined}
+            uploadedCharacters={uploadLibrary.images.map((item) => ({
+              url: item.url,
+              fileName: item.fileName,
+            }))}
+            historyItems={historyQ.items}
+            busy={referenceBusy}
+            hasMore={historyQ.hasMore}
+            isFetchingMore={historyQ.isFetchingMore}
+            loadMoreFailed={historyQ.loadMoreFailed}
+            onLoadMore={historyQ.loadMore}
+            onClose={() => setBuilderPickerOpen(false)}
+            onUploadFile={(file) => {
+              if (!referenceBusy) void builder.pickImage(file)
+            }}
+            onSelectUrl={(url) => {
+              if (!referenceBusy) builder.setImageUrl(url)
+            }}
+            onPreviewImage={onPreviewImage}
+          />
+        ) : null}
+
         {workbenchMode === 'image' && imageSubMode === 'styling' ? (
           <StylingReferencePicker
             target={stylingPickerTarget}
@@ -2130,6 +2214,7 @@ export function InfluencerWorkbench() {
             onDismissUpload={motion.dismissCharacterUpload}
             onToggleUrl={motion.toggleCharacter}
             onPreviewImage={onPreviewImage}
+            enableCloudTemplates
           />
         )}
         {workbenchMode === 'video' && (
@@ -2137,6 +2222,8 @@ export function InfluencerWorkbench() {
             anchorRef={assetsRef}
             open={motion.videoPickerOpen}
             onClose={motion.closeVideoPicker}
+            enableCloudTemplates
+            onSelectTemplateVideo={onSelectVideoTemplate}
             historyItems={historyQ.items.filter(
               (task) =>
                 !hiddenIds.has(task.task_id) &&

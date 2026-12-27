@@ -16,11 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2 } from 'lucide-react'
+import { Loader2, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  ReferenceTemplateBrowser,
+  useReferenceTemplateShuffleSeed,
+  type ReferenceTemplateSlot,
+} from '@/features/reference-templates'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { useAutoLoadMore } from '../hooks/use-auto-load-more'
@@ -35,6 +42,7 @@ import {
   taskAbsoluteImageUrl,
 } from '../lib/history'
 import { referenceImageTasks } from '../lib/reference-candidates'
+import { STYLING_REF_LABELS } from '../lib/styling'
 import type {
   MotionCharacterSource,
   PendingCharacterUpload,
@@ -48,11 +56,28 @@ import {
   type ReferenceFilter,
 } from './reference-picker-controls'
 import { ReferencePickerShell } from './reference-picker-shell'
+import { SegmentedToggle } from './segmented-toggle'
 
 import './character-assets.css'
 
 const EMPTY_UPLOADS: MotionCharacterSource[] = []
 const EMPTY_PENDING: PendingCharacterUpload[] = []
+const CLOUD_IMAGE_SLOTS: readonly ReferenceTemplateSlot[] = [
+  'costume',
+  'scene',
+  'hair',
+  'accessory',
+  'furniture',
+  'pose',
+  'animal',
+  'style',
+  'lighting',
+  'portrait',
+]
+const CLOUD_SLOT_LABELS: Record<ReferenceTemplateSlot, string> = {
+  ...STYLING_REF_LABELS,
+  portrait: 'Character reference',
+}
 
 interface Props {
   open: boolean
@@ -85,6 +110,8 @@ interface Props {
   description?: string
   /** Optional handler invoked when selecting an owned history image task by ID. */
   onSelectHistoryTask?: (task: TaskRecord, fallbackUrl: string) => void
+  /** Enables the cloud Reference templates tab alongside personal uploads/history. */
+  enableCloudTemplates?: boolean
 }
 
 /** Local uploads and generated images share one grid, with up to 30 selections. */
@@ -93,9 +120,16 @@ export function CharacterPickerPanel(props: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState<ReferenceFilter>('all')
+  const [sourceTab, setSourceTab] = useState<'assets' | 'templates'>('assets')
+  const [templateSlot, setTemplateSlot] =
+    useState<ReferenceTemplateSlot>('costume')
+  const [templateSearch, setTemplateSearch] = useState('')
   const [resolving, setResolving] = useState(false)
   const requestRef = useRef(0)
   const ownerId = useAuthStore((state) => state.auth.user?.id)
+  const shuffleSeed = useReferenceTemplateShuffleSeed(
+    props.open && Boolean(props.enableCloudTemplates)
+  )
   const uploads = useMemo(
     () =>
       filter === 'generated'
@@ -112,6 +146,9 @@ export function CharacterPickerPanel(props: Props) {
   useEffect(() => {
     requestRef.current += 1
     setResolving(false)
+    if (!props.open) {
+      setTemplateSearch('')
+    }
   }, [props.open])
 
   const candidateTasks = useMemo(
@@ -227,15 +264,38 @@ export function CharacterPickerPanel(props: Props) {
       })
   }
 
+  const showTemplatesTab =
+    Boolean(props.enableCloudTemplates) && sourceTab === 'templates'
+
   return (
     <ReferencePickerShell
       anchorRef={props.anchorRef}
       open={props.open}
       onClose={props.onClose}
+      wide={showTemplatesTab}
       busy={props.busy}
       hideBusyStatus
       headerContent={
-        <ReferencePickerTabs value={filter} onChange={setFilter} />
+        props.enableCloudTemplates ? (
+          <div className='inf-picker-head-group'>
+            <h3>{t('Select reference images')}</h3>
+            <SegmentedToggle
+              value={sourceTab}
+              onChange={setSourceTab}
+              ariaLabel={t('Source')}
+              options={[
+                { value: 'assets', label: t('My assets') },
+                { value: 'templates', label: t('Reference templates') },
+              ]}
+              className='inf-pill'
+            />
+            {sourceTab === 'assets' ? (
+              <ReferencePickerTabs value={filter} onChange={setFilter} />
+            ) : null}
+          </div>
+        ) : (
+          <ReferencePickerTabs value={filter} onChange={setFilter} />
+        )
       }
       title={t('Select reference images')}
       description={
@@ -257,67 +317,151 @@ export function CharacterPickerPanel(props: Props) {
         disabled={props.busy || atCapacity}
         onChange={handleFileChange}
       />
-      <div ref={gridRef} className='inf-character-grid'>
-        <ReferenceUploadCard
-          label={t('Upload local photo')}
-          disabled={props.busy || atCapacity}
-          onClick={() => {
-            setFilter('all')
-            fileInputRef.current?.click()
-          }}
-        />
-        {pendingUploads.map((upload) => (
-          <PendingUploadCard
-            key={upload.id}
-            upload={upload}
-            busy={props.busy}
-            onRetry={() => props.onRetryUpload?.(upload.id)}
-            onDismiss={() => props.onDismissUpload?.(upload.id)}
+      {showTemplatesTab ? (
+        <div className='flex flex-col gap-2.5'>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div
+              className='flex flex-wrap items-center gap-1.5'
+              role='tablist'
+              aria-label={t('Category')}
+            >
+              {CLOUD_IMAGE_SLOTS.map((slot) => {
+                const active = templateSlot === slot
+                return (
+                  <button
+                    key={slot}
+                    type='button'
+                    role='tab'
+                    aria-selected={active}
+                    onClick={() => setTemplateSlot(slot)}
+                    className={cn(
+                      'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                      active
+                        ? 'border-primary bg-primary/15 text-foreground'
+                        : 'border-border/70 text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {t(CLOUD_SLOT_LABELS[slot])}
+                  </button>
+                )
+              })}
+            </div>
+            <div className='relative w-full sm:w-44'>
+              <Search
+                className='text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2'
+                aria-hidden='true'
+              />
+              <Input
+                type='search'
+                value={templateSearch}
+                onChange={(event) => setTemplateSearch(event.target.value)}
+                placeholder={t('Search templates')}
+                aria-label={t('Search templates')}
+                className='h-8 pr-7 pl-8 text-xs'
+              />
+              {templateSearch ? (
+                <button
+                  type='button'
+                  aria-label={t('Clear search')}
+                  onClick={() => setTemplateSearch('')}
+                  className='text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2'
+                >
+                  <X className='size-3.5' aria-hidden='true' />
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <ReferenceTemplateBrowser
+            slot={templateSlot}
+            shuffleSeed={shuffleSeed}
+            selectedUrls={props.characters.map((item) => item.url)}
+            searchQuery={templateSearch}
+            hideSearchInput
+            onSearchReset={() => setTemplateSearch('')}
+            compact
+            onSelect={(selection) => {
+              const alreadySelected = selectedUrlSet.has(selection.url)
+              if (!alreadySelected && (props.busy || isFull)) return
+              props.onToggleUrl({
+                url: selection.url,
+                fileName: selection.title,
+              })
+            }}
           />
-        ))}
-        {sources.map(({ source, displayUrl, fallbackUrl, task }, index) => {
-          const url = source.url
-          const selectable =
-            url.startsWith('https://') ||
-            Boolean(props.onSelectHistoryTask && task?.task_id)
-          const selected =
-            selectedUrlSet.has(url) || selectedUrlSet.has(fallbackUrl)
-          return (
-            <PickerMediaCard
-              key={url}
-              title={source.fileName || t('Character')}
-              displaySrc={displayUrl}
-              fallbackSrc={fallbackUrl}
-              kind='image'
-              selected={selected}
-              priority={index < 8}
-              disabled={
-                props.busy || resolving || !selectable || (!selected && isFull)
-              }
-              unavailableTitle={t('No preview available')}
-              onSelect={() => selectSource(source, task, url, selected)}
-              onPreview={() => props.onPreviewImage?.(url)}
+        </div>
+      ) : (
+        <>
+          <div ref={gridRef} className='inf-character-grid'>
+            <ReferenceUploadCard
+              label={t('Upload local photo')}
+              disabled={props.busy || atCapacity}
+              onClick={() => {
+                setFilter('all')
+                fileInputRef.current?.click()
+              }}
             />
-          )
-        })}
-        {filter !== 'uploaded' && (props.hasMore || props.loadMoreFailed) ? (
-          <div ref={sentinelRef} className='inf-picker-sentinel' aria-hidden />
-        ) : null}
-      </div>
-      {filter !== 'uploaded' && (props.hasMore || props.loadMoreFailed) ? (
-        <Button
-          type='button'
-          variant='ghost'
-          className='inf-reference-picker-more'
-          disabled={props.isFetchingMore}
-          onClick={props.onLoadMore}
-        >
-          {props.isFetchingMore ? (
-            <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+            {pendingUploads.map((upload) => (
+              <PendingUploadCard
+                key={upload.id}
+                upload={upload}
+                busy={props.busy}
+                onRetry={() => props.onRetryUpload?.(upload.id)}
+                onDismiss={() => props.onDismissUpload?.(upload.id)}
+              />
+            ))}
+            {sources.map(({ source, displayUrl, fallbackUrl, task }, index) => {
+              const url = source.url
+              const selectable =
+                url.startsWith('https://') ||
+                Boolean(props.onSelectHistoryTask && task?.task_id)
+              const selected =
+                selectedUrlSet.has(url) || selectedUrlSet.has(fallbackUrl)
+              return (
+                <PickerMediaCard
+                  key={url}
+                  title={source.fileName || t('Character')}
+                  displaySrc={displayUrl}
+                  fallbackSrc={fallbackUrl}
+                  kind='image'
+                  selected={selected}
+                  priority={index < 8}
+                  disabled={
+                    props.busy ||
+                    resolving ||
+                    !selectable ||
+                    (!selected && isFull)
+                  }
+                  unavailableTitle={t('No preview available')}
+                  onSelect={() => selectSource(source, task, url, selected)}
+                  onPreview={() => props.onPreviewImage?.(url)}
+                />
+              )
+            })}
+            {filter !== 'uploaded' &&
+            (props.hasMore || props.loadMoreFailed) ? (
+              <div
+                ref={sentinelRef}
+                className='inf-picker-sentinel'
+                aria-hidden
+              />
+            ) : null}
+          </div>
+          {filter !== 'uploaded' && (props.hasMore || props.loadMoreFailed) ? (
+            <Button
+              type='button'
+              variant='ghost'
+              className='inf-reference-picker-more'
+              disabled={props.isFetchingMore}
+              onClick={props.onLoadMore}
+            >
+              {props.isFetchingMore ? (
+                <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+              ) : null}
+              {props.loadMoreFailed ? t('Retry loading more') : t('Load more')}
+            </Button>
           ) : null}
-          {props.loadMoreFailed ? t('Retry loading more') : t('Load more')}
-        </Button>
-      ) : null}
+        </>
+      )}
     </ReferencePickerShell>
   )
 }

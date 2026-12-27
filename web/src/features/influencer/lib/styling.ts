@@ -55,6 +55,8 @@ export const STYLING_REF_SLOTS: readonly StylingRefSlot[] = [
   'pose',
   'scene',
   'style',
+  'lighting',
+  'hair',
   'accessory',
   'furniture',
   'animal',
@@ -65,6 +67,8 @@ export const STYLING_REF_LABELS: Record<StylingRefSlot, string> = {
   pose: 'Pose',
   scene: 'Scene',
   style: 'Style reference',
+  lighting: 'Lighting',
+  hair: 'Hairstyle',
   accessory: 'Accessories',
   furniture: 'Furniture',
   animal: 'Animals',
@@ -342,9 +346,13 @@ export function stylingReferencesFromArray(
 ): Partial<Record<StylingRefSlot, StylingReferenceMeta>> {
   const out: Partial<Record<StylingRefSlot, StylingReferenceMeta>> = {}
   for (const item of list ?? []) {
-    if (item?.slot && item.url) {
-      out[item.slot] = item
-    }
+    if (!item?.slot || !item.url) continue
+    // Legacy history tasks stored lighting templates under slot "style".
+    const slot: StylingRefSlot =
+      item.slot === 'style' && item.template_id?.startsWith('shisei-light-')
+        ? 'lighting'
+        : item.slot
+    out[slot] = { ...item, slot }
   }
   return out
 }

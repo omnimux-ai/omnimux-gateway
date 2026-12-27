@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -625,4 +626,19 @@ func TestInfluencerImageFreezeIsolatedFromUserFileQuota(t *testing.T) {
 	require.ErrorContains(t, err, "内部文件配额已耗尽")
 	assert.Empty(t, driver.objects)
 	prepared.Discard()
+}
+
+func TestResolveInfluencerImageSourceExpiryRejectsUnownedManagedButAllowsCatalog(t *testing.T) {
+	original := imageFreezePNG(t, 2, 2, func(int, int) uint8 { return 255 })
+	driver, _, _ := imageFreezeEnvironment(t, original)
+	_ = driver
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://files.example")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	// Unowned managed path without active file or catalog entry remains denied.
+	_, err := ResolveInfluencerImageSourceExpiry(t.Context(), 41, "https://files.example/uploads/unowned.png")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no active owned file record")
 }

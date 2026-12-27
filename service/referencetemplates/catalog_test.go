@@ -972,3 +972,115 @@ func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
 	_, err = QueryCatalog(QueryFilter{})
 	require.Error(t, err)
 }
+
+func TestStyleLightingSplitAndFacetCleanup(t *testing.T) {
+	assert.True(t, ValidSlot(SlotHair))
+	assert.True(t, ValidSlot(SlotLighting))
+	assert.Contains(t, AllSlots, SlotHair)
+	assert.Contains(t, AllSlots, SlotLighting)
+
+	cat := &AssetCatalog{
+		Schema:  1,
+		Version: "split-v1",
+		Categories: []Category{
+			{ID: "style", ZH: "风格", EN: "Style"},
+			{ID: "lighting", ZH: "灯光", EN: "Lighting"},
+			{ID: "character", ZH: "角色", EN: "Character"},
+		},
+		Items: []Asset{
+			{
+				TemplateView: TemplateView{
+					ID:     "style-art-film",
+					Slot:   SlotStyle,
+					Title:  "35mm Film",
+					Facets: map[string]string{"style_kind": "art_style", "gender": "female", "category": "film_retro"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "style", SubCategory: "film_retro",
+				MediaType: "image", Revision: "rev1",
+				Usages: []string{"preview", "style"}, Surfaces: []string{"web", "app"},
+			},
+			{
+				TemplateView: TemplateView{
+					ID:     "shisei-light-l038",
+					Slot:   SlotLighting,
+					Title:  "Rembrandt",
+					Facets: map[string]string{"style_kind": "lighting", "category": "portrait_light"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "lighting", SubCategory: "portrait_light",
+				MediaType: "image", Revision: "rev2",
+				Usages: []string{"preview", "lighting", "style"}, Surfaces: []string{"web", "app"},
+			},
+			{
+				TemplateView: TemplateView{
+					ID:     "hair-layers",
+					Slot:   SlotHair,
+					Title:  "Butterfly Layers",
+					Facets: map[string]string{"gender": "female", "type": "long"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "character", SubCategory: "hair",
+				MediaType: "image", Revision: "rev3",
+				Usages: []string{"preview", "hair"}, Surfaces: []string{"web", "app"},
+			},
+		},
+	}
+	cat.buildViews()
+	web := cat.Surface("web")
+	require.NotNil(t, web)
+
+	// Public slot specs omit internal style_kind and single-value gender on non-pose/costume slots.
+	for _, spec := range web.Slots {
+		for _, group := range spec.Facets {
+			assert.NotEqual(t, "style_kind", group.Key, "slot %s leaked style_kind", spec.ID)
+			if spec.ID != SlotPose && spec.ID != SlotCostume {
+				assert.NotEqual(t, "gender", group.Key, "slot %s leaked single-value gender", spec.ID)
+			}
+		}
+	}
+
+	stylePage := web.Search(AssetFilter{Usage: "style"})
+	require.Len(t, stylePage.Items, 1)
+	assert.Equal(t, "style-art-film", stylePage.Items[0].ID)
+
+	lightPage := web.Search(AssetFilter{Usage: "lighting"})
+	require.Len(t, lightPage.Items, 1)
+	assert.Equal(t, "shisei-light-l038", lightPage.Items[0].ID)
+
+	// Legacy mobile callers explicitly requesting facet.style_kind=lighting still receive lighting rows.
+	legacyLightPage := web.Search(AssetFilter{
+		Usage:       "style",
+		QueryFilter: QueryFilter{Facets: map[string]string{"style_kind": "lighting"}},
+	})
+	require.Len(t, legacyLightPage.Items, 1)
+	assert.Equal(t, "shisei-light-l038", legacyLightPage.Items[0].ID)
+
+	hairPage := web.Search(AssetFilter{Usage: "hair"})
+	require.Len(t, hairPage.Items, 1)
+	assert.Equal(t, "hair-layers", hairPage.Items[0].ID)
+
+	// Pre-migration fallback: when no explicit SlotLighting items exist, usage=lighting maps legacy lighting styles.
+	legacyCat := &AssetCatalog{
+		Schema:  1,
+		Version: "legacy-v1",
+		Items: []Asset{
+			{
+				TemplateView: TemplateView{
+					ID:     "shisei-light-legacy",
+					Slot:   SlotStyle,
+					Title:  "Legacy Light",
+					Facets: map[string]string{"style_kind": "lighting", "category": "portrait_light"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "style", SubCategory: "portrait_light",
+				MediaType: "image", Revision: "revl",
+				Usages: []string{"preview", "style"}, Surfaces: []string{"web"},
+			},
+		},
+	}
+	legacyCat.buildViews()
+	legacyLightFallback := legacyCat.Surface("web").Search(AssetFilter{Usage: "lighting"})
+	require.Len(t, legacyLightFallback.Items, 1)
+	assert.Equal(t, "shisei-light-legacy", legacyLightFallback.Items[0].ID)
+}

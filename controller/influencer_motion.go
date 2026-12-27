@@ -1231,7 +1231,7 @@ var (
 // unmatched static assets and external/task-artifact origins pass through.
 func verifyManagedInfluencerImageFile(ctx context.Context, userID int, rawURL string) error {
 	trimmed := strings.TrimSpace(rawURL)
-	if _, _, isTrustedTpl := referencetemplates.IsTrustedTemplateAssetURL(trimmed); isTrustedTpl {
+	if _, _, isTrustedTpl := referencetemplates.IsTrustedTemplateAssetURL(trimmed); isTrustedTpl || referencetemplates.IsCatalogTemplateAssetURL(ctx, trimmed) {
 		return nil
 	}
 	driver := storage.GetStorageDriver()

@@ -1321,7 +1321,7 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context, surface service.Influenc
 		"default_view_mode":                    influencer.IdentityViewModePortrait,
 		"framings":                             []string{"closeup", "half_body", "full_body"},
 		"default_framing":                      "half_body",
-		"reference_slots":                      []string{"costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"},
+		"reference_slots":                      []string{"costume", "pose", "scene", "style", "lighting", "accessory", "furniture", "animal", "hair"},
 		"max_subject_images":                   maxStylingSubjectImages,
 		"max_reference_images":                 len(stylingAllowedRefSlots),
 		"retouch_supports_multiple_references": true,

@@ -18,6 +18,8 @@ var validSlotSet = map[Slot]int{
 	SlotAccessory: 6,
 	SlotFurniture: 7,
 	SlotAnimal:    8,
+	SlotHair:      9,
+	SlotLighting:  10,
 }
 
 var modalityOrder = map[string]int{
@@ -204,9 +206,13 @@ func defaultSlotSpecs() []SlotSpec {
 					Key:      "category",
 					LabelKey: "Category",
 					Options: []FacetOption{
+						{ID: "city", LabelKey: "City street"},
 						{ID: "nature", LabelKey: "Nature"},
-						{ID: "historical", LabelKey: "Heritage"},
 						{ID: "indoor", LabelKey: "Indoor"},
+						{ID: "travel", LabelKey: "Travel"},
+						{ID: "workplace", LabelKey: "Workplace"},
+						{ID: "leisure", LabelKey: "Leisure"},
+						{ID: "historical", LabelKey: "Heritage"},
 						{ID: "urban", LabelKey: "Urban"},
 						{ID: "studio", LabelKey: "Studio"},
 					},
@@ -216,6 +222,24 @@ func defaultSlotSpecs() []SlotSpec {
 		{
 			ID:            SlotStyle,
 			LabelKey:      "Style reference",
+			DefaultAspect: "3:4",
+			Facets: []FacetGroup{
+				{
+					Key:      "category",
+					LabelKey: "Category",
+					Options: []FacetOption{
+						{ID: "film_retro", LabelKey: "Film & retro"},
+						{ID: "editorial_photo", LabelKey: "Editorial photo"},
+						{ID: "anime_illustration", LabelKey: "Anime & illustration"},
+						{ID: "traditional_art", LabelKey: "Traditional art"},
+						{ID: "stylized_3d", LabelKey: "Stylized 3D"},
+					},
+				},
+			},
+		},
+		{
+			ID:            SlotLighting,
+			LabelKey:      "Lighting",
 			DefaultAspect: "3:4",
 			Facets: []FacetGroup{
 				{
@@ -232,6 +256,24 @@ func defaultSlotSpecs() []SlotSpec {
 			},
 		},
 		{
+			ID:            SlotHair,
+			LabelKey:      "Hairstyle",
+			DefaultAspect: "3:4",
+			Facets: []FacetGroup{
+				{
+					Key:      "type",
+					LabelKey: "Length",
+					Options: []FacetOption{
+						{ID: "long", LabelKey: "Long hair"},
+						{ID: "medium", LabelKey: "Medium hair"},
+						{ID: "short", LabelKey: "Short hair"},
+						{ID: "updo", LabelKey: "Updo"},
+						{ID: "braid", LabelKey: "Braided"},
+					},
+				},
+			},
+		},
+		{
 			ID:            SlotAccessory,
 			LabelKey:      "Accessories",
 			DefaultAspect: "1:1",
@@ -240,6 +282,10 @@ func defaultSlotSpecs() []SlotSpec {
 					Key:      "category",
 					LabelKey: "Category",
 					Options: []FacetOption{
+						{ID: "earring", LabelKey: "Earrings"},
+						{ID: "necklace", LabelKey: "Necklaces"},
+						{ID: "choker", LabelKey: "Chokers"},
+						{ID: "chinese_jewelry", LabelKey: "Chinese jewelry"},
 						{ID: "hat", LabelKey: "Hats"},
 						{ID: "bag", LabelKey: "Bags"},
 						{ID: "handheld", LabelKey: "Handheld"},
@@ -259,6 +305,11 @@ func defaultSlotSpecs() []SlotSpec {
 					Key:      "category",
 					LabelKey: "Category",
 					Options: []FacetOption{
+						{ID: "cafe_floral", LabelKey: "Cafe & floral"},
+						{ID: "retro_lifestyle", LabelKey: "Retro lifestyle"},
+						{ID: "streamer_bedroom", LabelKey: "Cozy desk"},
+						{ID: "studio_seating_ootd", LabelKey: "Studio seating"},
+						{ID: "talent_new_chinese", LabelKey: "New Chinese props"},
 						{ID: "seating", LabelKey: "Seating"},
 						{ID: "table", LabelKey: "Tables"},
 						{ID: "chinese_furn", LabelKey: "Chinese style"},
@@ -307,6 +358,11 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 		perKey := facetCounts[item.Slot]
 		facetKeys := make([]string, 0, len(item.Facets))
 		for key := range item.Facets {
+			// style_kind is an internal compatibility discriminator retained for
+			// legacy App query filters, never a public facet control.
+			if key == "style_kind" {
+				continue
+			}
 			facetKeys = append(facetKeys, key)
 		}
 		slices.Sort(facetKeys)
@@ -351,9 +407,10 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 	}
 
 	// Populate active counts and prune zero-count options/groups so filter rows
-	// never advertise empty filters.
+	// never advertise empty filters or redundant single-value gender facets.
 	for i := range slots {
 		perKey := facetCounts[slots[i].ID]
+		declaresGender := slots[i].ID == SlotPose || slots[i].ID == SlotCostume
 		filteredGroups := make([]FacetGroup, 0, len(slots[i].Facets))
 		for _, group := range slots[i].Facets {
 			valCounts := perKey[group.Key]
@@ -367,6 +424,9 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 				filteredOpts = append(filteredOpts, opt)
 			}
 			if len(filteredOpts) == 0 {
+				continue
+			}
+			if group.Key == "gender" && !declaresGender && len(filteredOpts) <= 1 {
 				continue
 			}
 			group.Options = filteredOpts
