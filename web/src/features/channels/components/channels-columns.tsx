@@ -21,9 +21,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
   ChevronRight,
   ListOrdered,
+  Minus,
   Shuffle,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -39,7 +41,6 @@ import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
 import { TruncatedText } from '@/components/truncated-text'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Tooltip,
   TooltipContent,
@@ -58,7 +59,7 @@ import {
   createServerError,
   translateServerText,
 } from '@/lib/server-error-message'
-import { truncateText } from '@/lib/utils'
+import { cn, truncateText } from '@/lib/utils'
 
 import { getCodexUsage, updateChannelBalance } from '../api'
 import {
@@ -619,6 +620,38 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   )
 }
 
+function ChannelSelectionCheckbox(props: {
+  label: string
+  checked: boolean | 'mixed'
+  onToggle: () => void
+}) {
+  return (
+    <Button
+      type='button'
+      role='checkbox'
+      aria-label={props.label}
+      aria-checked={props.checked}
+      variant='ghost'
+      size='icon'
+      className='size-(--channel-target) transition-colors'
+      onClick={props.onToggle}
+    >
+      <span
+        aria-hidden='true'
+        className={cn(
+          'flex size-4 items-center justify-center rounded-sm border',
+          props.checked
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-muted-foreground bg-background'
+        )}
+      >
+        {props.checked === true && <Check className='size-3.5' />}
+        {props.checked === 'mixed' && <Minus className='size-3.5' />}
+      </span>
+    </Button>
+  )
+}
+
 /**
  * Generate channels columns configuration
  */
@@ -642,17 +675,21 @@ export function useChannelsColumns(
         ? [
             {
               id: 'select',
-              header: ({ table }) => (
-                <Checkbox
-                  checked={table.getIsAllPageRowsSelected()}
-                  indeterminate={table.getIsSomePageRowsSelected()}
-                  onCheckedChange={(value) =>
-                    table.toggleAllPageRowsSelected(!!value)
-                  }
-                  aria-label={t('Select all')}
-                  className='max-sm:m-3.5 max-sm:after:-inset-4'
-                />
-              ),
+              header: ({ table }) => {
+                const allSelected = table.getIsAllPageRowsSelected()
+
+                return (
+                  <ChannelSelectionCheckbox
+                    label={t('Select all')}
+                    checked={
+                      table.getIsSomePageRowsSelected() ? 'mixed' : allSelected
+                    }
+                    onToggle={() =>
+                      table.toggleAllPageRowsSelected(!allSelected)
+                    }
+                  />
+                )
+              },
               cell: ({ row }) => {
                 const isTagRow = isTagAggregateRow(row.original)
 
@@ -662,18 +699,17 @@ export function useChannelsColumns(
                 }
 
                 return (
-                  <Checkbox
+                  <ChannelSelectionCheckbox
+                    label={t('Select row')}
                     checked={row.getIsSelected()}
-                    onCheckedChange={(value) => row.toggleSelected(!!value)}
-                    aria-label={t('Select row')}
-                    className='max-sm:m-3.5 max-sm:after:-inset-4'
+                    onToggle={() => row.toggleSelected()}
                   />
                 )
               },
               enableSorting: false,
               enableHiding: false,
               enableResizing: false,
-              size: 40,
+              size: 52,
             } satisfies ColumnDef<Channel>,
           ]
         : []),
@@ -749,7 +785,7 @@ export function useChannelsColumns(
                 <div className='flex max-w-full min-w-0 items-center gap-1.5'>
                   <TruncatedText
                     text={sensitiveVisible ? name : SENSITIVE_MASK}
-                    className='font-medium'
+                    className='text-[15px]! leading-snug font-medium!'
                     maxWidth='max-w-full'
                   />
                   {isPassThrough && (

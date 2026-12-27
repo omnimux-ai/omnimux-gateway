@@ -165,9 +165,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   return (
     <div
       className={cn(
-        '-ml-1.5 flex items-center gap-1 max-sm:ml-0 max-sm:gap-2 max-sm:[&>button]:size-11',
+        'flex flex-wrap items-center gap-1 max-sm:gap-2 max-sm:[&>button]:size-11',
         layout !== 'card' &&
-          'max-sm:grid max-sm:w-max max-sm:grid-cols-[auto_auto]'
+          'flex-nowrap max-sm:grid max-sm:w-max max-sm:grid-cols-[auto_auto]'
       )}
     >
       {layout !== 'card' && (
@@ -269,7 +269,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         >
           <MoreHorizontal aria-hidden='true' className='h-4 w-4' />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align='end' className='w-48'>
+        <DropdownMenuContent align='end' className='channel-menu w-48'>
           {layout === 'card' && (
             <DropdownMenuItem onClick={handleEdit}>
               {t('Edit')}

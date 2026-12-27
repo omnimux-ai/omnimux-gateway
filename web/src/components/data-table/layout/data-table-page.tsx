@@ -294,6 +294,8 @@ export type DataTablePageProps<TData> = {
    * Responsive grid className override for the card view.
    */
   cardGridClassName?: string
+  /** Opt into a named list for card results. */
+  cardListLabel?: string
 }
 
 /**
@@ -479,6 +481,7 @@ function renderMobile<TData>(
           emptyDescription={props.emptyDescription}
           emptyIcon={props.emptyIcon}
           renderCard={props.renderCard}
+          listLabel={props.cardListLabel}
           gridClassName={props.cardGridClassName ?? 'grid grid-cols-1 gap-3'}
           skeletonKeyPrefix={props.skeletonKeyPrefix}
           getRowKey={props.mobileProps?.getRowKey}
@@ -532,6 +535,7 @@ function renderDesktop<TData>(
           emptyDescription={props.emptyDescription}
           emptyIcon={props.emptyIcon}
           renderCard={props.renderCard}
+          listLabel={props.cardListLabel}
           gridClassName={props.cardGridClassName}
           skeletonKeyPrefix={props.skeletonKeyPrefix}
           getRowClassName={(row) =>

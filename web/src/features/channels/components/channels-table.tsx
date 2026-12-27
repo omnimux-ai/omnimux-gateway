@@ -442,7 +442,7 @@ export function ChannelsTable() {
       skeletonKeyPrefix='channel-skeleton'
       enableCardView
       mobileTouchTargets
-      tableHeaderClassName='max-sm:[&_button]:min-h-11'
+      cardListLabel={t('Channels')}
       viewModeStorageKey={CHANNELS_VIEW_MODE_STORAGE_KEY}
       renderCard={(row, { isSelected }) => (
         <ChannelCard row={row} isSelected={isSelected} />
@@ -451,8 +451,7 @@ export function ChannelsTable() {
       applyHeaderSize
       toolbarProps={{
         collapsibleOnMobile: true,
-        className:
-          '[&_:is(input[data-slot=input],button[data-slot=popover-trigger])]:min-h-(--channel-target)!',
+        className: 'channel-filters',
         searchPlaceholder: canSearchByKey
           ? t('Filter by name, ID, or key...')
           : t('Filter by name or ID...'),
@@ -501,7 +500,7 @@ export function ChannelsTable() {
                     size='icon'
                     onClick={() => setSensitiveVisible(!sensitiveVisible)}
                     aria-label={sensitiveVisible ? t('Hide') : t('Show')}
-                    className='text-muted-foreground hover:text-foreground size-(--channel-target)!'
+                    className='text-muted-foreground hover:text-foreground size-8'
                   />
                 }
               >

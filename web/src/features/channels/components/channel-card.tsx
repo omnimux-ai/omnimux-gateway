@@ -72,7 +72,8 @@ function ChannelCardComponent({
   const responseCell = renderCell('response_time')
   const testCell = renderCell('test_time')
 
-  const labelClass = 'text-muted-foreground text-[12px] font-medium select-none'
+  const labelClass =
+    'text-muted-foreground text-[12px] leading-normal select-none'
 
   const editorClass =
     'flex min-w-0 flex-wrap items-center justify-between gap-1 @min-[19rem]/channel-card:flex-col @min-[19rem]/channel-card:items-start'
@@ -92,14 +93,14 @@ function ChannelCardComponent({
         className='@container/channel-card flex min-w-0 flex-col gap-3'
       >
         {/* Row 1: selection + type, with status badge + actions menu */}
-        <div className='flex items-center justify-between gap-2 max-sm:flex-wrap'>
-          <div className='flex min-w-0 flex-1 items-center gap-2 max-sm:min-w-24'>
+        <div className='flex min-h-11 flex-wrap items-center justify-between gap-2 lg:min-h-12'>
+          <div className='flex min-w-0 flex-[1_1_135px] items-center gap-2'>
             {!isTagRow && selectCell && (
               <span className='shrink-0'>{selectCell}</span>
             )}
             <div className='min-w-0 overflow-hidden'>{typeCell}</div>
           </div>
-          <div className='flex shrink-0 items-center gap-1.5 max-sm:ms-auto max-sm:max-w-full max-sm:flex-wrap max-sm:justify-end'>
+          <div className='ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5'>
             {showStatusBadge && statusCell}
             {actionsCell}
           </div>
@@ -113,7 +114,13 @@ function ChannelCardComponent({
                   #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
                 </div>
               )}
-              {nameCell}
+              {isTagRow ? (
+                nameCell
+              ) : (
+                <div role='heading' aria-level={3}>
+                  {nameCell}
+                </div>
+              )}
             </div>
             <div className={editorClass}>
               <span className={labelClass}>{t('Priority')}</span>
