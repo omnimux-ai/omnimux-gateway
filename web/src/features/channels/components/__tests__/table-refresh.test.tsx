@@ -388,9 +388,9 @@ it.each([
       screen.getByRole('button', { name: 'More actions' }).focus()
       await user.tab({ shift: true })
       expect(
-        screen.getByRole('group', { name: 'Create Channel' })
+        screen.getByRole('group', { name: `Create Channel, ${reason}` })
       ).toHaveFocus()
-      expect(document.activeElement).toHaveAccessibleDescription(reason)
+      expect(document.activeElement).not.toHaveAccessibleDescription(reason)
       expect(
         await screen.findByText(reason, {
           selector: '[data-slot=tooltip-content]',

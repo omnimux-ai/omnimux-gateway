@@ -162,8 +162,11 @@ export function ChannelsPrimaryButtons() {
                 className='focus-visible:ring-ring inline-flex rounded-md focus-visible:ring-2 focus-visible:outline-none'
                 role={canEditSensitive ? undefined : 'group'}
                 tabIndex={canEditSensitive ? undefined : 0}
-                aria-label={canEditSensitive ? undefined : t('Create Channel')}
-                aria-describedby={canEditSensitive ? undefined : createReasonId}
+                aria-label={
+                  createDisabledReason
+                    ? `${t('Create Channel')}, ${createDisabledReason}`
+                    : undefined
+                }
               />
             }
           >
