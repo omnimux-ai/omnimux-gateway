@@ -85,12 +85,7 @@ export function BadgeListCell({
             +{items.length - max}
           </PopoverTrigger>
           <PopoverContent className='max-h-64 overflow-auto'>
-            {popupTitle && (
-              // Orca can announce a clipped heading as blank without an explicit name.
-              <PopoverTitle className='sr-only' aria-label={popupTitle}>
-                {popupTitle}
-              </PopoverTitle>
-            )}
+            {popupTitle && <PopoverTitle>{popupTitle}</PopoverTitle>}
             <div className='flex flex-wrap gap-2'>{items}</div>
           </PopoverContent>
         </Popover>
