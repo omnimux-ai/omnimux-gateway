@@ -444,6 +444,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/influencer/v1/billing/apple/verify":            accessTokenScopeRule("influencer_creation:write"),
 	"POST /api/influencer/v1/billing/apple/restore":           accessTokenScopeRule("influencer_creation:write"),
 	"GET /api/influencer/v1/billing/orders":                   accessTokenScopeRule("influencer_creation:read"),
+	"GET /api/influencer/styling/quick-picks":                 accessTokenScopeRule("influencer_creation:read"),
 	"GET /api/influencer/v1/explore/feed":                     accessTokenScopeRule("influencer_creation:read"),
 	"GET /api/influencer/v1/explore/search":                   accessTokenScopeRule("influencer_creation:read"),
 	"GET /api/influencer/v1/explore/search/hot":               accessTokenScopeRule("influencer_creation:read"),

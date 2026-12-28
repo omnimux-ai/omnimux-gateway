@@ -1894,5 +1894,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 	}
 	c.Set(ctxInfluencerRouting, routing)
 	applyInfluencerRoutingContext(c, routing)
-	acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, resolvedGroup, "/pg/images/edits", ActionInfluencerSheet, out, meta)
+	if acceptInfluencerCLIRequest(c, req.RequestID, payloadHash, resolvedGroup, "/pg/images/edits", ActionInfluencerSheet, out, meta) {
+		invalidateUserStylingQuickPicks(c.GetInt("id"))
+	}
 }

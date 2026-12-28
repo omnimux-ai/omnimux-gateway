@@ -142,6 +142,7 @@ describe('ReferenceTemplateBrowser', () => {
       revision: 'pose-r1',
       variant: 'depth',
       url: '/api/reference-templates/pose-stand-front/asset/depth',
+      thumbUrl: '/api/reference-templates/pose-stand-front/asset/depth',
       title: 'Front standing',
     })
 
@@ -312,6 +313,7 @@ describe('ReferenceTemplateBrowser', () => {
         revision: 'trench-r2',
         variant: 'default',
         url: 'https://files.omnimux.ai/test/costume-2.webp',
+        thumbUrl: 'https://files.omnimux.ai/test/costume-2.webp',
         title: '风衣套装',
       })
     } finally {
@@ -575,6 +577,7 @@ describe('ReferenceTemplateBrowser', () => {
       revision: 'chair-r1',
       variant: 'front',
       url: 'https://files.omnimux.ai/test/furn-f024.webp',
+      thumbUrl: 'https://files.omnimux.ai/test/furn-f024.webp',
       title: 'Ming Horseshoe Armchair (Huanghuali)',
     })
     expect(onOpenChange).toHaveBeenCalledWith(false)

@@ -148,6 +148,9 @@ func PostInfluencerStyling(c *gin.Context) {
 		return
 	}
 	influencerRelaySubmit(c, "/pg/images/edits", ActionInfluencerSheet, out, meta)
+	if status := c.Writer.Status(); status >= http.StatusOK && status < http.StatusMultipleChoices {
+		invalidateUserStylingQuickPicks(c.GetInt("id"))
+	}
 }
 
 func normalizeStylingImageURL(ctx context.Context, userID int, rawURL string) (upstreamURL, metaURL, templateID, variant string, err error) {

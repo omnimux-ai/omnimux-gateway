@@ -42,6 +42,7 @@ import {
   fetchPricing,
   fetchPublishedPresets,
   fetchTaxonomy,
+  fetchStylingQuickPicks,
   fetchUserGroups,
   publishInfluencerPreset,
   type MultiViewSubmitBody,
@@ -158,7 +159,11 @@ import {
 import { rollableCount } from './lib/randomize'
 import { referenceVideoCandidate } from './lib/reference-candidates'
 import { readSource, writeSource } from './lib/source'
-import { MAX_STYLING_SUBJECTS, resolveStylingRoute } from './lib/styling'
+import {
+  MAX_STYLING_SUBJECTS,
+  resolveQuickPickTitle,
+  resolveStylingRoute,
+} from './lib/styling'
 import {
   buildMotionSubmitPayload,
   parseStoredMotionPayload,
@@ -206,7 +211,7 @@ function resolveAbsoluteHttpMediaUrl(rawUrl: string | null): string | null {
 }
 
 export function InfluencerWorkbench() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const search = useSearch({ strict: false }) as { recreate?: string }
   const queryClient = useQueryClient()
   // 灵感库的发布/下架是管理员特权；未登录或资料未就绪时按普通用户处理。
@@ -262,6 +267,13 @@ export function InfluencerWorkbench() {
     queryFn: fetchTaxonomy,
     initialData: cachedTaxonomy ?? undefined,
     initialDataUpdatedAt: 0,
+  })
+  const stylingQuickPicksQ = useQuery({
+    queryKey: ['influencer', 'styling-quick-picks', 'web', accountId ?? 'guest'],
+    queryFn: ({ signal }) => fetchStylingQuickPicks('web', signal),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const pricingQ = useQuery({
     queryKey: ['influencer', 'pricing', accountId],
@@ -393,7 +405,17 @@ export function InfluencerWorkbench() {
   const taxonomy = taxonomyQ.data?.taxonomy ?? null
   const stylingTaxonomy = taxonomyQ.data?.styling
   const builder = useBuilder(taxonomy)
-  const styling = useStyling(stylingTaxonomy)
+  const uiLang = i18n.resolvedLanguage || i18n.language || 'en'
+  const resolvePickTitle = useCallback(
+    (pick: Parameters<typeof resolveQuickPickTitle>[0]) =>
+      resolveQuickPickTitle(pick, t, uiLang),
+    [t, uiLang]
+  )
+  const styling = useStyling(
+    stylingTaxonomy,
+    stylingQuickPicksQ.data?.slots,
+    resolvePickTitle
+  )
   const resetBuilder = builder.reset
   const setImageModel = builder.setModel
   const currentImageModel = builder.state.model
@@ -1821,6 +1843,7 @@ export function InfluencerWorkbench() {
   const stylingControls = (
     <StylingPanel
       taxonomy={stylingTaxonomy}
+      quickPicks={stylingQuickPicksQ.data?.slots}
       state={styling.state}
       locks={styling.locks}
       assetsRef={stylingAssetsRef}
@@ -1833,6 +1856,18 @@ export function InfluencerWorkbench() {
         void stylingUploader.pickFiles(files)
       }}
       onClearSubjects={styling.clearSubjectImages}
+      onPickQuickTemplate={(slot, pick) => {
+        styling.setReference(slot, {
+          slot,
+          url: pick.url,
+          thumbUrl: pick.thumb_url,
+          template_id: pick.id,
+          revision: pick.revision,
+          variant: pick.variant,
+          title: resolvePickTitle(pick),
+          prompt_only: pick.prompt_only,
+        })
+      }}
       onActivatePinnedReference={styling.activatePinnedReference}
       onClearReference={(slot) => styling.setReference(slot, null)}
       onPreviewImage={onPreviewImage}
@@ -2179,6 +2214,7 @@ export function InfluencerWorkbench() {
                 revision: selection.revision,
                 variant: selection.variant,
                 url: selection.url,
+                thumbUrl: selection.thumbUrl,
                 title: selection.title,
               })
             }

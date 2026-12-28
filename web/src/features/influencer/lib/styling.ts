@@ -35,6 +35,7 @@ import type {
   StylingCategoryItem,
   StylingFramingId,
   StylingOptionItem,
+  StylingQuickPick,
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
@@ -355,4 +356,18 @@ export function stylingReferencesFromArray(
     out[slot] = { ...item, slot }
   }
   return out
+}
+
+export function resolveQuickPickTitle(
+  pick: StylingQuickPick,
+  t: (key: string) => string,
+  lang: string
+): string {
+  if (pick.title_key) {
+    return t(pick.title_key)
+  }
+  if (lang.toLowerCase().startsWith('zh') && pick.title_zh) {
+    return pick.title_zh
+  }
+  return pick.title || pick.title_zh || pick.id
 }

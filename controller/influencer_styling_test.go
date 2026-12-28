@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -1143,4 +1144,147 @@ func TestInfluencerStylingOrthogonalStyleAndLighting(t *testing.T) {
 	assert.Len(t, legacyMeta["references"].([]influencerStylingMetaRef), 1)
 	assert.Contains(t, legacyOut["prompt"].(string), "- Lighting: match the light direction")
 	assert.Contains(t, legacyOut["prompt"].(string), "do not copy the mannequin, gray sphere, or studio backdrop.")
+}
+
+func TestGetInfluencerStylingQuickPicksEndpoint(t *testing.T) {
+	ctx := t.Context()
+	setupTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Task{}))
+	testStorage := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(testStorage)
+	t.Cleanup(storage.ResetGlobalDriver)
+	referencetemplates.ResetCache()
+	resetStylingQuickPicksCacheForTest()
+	t.Cleanup(func() {
+		referencetemplates.ResetCache()
+		resetStylingQuickPicksCacheForTest()
+	})
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://files.example")
+
+	uploadJSON := func(path string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = testStorage.Upload(ctx, "asset-catalog/v1/"+strings.ReplaceAll(path, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+
+	var items []map[string]any
+	for _, slot := range referencetemplates.StylingQuickPickSlots {
+		for i := range 9 {
+			id := fmt.Sprintf("%s-item-%02d", slot, i)
+			if slot == referencetemplates.SlotLighting && i == 0 {
+				id = "shisei-light-l038"
+			}
+			usages := []string{"preview", string(slot)}
+			facets := map[string]string{}
+			desc := ""
+			if slot == referencetemplates.SlotStyle {
+				facets["style_kind"] = "art_style"
+				desc = "editorial style description"
+			}
+			if slot == referencetemplates.SlotLighting {
+				facets["style_kind"] = "lighting"
+				usages = append(usages, "style")
+			}
+			items = append(items, map[string]any{
+				"id": id, "revision": fmt.Sprintf("rev-%s", id), "slot": string(slot),
+				"category": string(slot), "sub_category": fmt.Sprintf("sub-%d", i%3),
+				"title": id, "market": "cn", "description": desc, "facets": facets,
+				"safety": "sfw", "origin": "approved-import", "media_type": "image",
+				"usages": usages, "surfaces": []string{"web", "app"},
+				"default_variant": "front",
+				"thumb_url":       fmt.Sprintf("https://files.example/thumbs/%s.webp", id),
+				"variants": []map[string]any{
+					{"key": "front", "url": fmt.Sprintf("https://files.example/media/%s.png", id), "width": 512, "height": 512, "format": "png", "sha256": strings.Repeat("c", 64)},
+				},
+			})
+		}
+	}
+
+	categories := make([]map[string]any, 0, len(referencetemplates.StylingQuickPickSlots))
+	for _, slot := range referencetemplates.StylingQuickPickSlots {
+		categories = append(categories, map[string]any{
+			"id": string(slot), "zh": string(slot), "en": string(slot),
+			"sub_categories": []map[string]any{
+				{"id": "sub-0", "zh": "s0", "en": "s0"},
+				{"id": "sub-1", "zh": "s1", "en": "s1"},
+				{"id": "sub-2", "zh": "s2", "en": "s2"},
+			},
+		})
+	}
+	snapHash := uploadJSON("releases/$hash.json", map[string]any{
+		"schema": 1, "categories": categories, "items": items, "collections": []any{}, "presets": []any{},
+	})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	uploadJSON("active.json", map[string]any{"version": snapHash, "history": []string{}})
+
+	now := time.Now().Unix()
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID: "qp-u7-1", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		CreatedAt: now - 3600,
+		Properties: model.Properties{
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-08","url":"https://files.example/media/scene-item-08.png"},{"slot":"style","template_id":"shisei-light-l038","url":"https://files.example/media/shisei-light-l038.png"}]}`,
+		},
+	}).Error)
+
+	gin.SetMode(gin.TestMode)
+	call := func(userID int, surface string) referencetemplates.StylingQuickPickSnapshot {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/influencer/styling/quick-picks?surface="+surface, nil)
+		if userID > 0 {
+			c.Set("id", userID)
+		}
+		GetInfluencerStylingQuickPicks(c)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp struct {
+			Success bool                                        `json:"success"`
+			Data    referencetemplates.StylingQuickPickSnapshot `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.True(t, resp.Success)
+		return resp.Data
+	}
+
+	userSnap := call(7, "web")
+	assert.Equal(t, snapHash, userSnap.CatalogVersion)
+	for _, slot := range referencetemplates.StylingQuickPickSlots {
+		assert.Len(t, userSnap.Slots[string(slot)], 8, "slot %s must have 8 quick picks", slot)
+	}
+	assert.Equal(t, "scene-item-08", userSnap.Slots["scene"][0].ID)
+	assert.Equal(t, "personal", userSnap.Slots["scene"][0].Source)
+	assert.Equal(t, "shisei-light-l038", userSnap.Slots["lighting"][0].ID)
+	assert.Equal(t, "personal", userSnap.Slots["lighting"][0].Source)
+
+	guestSnap := call(0, "web")
+	assert.NotEqual(t, "personal", guestSnap.Slots["scene"][0].Source)
+
+	// Adding two distinct tasks refreshes user 7 cache; duplicate refs inside one retouch task count once.
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID: "qp-u7-2a", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		CreatedAt: now - 60,
+		Properties: model.Properties{
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-07","url":"https://files.example/media/scene-item-07.png"}]}`,
+		},
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID: "qp-u7-2b", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		CreatedAt: now - 30,
+		Properties: model.Properties{
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-07","url":"https://files.example/media/scene-item-07.png"}]}`,
+		},
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID: "qp-u7-dup-retouch", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		CreatedAt: now - 10,
+		Properties: model.Properties{
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-06","url":"https://files.example/media/scene-item-06.png"},{"slot":"scene","template_id":"scene-item-06","url":"https://files.example/media/scene-item-06.png"},{"slot":"scene","template_id":"scene-item-06","url":"https://files.example/media/scene-item-06.png"}]}`,
+		},
+	}).Error)
+	invalidateUserStylingQuickPicks(7)
+	refreshed := call(7, "web")
+	assert.Equal(t, "scene-item-07", refreshed.Slots["scene"][0].ID)
 }
