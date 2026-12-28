@@ -623,6 +623,7 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 	var appliedDelta int64
 	var walletDelta int64
 	var userID int
+	var settledTriggerKind string
 
 	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var probe AppQuotaReservation
@@ -658,6 +659,7 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 					}).Error; err != nil {
 					return err
 				}
+				settledTriggerKind = AppReferralTriggerOnboardingPortrait
 			}
 			if resv.Status != AppReservationStatusSettled {
 				return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
@@ -670,6 +672,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 
 		delta := actualQuota - resv.TotalQuota
 		if delta == 0 {
+			if closeStatus && resv.TotalQuota > 0 {
+				settledTriggerKind = AppReferralTriggerFirstPaidTask
+			}
 			if resv.Status != AppReservationStatusSettled && closeStatus {
 				return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
 					"status":     AppReservationStatusSettled,
@@ -789,6 +794,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 		nextStatus := resv.Status
 		if closeStatus {
 			nextStatus = AppReservationStatusSettled
+			if resv.TotalQuota+appliedDelta > 0 {
+				settledTriggerKind = AppReferralTriggerFirstPaidTask
+			}
 		}
 		return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
 			"total_quota":         resv.TotalQuota + appliedDelta,
@@ -805,6 +813,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 	}
 	if walletDelta != 0 {
 		syncSubscriptionSettlementCache(userID, walletDelta)
+	}
+	if settledTriggerKind != "" {
+		TrySettlePendingAppReferral(ctx, userID, settledTriggerKind, reservationKey)
 	}
 	return appliedDelta, nil
 }
