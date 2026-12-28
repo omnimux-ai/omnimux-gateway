@@ -116,6 +116,15 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	assert.NotContains(t, customPosePrompt, "centered single subject")
 	assert.NotContains(t, customPosePrompt, "Styling details:")
 
+	makeupRefPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "makeup", TemplateID: "makeup-pure-peach", Variant: "front"}},
+		AspectRatio:  "3:4",
+	})
+	assert.Contains(t, makeupRefPrompt, "- Makeup: apply ONLY the facial makeup look (")
+	assert.Contains(t, makeupRefPrompt, "aegyo-sal")
+	assert.Contains(t, makeupRefPrompt, "without copying the reference person's face, hair, clothing, or jewelry.")
+
 	clayPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
 		References:   []StylingReferenceSlot{{Slot: "pose", TemplateID: "shisei-pose-p017", Variant: "clay_back", Title: "Standing back-turned glance"}},
