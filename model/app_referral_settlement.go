@@ -202,23 +202,21 @@ func BindAppReferralCode(ctx context.Context, req BindAppReferralRequest) (*AppR
 		return nil, nil, ErrAppReferralNoActiveCampaign
 	}
 
+	var refCode AppReferralCode
+	if err := DB.WithContext(ctx).Where("code = ?", normalizedCode).First(&refCode).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrAppReferralCodeNotFound
+		}
+		return nil, nil, err
+	}
+	if refCode.UserID == req.InviteeUserID {
+		return nil, nil, ErrAppReferralSelfInvite
+	}
+
 	var binding AppReferralBinding
 	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := appBillingSQLiteWriteLock(tx, req.InviteeUserID); err != nil {
-			return err
-		}
-		var refCode AppReferralCode
-		if err := tx.Where("code = ?", normalizedCode).First(&refCode).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAppReferralCodeNotFound
-			}
-			return err
-		}
-		if refCode.UserID == req.InviteeUserID {
-			return ErrAppReferralSelfInvite
-		}
-
-		// Lock both users in ascending order on Postgres/MySQL to serialize mutual invites.
+		// Lock both users in ascending order BEFORE any plain reads so MySQL
+		// REPEATABLE READ snapshots and PostgreSQL locks serialize mutual invites.
 		firstLockID := min(req.InviteeUserID, refCode.UserID)
 		secondLockID := max(req.InviteeUserID, refCode.UserID)
 		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
@@ -249,21 +247,23 @@ func BindAppReferralCode(ctx context.Context, req BindAppReferralRequest) (*AppR
 			return ErrAppReferralBindWindowExpired
 		}
 
-		var existing AppReferralBinding
-		if err := tx.Where("campaign_code = ? AND invitee_user_id = ?", campaign.Code, req.InviteeUserID).
-			First(&existing).Error; err == nil {
-			return ErrAppReferralAlreadyBound
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		var existingRows []AppReferralBinding
+		if err := lockForUpdate(tx).Select("id").
+			Where("campaign_code = ? AND invitee_user_id = ?", campaign.Code, req.InviteeUserID).
+			Limit(1).Find(&existingRows).Error; err != nil {
 			return err
+		}
+		if len(existingRows) > 0 {
+			return ErrAppReferralAlreadyBound
 		}
 
-		var reverseCount int64
-		if err := tx.Model(&AppReferralBinding{}).
+		var reverseRows []AppReferralBinding
+		if err := lockForUpdate(tx).Select("id").
 			Where("campaign_code = ? AND inviter_user_id = ? AND invitee_user_id = ?", campaign.Code, req.InviteeUserID, refCode.UserID).
-			Count(&reverseCount).Error; err != nil {
+			Limit(1).Find(&reverseRows).Error; err != nil {
 			return err
 		}
-		if reverseCount > 0 {
+		if len(reverseRows) > 0 {
 			return ErrAppReferralMutualInvite
 		}
 
@@ -423,15 +423,14 @@ func SettlePendingAppReferralForInvitee(ctx context.Context, inviteeUserID int, 
 		if binding.InviterUserID == binding.InviteeUserID {
 			return rejectBinding(AppReferralRejectSelfOrMutual)
 		}
-		var reverseBindingCount int64
-		if err := tx.Model(&AppReferralBinding{}).
-			Where("campaign_code = ? AND inviter_user_id = ? AND invitee_user_id = ? AND status IN ?",
-				campaign.Code, binding.InviteeUserID, binding.InviterUserID,
-				[]string{AppReferralBindingStatusPending, AppReferralBindingStatusRewarded}).
-			Count(&reverseBindingCount).Error; err != nil {
+		var reverseRows []AppReferralBinding
+		if err := lockForUpdate(tx).Select("id").
+			Where("campaign_code = ? AND inviter_user_id = ? AND invitee_user_id = ?",
+				campaign.Code, binding.InviteeUserID, binding.InviterUserID).
+			Limit(1).Find(&reverseRows).Error; err != nil {
 			return err
 		}
-		if reverseBindingCount > 0 {
+		if len(reverseRows) > 0 {
 			return rejectBinding(AppReferralRejectSelfOrMutual)
 		}
 		if !campaign.IsWithinSchedule(nowUnix) {
@@ -607,7 +606,7 @@ func TrySettlePendingAppReferral(ctx context.Context, inviteeUserID int, trigger
 // ReconcilePendingAppReferralForUser opportunistically settles a pending
 // referral if the invitee already completed an onboarding portrait or paid task.
 func ReconcilePendingAppReferralForUser(ctx context.Context, userID int) {
-	if !setting.IsAppReferralEnabled() || userID <= 0 {
+	if !setting.IsAppReferralEnabled() || setting.AppReferralIdentityHashSalt() == "" || userID <= 0 {
 		return
 	}
 	var count int64
