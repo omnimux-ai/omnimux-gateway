@@ -802,6 +802,7 @@ var desktopEmbedAllowedRoutes = map[string]bool{
 	"POST /api/v1/files/upload/presign":                    true,
 	"POST /api/v1/files/upload/confirm":                    true,
 	"GET /api/influencer/taxonomy":                         true,
+	"GET /api/influencer/styling/quick-picks":              true,
 	"GET /api/influencer/presets":                          true,
 	"GET /api/influencer/presets/:id/asset/:role":          true,
 	"GET /api/influencer/styles":                           true,

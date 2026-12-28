@@ -469,7 +469,10 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                         revision: item.revision,
                         variant: activeVariant.key,
                         url: activeVariant.url,
-                        thumbUrl: item.thumb_url || activeVariant.url,
+                        thumbUrl:
+                          activeVariant.key === item.default_variant
+                            ? item.thumb_url || activeVariant.url
+                            : activeVariant.url,
                         title,
                       })
                     }}
@@ -608,7 +611,10 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
             revision: previewItem.revision,
             variant: activeLightboxVariant.key,
             url: activeLightboxVariant.url,
-            thumbUrl: previewItem.thumb_url || activeLightboxVariant.url,
+            thumbUrl:
+              activeLightboxVariant.key === previewItem.default_variant
+                ? previewItem.thumb_url || activeLightboxVariant.url
+                : activeLightboxVariant.url,
             title: lightboxTitle,
           })
           setPreviewSelection(null)
