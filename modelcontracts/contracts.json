@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "b0909adf30207b1b",
+  "version": "f86c101e646d4dcd",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -2253,7 +2253,7 @@
       "model_id": "gemini-3.1-flash-image",
       "display_name": "Gemini 3.1 Flash Image",
       "schemaVersion": "2.0",
-      "contractVersion": "399c0f510d8e6511",
+      "contractVersion": "27a2826931727ece",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -2308,19 +2308,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -2397,19 +2384,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -5058,7 +5032,7 @@
       "model_id": "gpt-image-2.5-sunburst",
       "display_name": "GPT Image 2.5 Sunburst",
       "schemaVersion": "2.0",
-      "contractVersion": "0f790362132c9a83",
+      "contractVersion": "29d88bc4b7798d5c",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -5115,19 +5089,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -5199,19 +5160,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -10789,7 +10737,7 @@
       "model_id": "mj-v7",
       "display_name": "Midjourney 7",
       "schemaVersion": "2.0",
-      "contractVersion": "4998f864084ace76",
+      "contractVersion": "0f318b66b0aaaaa5",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -10844,19 +10792,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -10925,19 +10860,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -10983,7 +10905,7 @@
       "model_id": "mj-v8-1",
       "display_name": "Midjourney 8.1",
       "schemaVersion": "2.0",
-      "contractVersion": "a538723042a6fad1",
+      "contractVersion": "f1d452d7150cf971",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -11038,19 +10960,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -11119,19 +11028,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12260,7 +12156,7 @@
       "model_id": "nano-banana-2",
       "display_name": "Nano Banana 2",
       "schemaVersion": "2.0",
-      "contractVersion": "d2be284b35635db6",
+      "contractVersion": "843c62d81005fb19",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -12315,19 +12211,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12404,19 +12287,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12614,7 +12484,7 @@
       "model_id": "nano-banana-2-lite",
       "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "1992d797fbab386f",
+      "contractVersion": "419b5bb5bf4fc9ed",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -12669,19 +12539,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12755,19 +12612,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -13235,7 +13079,7 @@
       "model_id": "nano-banana-pro",
       "display_name": "Nano Banana Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "f1f3a4022b1bb392",
+      "contractVersion": "aca5543d41e4b6cb",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -13290,19 +13134,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -13378,19 +13209,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -13570,7 +13388,7 @@
       "model_id": "qwen-image-3-0",
       "display_name": "Qwen Image 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "4d414887d7439628",
+      "contractVersion": "086a32a9634974f2",
       "execution_status": "live",
       "family": "image",
       "brand_id": "alibaba",
@@ -13625,19 +13443,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -13713,19 +13518,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -18015,7 +17807,7 @@
       "model_id": "seedream-5-0-pro",
       "display_name": "Seedream 5.0 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "c358de3f25c17a1c",
+      "contractVersion": "8680d183f2319bfd",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -18070,19 +17862,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -18148,19 +17927,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -19961,7 +19727,7 @@
       "model_id": "volc-image-upscale",
       "display_name": "Volc Image Upscale",
       "schemaVersion": "2.0",
-      "contractVersion": "170c1f3ce7554831",
+      "contractVersion": "b782f5d321154c2e",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -20029,19 +19795,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"

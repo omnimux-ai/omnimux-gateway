@@ -1818,3 +1818,70 @@ func TestVolcMediaKitProfileProjectsOpenAIVideoUpscale(t *testing.T) {
 	}
 	assert.Equal(t, []string{"resolution", "fps"}, paramNames)
 }
+
+func TestImagePlatformParametersDoNotInjectBackground(t *testing.T) {
+	dir := t.TempDir()
+	specJSON := `{
+  "model_id": "synthetic-image-test",
+  "display_name": "Synthetic Image Test",
+  "family": "image",
+  "vendor": "Google",
+  "operations": ["text_to_image", "image_to_image"],
+  "reference_images": {
+    "min": 0,
+    "max": 2,
+    "formats": ["image/png"]
+  }
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "synthetic-image-test.json"), []byte(specJSON), 0o600))
+	doc, err := Build(dir)
+	require.NoError(t, err)
+	synthetic, ok := doc.Models["synthetic-image-test"]
+	require.True(t, ok)
+	require.Len(t, synthetic.Operations, 2)
+	for _, op := range synthetic.Operations {
+		names := make([]string, 0, len(op.Parameters))
+		for _, p := range op.Parameters {
+			names = append(names, p.Name)
+		}
+		assert.Equal(t, []string{"seed", "n", "quality"}, names, op.ID)
+		assert.NotContains(t, names, "background", op.ID)
+	}
+
+	legacyModels := []string{
+		"nano-banana-2-lite",
+		"volc-image-upscale",
+		"gpt-image-2.5-sunburst",
+		"gemini-3.1-flash-image",
+		"mj-v7",
+		"mj-v8-1",
+		"nano-banana-2",
+		"nano-banana-pro",
+		"qwen-image-3-0",
+		"seedream-5-0-pro",
+	}
+	shipped := All().Models
+	for _, id := range legacyModels {
+		contract, ok := shipped[id]
+		require.True(t, ok, id)
+		for _, op := range contract.Operations {
+			for _, p := range op.Parameters {
+				assert.NotEqual(t, "background", p.Name, "%s.%s must not inherit background", id, op.ID)
+			}
+		}
+	}
+
+	var withBackground []string
+	for id, contract := range shipped {
+		if contract.Family != "image" {
+			continue
+		}
+		for _, op := range contract.Operations {
+			if slices.ContainsFunc(op.Parameters, func(p Parameter) bool { return p.Name == "background" }) {
+				withBackground = append(withBackground, id+"."+op.ID)
+			}
+		}
+	}
+	slices.Sort(withBackground)
+	assert.Equal(t, []string{"nano-banana-3.image_to_image", "nano-banana-3.text_to_image"}, withBackground)
+}
