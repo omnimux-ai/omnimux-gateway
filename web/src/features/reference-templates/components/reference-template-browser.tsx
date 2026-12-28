@@ -61,12 +61,15 @@ function resolveItemTitle(
   lang: string
 ): string {
   if (item.title_key) {
-    return t(item.title_key)
+    const translated = t(item.title_key)
+    if (translated && translated !== item.title_key) {
+      return translated
+    }
   }
   if (lang.toLowerCase().startsWith('zh') && item.title_zh) {
     return item.title_zh
   }
-  return item.title || item.title_zh || item.id
+  return item.title || item.title_key || item.title_zh || item.id
 }
 
 function resolveVariantLabel(

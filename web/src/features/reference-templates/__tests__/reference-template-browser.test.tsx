@@ -186,6 +186,7 @@ describe('ReferenceTemplateBrowser', () => {
           usages: ['costume'],
           title: 'Linen blazer',
           title_zh: '亚麻西装',
+          title_key: 'Linen blazer',
           tags: [],
           facets: {},
           aspect: '3:4',
