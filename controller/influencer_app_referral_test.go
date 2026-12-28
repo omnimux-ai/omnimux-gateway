@@ -119,9 +119,9 @@ func TestInfluencerAppReferralEndpointsAndAdminLifecycle(t *testing.T) {
 	campBody, _ := json.Marshal(map[string]any{
 		"title":                   "星镜拍邀请好友得星钻",
 		"status":                  "active",
-		"inviter_reward_quota":    1000000,
-		"invitee_reward_quota":    1000000,
-		"max_rewards_per_inviter": 20,
+		"inviter_reward_quota":    2500000,
+		"invitee_reward_quota":    2500000,
+		"max_rewards_per_inviter": 3,
 		"total_budget_quota":      500000000,
 		"bind_window_seconds":     86400,
 		"starts_at":               now - 60,
@@ -142,9 +142,18 @@ func TestInfluencerAppReferralEndpointsAndAdminLifecycle(t *testing.T) {
 	var meResp struct {
 		Success bool `json:"success"`
 		Data    struct {
-			Enabled  bool   `json:"enabled"`
-			MyCode   string `json:"my_code"`
-			ShareURL string `json:"share_url"`
+			Enabled        bool   `json:"enabled"`
+			MyCode         string `json:"my_code"`
+			ShareURL       string `json:"share_url"`
+			ShareTokenText string `json:"share_token_text"`
+			Campaign       struct {
+				InviterRewardCredits float64 `json:"inviter_reward_credits"`
+				InviteeRewardCredits float64 `json:"invitee_reward_credits"`
+				MaxRewardsPerInviter int     `json:"max_rewards_per_inviter"`
+			} `json:"campaign"`
+			Stats struct {
+				RemainingQuotaCount int `json:"remaining_quota_count"`
+			} `json:"stats"`
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &meResp))
@@ -152,6 +161,11 @@ func TestInfluencerAppReferralEndpointsAndAdminLifecycle(t *testing.T) {
 	assert.True(t, meResp.Data.Enabled)
 	assert.Len(t, meResp.Data.MyCode, 8)
 	assert.Equal(t, "https://xingjingpai.pages.dev/?ref="+meResp.Data.MyCode, meResp.Data.ShareURL)
+	assert.Equal(t, float64(50), meResp.Data.Campaign.InviterRewardCredits)
+	assert.Equal(t, float64(50), meResp.Data.Campaign.InviteeRewardCredits)
+	assert.Equal(t, 3, meResp.Data.Campaign.MaxRewardsPerInviter)
+	assert.Equal(t, 3, meResp.Data.Stats.RemainingQuotaCount)
+	assert.Contains(t, meResp.Data.ShareTokenText, "50 星钻")
 
 	// Invitee binds code.
 	bindBody, _ := json.Marshal(map[string]any{
