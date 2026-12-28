@@ -289,6 +289,7 @@ func (a *TaskAdaptor) isUnpinnedSeedanceFlashRequest(info *relaycommon.RelayInfo
 			"bt-2.5-480p", "bt-2.5-720p",
 			"sd-2.5-480p-pro", "sd-2.5-720p-pro", "sd-2.5-720p-pro-cx",
 			"sd-2.5-480p-plus", "sd-2.5-720p-plus", "sd-2.5-1080p-plus",
+			"sd2.5-m9-720p", "sd2.5-ab-720p", "tejiasd2-2.5-720p",
 			"jiuyue-sd2.6-720p", "jiuyue-sd2.6-flash-720p",
 			"sd2.6-ca720p", "sd2.6-ca1080p", "sd2.6-ca4k",
 			"sd2.6-ca-flash-720p", "sd2.6-ca-flash-1080p",
