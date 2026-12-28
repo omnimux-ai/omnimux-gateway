@@ -216,7 +216,7 @@ func TestGuardInfluencerMotionDepthPrompt(t *testing.T) {
 }
 
 func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
-	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈", "深炭灰", "暖金", "指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态", "化妆刷", "粉盒"} {
+	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈", "深炭灰", "暖金", "指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态", "化妆刷", "粉盒", "0.0-7.5s", "撞色蕾丝波浪花边镶边", "几何菱格或细格纹提花", "撞色拉链边", "粗棒针麻花编织", "双层针织叠穿"} {
 		assert.NotContains(t, influencerMotionDepthJointSystem, noun)
 		assert.NotContains(t, influencerMotionModerationRewriteSystem, noun)
 	}
@@ -1922,6 +1922,20 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 		assert.Contains(t, influencerMotionDepthJointSystem, "shots")
 		assert.Contains(t, influencerMotionDepthJointSystem, "element_redesign_plan")
 		assert.Contains(t, influencerMotionDepthJointSystem, "accessory_adapt")
+		for _, outfitCraftClause := range []string{
+			"outfit_breakdown",
+			"silhouette_and_layering",
+			"trim_and_edge_craft",
+			"texture_and_pattern",
+			"color_contrast_scheme",
+			"hardware_and_notions",
+			"复杂度守恒",
+			"仅当原片服饰本身属于极简纯色无装饰款时",
+			"目标方案直接按对应参考图或用户要求锁定",
+		} {
+			assert.Contains(t, influencerMotionDepthJointSystem, outfitCraftClause)
+			assert.False(t, ScreenInfluencerMotionModeration(outfitCraftClause).HighRisk, outfitCraftClause)
+		}
 		assert.Contains(t, influencerMotionDepthJointSystem, "scene_bg|scene_prop|outfit|accessory|makeup")
 		assert.Contains(t, influencerMotionDepthJointSystem, "饰品识别与同调性微调")
 		assert.Contains(t, influencerMotionDepthJointSystem, "其余未佩戴部位保持素净留白")
@@ -1947,6 +1961,20 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 		assert.Contains(t, influencerMotionDepthJointSystem, "成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。")
 		assert.NotContains(t, influencerMotionDepthJointSystem, "蝴蝶结、徽章")
 		assert.NotContains(t, influencerMotionDepthJointSystem, "·")
+	})
+
+	t.Run("redesigned outfit craft and pattern details pass guard and moderation unchanged", func(t *testing.T) {
+		craftPrompt := "【素材分工】\n参考@图片1与@视频1，不带入@图片1原有背景与衣物。\n" +
+			"【主体与服饰】\n奶油香槟米色缎面晨袍，沿V领口与袖口缝制深焦糖棕精致波浪蕾丝花边镶边，配同色宽腰带；" +
+			"前段浅燕麦杏底色羊羔绒立领拉链外套，衣身织有焦糖棕与深橄榄绿几何菱格提花，领口与拉链两侧配深棕麂皮质感撞色包边与古铜拉链头；" +
+			"后段深可可棕修身方领针织内搭叠穿同色系粗针松弛纹理针织开衫，配亮银细珠手链。\n" +
+			"【场景与光线】\n浅奶油白柔光釉面瓷砖卫浴间与浅色水磨石台面。\n" +
+			"【首帧与动作时间轴】\n开场与全片动作起止时机完全同步@视频1。\n" +
+			"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+		guarded, err := GuardInfluencerMotionDepthPrompt(craftPrompt)
+		require.NoError(t, err)
+		assert.Equal(t, craftPrompt, guarded)
+		assert.False(t, ScreenInfluencerMotionModeration(craftPrompt).HighRisk)
 	})
 }
 
