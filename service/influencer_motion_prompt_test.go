@@ -2097,6 +2097,68 @@ func TestMotionDriverRolePreservationAndIdempotency(t *testing.T) {
 			anchorOut := drv.adapt(styledAnchorInput)
 			assert.Contains(t, anchorOut, "@图片1为整体定妆锚点，锁定人物身份、发型、妆容、穿搭、场景布局与光学调色质感。")
 			assert.Equal(t, anchorOut, drv.adapt(anchorOut), "styled_anchor input must be idempotent")
+
+			// Regression cases for spaced frame-0 text, missing blank line before next header,
+			// mixed @视频1/@图片 clauses, and single-section idempotency.
+			edgeCases := []struct {
+				name       string
+				input      string
+				wantSubstr []string
+				forbidSub  []string
+			}{
+				{
+					name: "spaced frame 0 clause",
+					input: "【素材分工】\n@视频1仅继承动作。第 0 帧直接进入完整单画幅实景动作。\n\n" +
+						"【主体与服饰】\n人物锁定@图片1。\n\n【场景与光线】\n柔光。\n\n【首帧与动作时间轴】\n同步。\n\n" +
+						"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。",
+					wantSubstr: []string{"第 0 帧直接进入完整单画幅实景动作。"},
+					forbidSub:  []string{"@视频1仅继承动作"},
+				},
+				{
+					name: "no blank line before next heading keeps heading intact",
+					input: "【素材分工】\n@视频1仅继承动作。@图片1锁定五官并排除背景。\n" +
+						"【主体与服饰】\n主体穿奶油白外套，锁定@图片1。\n\n" +
+						"【场景与光线】\n柔光。\n\n【首帧与动作时间轴】\n同步。\n\n" +
+						"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。",
+					wantSubstr: []string{"@图片1锁定五官并排除背景。\n\n【主体与服饰】\n主体穿奶油白外套"},
+				},
+				{
+					name: "image before video, styled_anchor mixed, comma-joined, negation, middle clause",
+					input: "【素材分工】\n" +
+						"@图片1锁定人物五官与默认发型；@视频1仅继承动作轨迹。" +
+						"@图片1为整体定妆锚点，锁定身份、穿搭与场景，忽略@视频1的原背景。" +
+						"@视频1仅继承动作轨迹，@图片2锁定穿搭。" +
+						"@视频1仅继承动作轨迹；不带入@图片1的背景与衣物；第 0 帧直接进入完整单画幅实景动作。" +
+						"@视频1仅继承动作轨迹；@图片3锁定色调；不带入@视频1原有背景。\n\n" +
+						"【主体与服饰】\n人物锁定@图片1。",
+					wantSubstr: []string{
+						"@图片1锁定人物五官与默认发型。",
+						"@图片1为整体定妆锚点，锁定身份、穿搭与场景。",
+						"@图片2锁定穿搭。",
+						"不带入@图片1的背景与衣物；第 0 帧直接进入完整单画幅实景动作。",
+						"@图片3锁定色调。",
+					},
+					forbidSub: []string{"@视频1仅继承动作轨迹", "忽略@视频1的原背景", "不带入@视频1原有背景"},
+				},
+				{
+					name:       "single section stays idempotent",
+					input:      "【素材分工】\n@视频1为灰度深度视频。",
+					wantSubstr: []string{"【素材分工】"},
+					forbidSub:  []string{"灰度深度视频"},
+				},
+			}
+			for _, ec := range edgeCases {
+				t.Run(ec.name, func(t *testing.T) {
+					got := drv.adapt(ec.input)
+					for _, w := range ec.wantSubstr {
+						assert.Contains(t, got, w)
+					}
+					for _, f := range ec.forbidSub {
+						assert.NotContains(t, got, f)
+					}
+					assert.Equal(t, got, drv.adapt(got), "must stay idempotent")
+				})
+			}
 		})
 	}
 }

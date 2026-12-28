@@ -1191,35 +1191,50 @@ func influencerMotionInlinePart(raw string) (map[string]any, error) {
 	return map[string]any{"inlineData": map[string]any{"mimeType": mimeType, "data": data}}, nil
 }
 
+func containsMotionRoleAnchor(s string) bool {
+	return strings.Contains(s, "@图片") || strings.Contains(s, "第0帧") || strings.Contains(s, "第 0 帧")
+}
+
 // replaceInfluencerMotionDriverRoleSection swaps the @视频1 driver wording inside
 // 【素材分工】 while retaining reference-image boundary and anti-collage clauses
-// (@图片K / 第0帧) emitted by the planner.
+// (@图片K / 第0帧 / 第 0 帧) emitted by the planner. Splitting on the earliest of
+// "\n\n" and "\n【" avoids swallowing the next heading when no blank line separates sections.
 func replaceInfluencerMotionDriverRoleSection(cleaned, driverCue string) string {
 	rest, found := strings.CutPrefix(cleaned, "【素材分工】")
 	if !found {
 		return driverCue + "\n\n" + cleaned
 	}
-	if roleBody, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
-		if preserved := extractPreservedMotionRoleClauses(roleBody); preserved != "" {
-			return driverCue + "\n" + preserved + "\n\n" + afterSection
-		}
-		return driverCue + "\n\n" + afterSection
+	driverCueBody := strings.TrimPrefix(driverCue, "【素材分工】\n")
+	breakIdx := strings.Index(rest, "\n\n")
+	nextHeaderIdx := strings.Index(rest, "\n【")
+	var roleBody, suffix string
+	switch {
+	case breakIdx >= 0 && (nextHeaderIdx < 0 || breakIdx < nextHeaderIdx):
+		roleBody = rest[:breakIdx]
+		suffix = "\n\n" + rest[breakIdx+len("\n\n"):]
+	case nextHeaderIdx >= 0:
+		roleBody = rest[:nextHeaderIdx]
+		suffix = "\n\n【" + rest[nextHeaderIdx+len("\n【"):]
+	default:
+		roleBody = rest
+		suffix = ""
 	}
-	if roleBody, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
-		if preserved := extractPreservedMotionRoleClauses(roleBody); preserved != "" {
-			return driverCue + "\n" + preserved + "\n\n【" + afterHeader
-		}
-		return driverCue + "\n\n【" + afterHeader
+	if preserved := extractPreservedMotionRoleClauses(roleBody, driverCueBody); preserved != "" {
+		return driverCue + "\n" + preserved + suffix
 	}
-	return driverCue + "\n" + strings.TrimLeft(rest, "\n")
+	return driverCue + suffix
 }
 
 // extractPreservedMotionRoleClauses keeps image-role and frame-0 anti-collage
-// sentences while dropping @视频1 driver-only text so repeated pose/mannequin
-// adaptation stays idempotent.
-func extractPreservedMotionRoleClauses(sectionBody string) string {
+// clauses while dropping @视频1 driver-only text and any already-applied driver cue
+// so repeated pose/mannequin adaptation stays idempotent.
+func extractPreservedMotionRoleClauses(sectionBody, driverCueBody string) string {
+	body := strings.TrimLeft(sectionBody, "\n")
+	if stripped, hasCue := strings.CutPrefix(body, driverCueBody); hasCue {
+		body = stripped
+	}
 	var kept []string
-	for line := range strings.SplitSeq(sectionBody, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		remaining := strings.TrimSpace(line)
 		for remaining != "" {
 			part, tail, hasPeriod := strings.Cut(remaining, "。")
@@ -1228,21 +1243,51 @@ func extractPreservedMotionRoleClauses(sectionBody string) string {
 			if s == "" {
 				continue
 			}
+			end := ""
 			if hasPeriod {
-				s += "。"
+				end = "。"
 			}
 			if !strings.Contains(s, "@视频1") {
-				if strings.Contains(s, "@图片") || strings.Contains(s, "第0帧") {
-					kept = append(kept, s)
+				if containsMotionRoleAnchor(s) {
+					kept = append(kept, s+end)
 				}
 				continue
 			}
-			lastVidIdx := strings.LastIndex(s, "@视频1")
-			if semiOffset := strings.Index(s[lastVidIdx:], "；"); semiOffset >= 0 {
-				after := strings.TrimSpace(s[lastVidIdx+semiOffset+len("；"):])
-				if strings.HasPrefix(after, "@图片") && !strings.Contains(after, "@视频1") {
-					kept = append(kept, after)
+			var sentenceKept []string
+			for semiClause := range strings.SplitSeq(s, "；") {
+				c := strings.TrimSpace(semiClause)
+				if c == "" {
+					continue
 				}
+				if !strings.Contains(c, "@视频1") {
+					if containsMotionRoleAnchor(c) {
+						sentenceKept = append(sentenceKept, c)
+					}
+					continue
+				}
+				inImage := false
+				var subKept []string
+				for commaClause := range strings.SplitSeq(c, "，") {
+					sc := strings.TrimSpace(commaClause)
+					if sc == "" {
+						continue
+					}
+					switch {
+					case strings.Contains(sc, "@视频1"):
+						inImage = false
+					case containsMotionRoleAnchor(sc):
+						inImage = true
+						subKept = append(subKept, sc)
+					case inImage:
+						subKept = append(subKept, sc)
+					}
+				}
+				if len(subKept) > 0 {
+					sentenceKept = append(sentenceKept, strings.Join(subKept, "，"))
+				}
+			}
+			if len(sentenceKept) > 0 {
+				kept = append(kept, strings.Join(sentenceKept, "；")+end)
 			}
 		}
 	}
