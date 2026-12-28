@@ -302,7 +302,7 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 	case "hair":
 		return "- Hairstyle: apply the hairstyle shape, length, and texture from Reference image " + idx + formatRefQualifier(angle) + " onto the subject (keep the forehead clear without bangs if Reference image " + idx + " has no bangs)."
 	case "makeup":
-		return "- Makeup: apply only the makeup look (eyebrows, eye makeup, blush, lip color, and skin finish) from Reference image " + idx + formatRefQualifier(angle) + " onto the subject while strictly preserving the subject's own facial bone structure and identity."
+		return "- Makeup: apply ONLY the facial makeup look (skin finish, brow shape and color, eyeshadow, eyeliner, lashes, aegyo-sal, blush placement and hue, contour and highlight, and lip color and finish) from Reference image " + idx + formatRefQualifier(angle) + " onto the subject; strictly preserve the subject's own facial bone structure, identity, hairstyle, outfit, accessories, and background without copying the reference person's face, hair, clothing, or jewelry."
 	case "accessory":
 		return "- Accessory: include the item from Reference image " + idx + formatRefQualifier(angle) + " on the subject."
 	case "furniture":

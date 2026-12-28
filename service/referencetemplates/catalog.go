@@ -353,6 +353,17 @@ func defaultSlotSpecs() []SlotSpec {
 						{ID: "unisex", LabelKey: "Unisex"},
 					},
 				},
+				{
+					Key:      "category",
+					LabelKey: "Category",
+					Options: []FacetOption{
+						{ID: "bare_daily", LabelKey: "Bare & daily"},
+						{ID: "live_camera", LabelKey: "Live camera"},
+						{ID: "mood_editorial", LabelKey: "Mood editorial"},
+						{ID: "stage_glam", LabelKey: "Stage glam"},
+						{ID: "chinese_heritage", LabelKey: "Chinese heritage"},
+					},
+				},
 			},
 		},
 	}
