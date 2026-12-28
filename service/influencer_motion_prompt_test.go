@@ -216,26 +216,37 @@ func TestGuardInfluencerMotionDepthPrompt(t *testing.T) {
 }
 
 func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
-	for _, noun := range []string{"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈", "深炭灰", "暖金", "指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态", "化妆刷", "粉盒", "0.0-7.5s", "撞色蕾丝波浪花边镶边", "几何菱格或细格纹提花", "撞色拉链边", "粗棒针麻花编织", "双层针织叠穿"} {
+	for _, noun := range []string{
+		"尖鞋", "尖发", "飞机", "机舱", "座椅", "舷窗", "墨镜", "灯泡", "仓库", "凉鞋", "长颈", "深炭灰", "暖金",
+		"指尖划镜", "满屏横扫", "满屏遮镜", "烟熏眼妆", "冷白提亮", "长披发", "原生面容状态", "化妆刷", "粉盒",
+		"0.0-7.5s", "撞色蕾丝波浪花边镶边", "几何菱格或细格纹提花", "撞色拉链边", "粗棒针麻花编织", "双层针织叠穿",
+		"柔光釉面瓷砖", "浅色水磨石", "法式石膏线浅奶油墙面", "奶油白、燕麦杏", "松石深绿", "勃艮第酒红",
+		"深可可棕", "海军深蓝", "浅米光泽缎带", "珍珠白", "亮银", "浅金", "灰色水泥墙配深色竖格木饰面",
+		"灰蓝低饱和色系", "微水泥", "樱桃木护墙板", "复古咖啡角", "现代画廊白墙",
+	} {
 		assert.NotContains(t, influencerMotionDepthJointSystem, noun)
 		assert.NotContains(t, influencerMotionModerationRewriteSystem, noun)
 	}
-	const expectedDepthAudioRule = "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
-	assert.Contains(t, influencerMotionDepthJointSystem, expectedDepthAudioRule)
-	assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡与素衣全身卡")
-	assert.Contains(t, influencerMotionDepthJointSystem, "单槽隔离与光影融合")
-	assert.Contains(t, influencerMotionDepthJointSystem, "客观、可拍摄的物理语言")
-	assert.Contains(t, influencerMotionDepthJointSystem, "纯色背景与展示底座")
+	assert.LessOrEqual(t, len([]rune(influencerMotionDepthJointSystem)), 4500, "base depth prompt must stay compact")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "人脸标准卡与素衣全身卡")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "单槽隔离")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "严格锁定@图片K")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "本阶段仅输出纯画面，全程保持完全静音")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "灰度深度图白模轮廓或驱动黑底")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "以上文字仅作动作对照")
+	assert.Contains(t, influencerMotionDepthJointSystem, "客观可拍微表情物理锚点")
+	assert.Contains(t, influencerMotionDepthJointSystem, "本阶段仅规划纯画面")
+	assert.Contains(t, influencerMotionDepthJointSystem, "由系统自动补齐")
 	assert.NotContains(t, influencerMotionDepthJointSystem, "·")
 	assert.NotEmpty(t, strings.TrimSpace(influencerMotionModerationRewriteSystem))
 
-	// Lock the 5 mandatory final_prompt headings in exact order inside Section 四.
-	sec4Start := strings.Index(influencerMotionDepthJointSystem, "四、final_prompt 编写硬规范")
-	require.GreaterOrEqual(t, sec4Start, 0)
-	sec4Body := influencerMotionDepthJointSystem[sec4Start:]
+	// Lock the 5 mandatory final_prompt headings in exact order inside Section 三.
+	sec3Start := strings.Index(influencerMotionDepthJointSystem, "三、硬规范")
+	require.GreaterOrEqual(t, sec3Start, 0)
+	sec3Body := influencerMotionDepthJointSystem[sec3Start:]
 	prev := -1
 	for _, heading := range influencerMotionDepthSections {
-		idx := strings.Index(sec4Body, "\n   "+heading)
+		idx := strings.Index(sec3Body, heading)
 		require.Greater(t, idx, prev, heading)
 		prev = idx
 	}
@@ -250,25 +261,51 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 		}
 	}
 
-	v41Clauses := []string{
-		"多张 character 图（例如人脸标准卡与素衣全身卡，或多视角人像图）",
-		`"visual_style": {`,
-		`"styled_anchor"`,
-		`role: "styled_anchor"`,
-		"严禁写「不带入@图片1的背景或衣物」",
-		"整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K",
-		"仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型",
-		"is_collage: true",
+	for _, clause := range []string{
+		"如实反推",
+		"严禁擅自跨冷暖改色",
+		"不被阴影吞没",
+		"手持小物件与器具承载物",
+		"outfit_breakdown",
+		"visual_style",
+		"is_collage",
 		"has_ui_overlay",
 		"画面左侧 / 画面右侧",
-		"以上文字仅作动作对照，时序、幅度与转身方向与@视频1冲突时以@视频1逐帧为准。",
-		"成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底",
-		"轻抿浅笑 / 微张唇轻对口型",
-		"贴纸或水印遮挡处保持平整连续衣物面料，严禁残留轮廓或添补多余装饰贴片",
-	}
-	for _, clause := range v41Clauses {
+		"轻抿浅笑",
+		"保持素净留白",
+	} {
 		assert.Contains(t, influencerMotionDepthJointSystem, clause)
 		assert.False(t, ScreenInfluencerMotionModeration(clause).HighRisk, clause)
+	}
+	assert.NotContains(t, influencerMotionDepthJointSystem, "element_redesign_plan")
+	assert.NotContains(t, influencerMotionDepthJointSystem, "保魂换皮")
+	assert.Contains(t, influencerMotionDepthModuleSlotRef, "妆容")
+
+	for _, module := range []string{
+		influencerMotionDepthModuleAnchor,
+		influencerMotionDepthModuleMultiID,
+		influencerMotionDepthModuleSlotRef,
+		influencerMotionDepthModuleStyleRef,
+		influencerMotionDepthModuleUserText,
+	} {
+		assert.NotContains(t, module, "·")
+		assert.False(t, ScreenInfluencerMotionModeration(module).HighRisk, module)
+		for _, word := range influencerMotionEditWords {
+			assert.NotContains(t, module, word, module)
+		}
+	}
+
+	for _, mandate := range []string{
+		influencerMotionDepthTimelineOpenMandate,
+		influencerMotionDepthTimelineCloseMandate,
+		influencerMotionDepthSilentMandate,
+		influencerMotionDepthDriverLockMandate,
+	} {
+		assert.NotContains(t, mandate, "·")
+		assert.False(t, ScreenInfluencerMotionModeration(mandate).HighRisk, mandate)
+		for _, word := range influencerMotionEditWords {
+			assert.NotContains(t, mandate, word, mandate)
+		}
 	}
 
 	for _, removedV3Noise := range []string{
@@ -368,8 +405,133 @@ func TestDepthJointSystemPromptStaysGenericAndAvoidsEditWords(t *testing.T) {
 	assert.False(t, ScreenInfluencerMotionModeration(addedRewriteClause).HighRisk)
 	for _, word := range influencerMotionEditWords {
 		assert.NotContains(t, addedRewriteClause, word)
-		assert.NotContains(t, expectedDepthAudioRule, word)
+		assert.NotContains(t, influencerMotionDepthSilentMandate, word)
 	}
+}
+
+func TestBuildInfluencerMotionDepthSystemPromptModulesAndCacheKey(t *testing.T) {
+	t.Setenv(influencerMotionPlanCacheEnabledEnv, "true")
+
+	defaultIn := InfluencerMotionPlanInput{
+		UserID:      1,
+		DurationSec: 9,
+		ImageURLs:   []string{"https://files.example/char.png"},
+		ImageTags:   []string{"角色"},
+	}
+	defaultSys := BuildInfluencerMotionDepthSystemPrompt(defaultIn)
+	assert.Equal(t, strings.TrimSpace(influencerMotionDepthJointSystem), defaultSys)
+	assert.NotContains(t, defaultSys, influencerMotionDepthAddendumHeader)
+	assert.NotContains(t, defaultSys, "styled_anchor规则")
+	assert.NotContains(t, defaultSys, "多人物参考图规则")
+	assert.NotContains(t, defaultSys, "独立单槽参考图规则")
+	assert.NotContains(t, defaultSys, "独立风格参考图规则")
+	assert.NotContains(t, defaultSys, "用户明确要求优先")
+
+	cases := []struct {
+		name string
+		in   InfluencerMotionPlanInput
+		want []string
+		drop []string
+	}{
+		{
+			name: "styled anchor tag",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png"}, ImageTags: []string{"定妆锚点"}},
+			want: []string{influencerMotionDepthAddendumHeader, influencerMotionDepthModuleAnchor},
+			drop: []string{influencerMotionDepthModuleMultiID, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "multi identity only",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "角色半身"}},
+			want: []string{influencerMotionDepthModuleMultiID},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "slot ref plus user text",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "服装参考"}, UserPrompt: "服装参考 @图片2"},
+			want: []string{influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleUserText},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleStyleRef},
+		},
+		{
+			name: "style ref image",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "风格参考"}},
+			want: []string{influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "unlabeled secondary image enables multi-id slot and style safely",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}},
+			want: []string{influencerMotionDepthModuleMultiID, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "user prompt mentioning first frame adds anchor and user text",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png"}, ImageTags: []string{"角色"}, UserPrompt: "按首帧画面保持穿搭"},
+			want: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleUserText},
+			drop: []string{influencerMotionDepthModuleMultiID, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef},
+		},
+	}
+
+	defaultKey := influencerMotionDepthCacheKey(defaultIn, "gemini-4-hydrogen", "sha256:same")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sys := BuildInfluencerMotionDepthSystemPrompt(tc.in)
+			for _, w := range tc.want {
+				assert.Contains(t, sys, w)
+			}
+			for _, d := range tc.drop {
+				assert.NotContains(t, sys, d)
+			}
+			key := influencerMotionDepthCacheKey(tc.in, "gemini-4-hydrogen", "sha256:same")
+			assert.NotEqual(t, defaultKey, key)
+		})
+	}
+}
+
+func TestFinalizeInfluencerMotionDepthPrompt(t *testing.T) {
+	t.Run("injects all four fixed mandates once and stays idempotent", func(t *testing.T) {
+		bare := "【素材分工】\n参考@图片1与@视频1。\n\n" +
+			"【主体与服饰】\n人物锁定@图片1。\n\n" +
+			"【场景与光线】\n室内柔和漫射光。\n\n" +
+			"【首帧与动作时间轴】\n0.0至4.0秒，人物自然微笑抬手。\n\n" +
+			"【画质、声音与锁定项】\n画面铺满全画幅无黑边白框。"
+		got := FinalizeInfluencerMotionDepthPrompt(bare)
+		assert.Contains(t, got, influencerMotionDepthTimelineOpenMandate)
+		assert.Contains(t, got, influencerMotionDepthTimelineCloseMandate)
+		assert.Contains(t, got, influencerMotionDepthSilentMandate)
+		assert.Contains(t, got, influencerMotionDepthDriverLockMandate)
+		assert.Equal(t, got, FinalizeInfluencerMotionDepthPrompt(got))
+		assert.Equal(t, 1, strings.Count(got, influencerMotionDepthSilentMandate))
+		assert.Equal(t, 1, strings.Count(got, influencerMotionDepthDriverLockMandate))
+
+		guarded, err := GuardInfluencerMotionDepthPrompt(got)
+		require.NoError(t, err)
+		assert.Equal(t, got, guarded)
+
+		pose := AdaptInfluencerMotionPromptForPoseDriver(got)
+		assert.Contains(t, pose, "彩色骨骼线条或纯黑驱动背景")
+		assert.Equal(t, pose, FinalizeInfluencerMotionDepthPrompt(pose))
+		_, err = GuardInfluencerMotionDepthPrompt(pose)
+		require.NoError(t, err)
+
+		mannequin := AdaptInfluencerMotionPromptForMannequinDriver(got)
+		assert.Contains(t, mannequin, "纯白石膏人偶轮廓或纯色驱动背景")
+		assert.Equal(t, mannequin, FinalizeInfluencerMotionDepthPrompt(mannequin))
+		_, err = GuardInfluencerMotionDepthPrompt(mannequin)
+		require.NoError(t, err)
+
+		styled, applied := AdaptInfluencerMotionPromptForStyleVideo(pose, MotionDriverPose)
+		require.True(t, applied)
+		assert.Equal(t, styled, FinalizeInfluencerMotionDepthPrompt(styled))
+		_, err = GuardInfluencerMotionDepthPrompt(styled)
+		require.NoError(t, err)
+	})
+
+	t.Run("missing or reordered headings pass through unchanged for guard rejection", func(t *testing.T) {
+		bad := "【主体与服饰】x【场景与光线】y"
+		assert.Equal(t, bad, FinalizeInfluencerMotionDepthPrompt(bad))
+		_, err := GuardInfluencerMotionDepthPrompt(FinalizeInfluencerMotionDepthPrompt(bad))
+		require.Error(t, err)
+	})
 }
 
 func TestPlanInfluencerMotionDepthPromptSingleTurn(t *testing.T) {
@@ -393,17 +555,18 @@ func TestPlanInfluencerMotionDepthPromptSingleTurn(t *testing.T) {
 		return reply, nil
 	}
 
-	plan, err := PlanInfluencerMotionDepthPrompt(context.Background(), InfluencerMotionPlanInput{
+	in := InfluencerMotionPlanInput{
 		VideoURL:    "https://files.example/clip.mp4",
 		DurationSec: 11,
 		ImageURLs:   []string{"https://files.example/char.png", "https://files.example/scene.png"},
 		ImageTags:   []string{"角色", "场景"},
 		UserPrompt:  "保持微笑",
-	})
+	}
+	plan, err := PlanInfluencerMotionDepthPrompt(context.Background(), in)
 	require.NoError(t, err)
 	assert.Equal(t, 1, calls)
-	assert.Equal(t, influencerMotionDepthJointSystem, seenSystem)
-	assert.Equal(t, plannedDepthPrompt, plan.Prompt)
+	assert.Equal(t, BuildInfluencerMotionDepthSystemPrompt(in), seenSystem)
+	assert.Equal(t, FinalizeInfluencerMotionDepthPrompt(plannedDepthPrompt), plan.Prompt)
 
 	var textBuf strings.Builder
 	var fileCount, imageCount int
@@ -825,7 +988,9 @@ func TestPlanInfluencerMotionPassesPreparedProxyToChat(t *testing.T) {
 				if system == influencerMotionReverseSystem {
 					return `{"timeline":[{"t":"0s"}]}`, nil
 				}
-				if system == influencerMotionDepthJointSystem {
+				if system == BuildInfluencerMotionDepthSystemPrompt(InfluencerMotionPlanInput{
+					ImageURLs: []string{"https://files.example/char.png"},
+				}) {
 					rawPrompt, marshalErr := common.Marshal(plannedDepthPrompt)
 					require.NoError(t, marshalErr)
 					reply := `{"final_prompt":` + string(rawPrompt) + `}`
@@ -1920,8 +2085,7 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 		assert.Contains(t, influencerMotionDepthJointSystem, "opening_glitch_sec")
 		assert.Contains(t, influencerMotionDepthJointSystem, "core_highlights")
 		assert.Contains(t, influencerMotionDepthJointSystem, "shots")
-		assert.Contains(t, influencerMotionDepthJointSystem, "element_redesign_plan")
-		assert.Contains(t, influencerMotionDepthJointSystem, "accessory_adapt")
+		assert.NotContains(t, influencerMotionDepthJointSystem, "element_redesign_plan")
 		for _, outfitCraftClause := range []string{
 			"outfit_breakdown",
 			"silhouette_and_layering",
@@ -1929,36 +2093,21 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 			"texture_and_pattern",
 			"color_contrast_scheme",
 			"hardware_and_notions",
-			"复杂度守恒",
-			"仅当原片服饰本身属于极简纯色无装饰款时",
-			"目标方案直接按对应参考图或用户要求锁定",
+			"工艺密度",
+			"极简纯色无装饰",
+			"锁定目标参考",
 		} {
-			assert.Contains(t, influencerMotionDepthJointSystem, outfitCraftClause)
+			haystack := influencerMotionDepthJointSystem + "\n" + influencerMotionDepthModuleSlotRef
+			assert.Contains(t, haystack, outfitCraftClause)
 			assert.False(t, ScreenInfluencerMotionModeration(outfitCraftClause).HighRisk, outfitCraftClause)
 		}
-		assert.Contains(t, influencerMotionDepthJointSystem, "scene_bg|scene_prop|outfit|accessory|makeup")
-		assert.Contains(t, influencerMotionDepthJointSystem, "饰品识别与同调性微调")
-		assert.Contains(t, influencerMotionDepthJointSystem, "其余未佩戴部位保持素净留白")
-		for _, contrastAndDiversity := range []string{
-			"珍珠白",
-			"亮银",
-			"浅金",
-			"法式石膏线浅奶油墙面配原木地板",
-			"奶油白、燕麦杏、浅卡其",
-			"避免反复落回单一灰色水泥墙配深色竖格木饰面",
-			"避免跨不同视频重复偏向灰蓝低饱和色系",
-			"避免被低光环境淹没",
-		} {
-			assert.Contains(t, influencerMotionDepthJointSystem, contrastAndDiversity)
-			assert.False(t, ScreenInfluencerMotionModeration(contrastAndDiversity).HighRisk, contrastAndDiversity)
-		}
+		assert.Contains(t, influencerMotionDepthJointSystem, "保持素净留白")
 		assert.Contains(t, influencerMotionDepthJointSystem, "wardrobe_state")
-		assert.Contains(t, influencerMotionDepthJointSystem, "保魂换皮")
-		assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡")
-		assert.Contains(t, influencerMotionDepthJointSystem, "整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K")
-		assert.Contains(t, influencerMotionDepthJointSystem, "仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型")
-		assert.Contains(t, influencerMotionDepthJointSystem, "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。")
-		assert.Contains(t, influencerMotionDepthJointSystem, "成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。")
+		assert.Contains(t, influencerMotionDepthJointSystem, "如实还原视觉美感")
+		assert.Contains(t, influencerMotionDepthModuleStyleRef, "整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K")
+		assert.Contains(t, influencerMotionDepthModuleStyleRef, "仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型")
+		assert.Contains(t, influencerMotionDepthSilentMandate, "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。")
+		assert.Contains(t, influencerMotionDepthDriverLockMandate, "成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。")
 		assert.NotContains(t, influencerMotionDepthJointSystem, "蝴蝶结、徽章")
 		assert.NotContains(t, influencerMotionDepthJointSystem, "·")
 	})

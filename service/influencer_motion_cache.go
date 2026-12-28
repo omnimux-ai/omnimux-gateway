@@ -54,13 +54,7 @@ func influencerMotionDepthCacheKey(in InfluencerMotionPlanInput, modelName, vide
 	}
 	orderedImages := make([]string, len(in.ImageURLs))
 	for i, rawURL := range in.ImageURLs {
-		tag := "未标注"
-		if i == 0 {
-			tag = "角色"
-		}
-		if i < len(in.ImageTags) && strings.TrimSpace(in.ImageTags[i]) != "" {
-			tag = strings.TrimSpace(in.ImageTags[i])
-		}
+		tag := normalizeInfluencerMotionImageTag(i, in.ImageTags)
 		orderedImages[i] = strings.TrimSpace(rawURL) + "\x00" + tag
 	}
 	payload, err := common.Marshal(struct {
@@ -76,7 +70,7 @@ func influencerMotionDepthCacheKey(in InfluencerMotionPlanInput, modelName, vide
 		Kind:        "depth_joint",
 		UserID:      in.UserID,
 		Model:       strings.TrimSpace(modelName),
-		PromptHash:  influencerRecreateSHA256Hex(influencerMotionDepthJointSystem),
+		PromptHash:  influencerRecreateSHA256Hex(BuildInfluencerMotionDepthSystemPrompt(in)),
 		VideoID:     strings.TrimSpace(videoIdentity),
 		DurationSec: in.DurationSec,
 		UserPrompt:  strings.TrimSpace(in.UserPrompt),
