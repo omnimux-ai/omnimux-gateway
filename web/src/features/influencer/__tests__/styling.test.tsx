@@ -1578,4 +1578,30 @@ describe('Influencer Image Styling sub-mode', () => {
       })
     }
   })
+
+  it('includes independent hair and lighting slots and remaps legacy lighting pins', async () => {
+    const { STYLING_REF_SLOTS, stylingReferencesFromArray } = await import(
+      '../lib/styling'
+    )
+    expect(STYLING_REF_SLOTS).toContain('hair')
+    expect(STYLING_REF_SLOTS).toContain('lighting')
+
+    const remapped = stylingReferencesFromArray([
+      {
+        slot: 'style',
+        template_id: 'shisei-light-l038',
+        url: 'https://files.example/light_L038.webp',
+      },
+      {
+        slot: 'style',
+        template_id: 'style-art-film-35mm-warm',
+        url: 'https://files.example/art_35mm.webp',
+        prompt_only: true,
+      },
+    ])
+    expect(remapped.lighting?.slot).toBe('lighting')
+    expect(remapped.lighting?.template_id).toBe('shisei-light-l038')
+    expect(remapped.style?.slot).toBe('style')
+    expect(remapped.style?.prompt_only).toBe(true)
+  })
 })

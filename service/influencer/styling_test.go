@@ -14,10 +14,17 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9"}, tax.AspectRatios)
 	assert.Len(t, tax.ViewModes, 5)
 	assert.Len(t, tax.Framings, 3)
-	assert.Len(t, tax.Categories, 11)
+	assert.Len(t, tax.Categories, 12)
 	assert.NotNil(t, StylingCategoryByID("hair_colour"))
+	assert.NotNil(t, StylingCategoryByID("lighting"))
 	assert.NotNil(t, StylingCategoryByID("furniture"))
 	assert.NotNil(t, StylingCategoryByID("animal"))
+	hairCat := StylingCategoryByID("hair")
+	require.NotNil(t, hairCat)
+	assert.Equal(t, "hair", hairCat.TemplateSlot)
+	lightingCat := StylingCategoryByID("lighting")
+	require.NotNil(t, lightingCat)
+	assert.Equal(t, "lighting", lightingCat.TemplateSlot)
 	assert.Nil(t, StylingOptionByID("body_type", "keep_original"))
 	for _, ratio := range []string{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"} {
 		assert.True(t, ValidStylingAspectRatio(ratio), "expected aspect ratio %s to be valid", ratio)
@@ -247,7 +254,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		},
 	})
 	assert.Contains(t, sceneStylePrompt, "- Scene: use the environment and lighting from Reference image 2 (low angle).")
-	assert.Contains(t, sceneStylePrompt, "- Style: apply only the visual style, color tone, lighting mood, and texture from Reference image 3 (high angle).")
+	assert.Contains(t, sceneStylePrompt, "- Style: apply only the visual art style, rendering medium, color grading, and surface texture from Reference image 3 (high angle); do not copy subject identity or pose.")
 	assert.Contains(t, sceneStylePrompt, "- Accessory: include the item from Reference image 4 on the subject.")
 	assert.NotContains(t, sceneStylePrompt, "- Texture:")
 
@@ -255,7 +262,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	candidOpt := StylingOptionByID("style", "smartphone_candid")
 	require.NotNil(t, candidOpt)
 	assert.Equal(t, "Smartphone candid", candidOpt.LabelEN)
-	assert.Equal(t, "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L034_front.webp", candidOpt.ImageURL)
+	assert.Equal(t, "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-jp-clean-film/90486e8486789136bc79f61614843f735088bc68f0468318fe32687dec8f3d95.webp", candidOpt.ImageURL)
 	candidSel, err := ValidateStylingSelection(Selection{"style": {"smartphone_candid"}})
 	require.NoError(t, err)
 	candidPrompt := BuildStylingPrompt(StylingPromptInput{
@@ -278,6 +285,27 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		assert.NotContains(t, p, "lived-in everyday background")
 		assert.NotContains(t, p, "subtle wide-angle lens distortion")
 	}
+
+	orthogonalPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References: []StylingReferenceSlot{
+			{Slot: "lighting", TemplateID: "shisei-light-l038", Variant: "diag"},
+		},
+		StyleDescription:    "Japanese translucent cel animation with clean ink linework",
+		StyleIsNonPhotoreal: true,
+	})
+	assert.Contains(t, orthogonalPrompt, "- Visual style: Japanese translucent cel animation with clean ink linework.")
+	assert.Contains(t, orthogonalPrompt, "- Lighting: match the light direction, shadow contrast, color temperature, and illumination atmosphere from Reference image 2")
+	assert.Contains(t, orthogonalPrompt, "harmonize with the chosen visual style's rendering medium rather than reverting to studio photography.")
+	assert.NotContains(t, orthogonalPrompt, "- Texture:")
+
+	photorealStylePrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount:        1,
+		StyleDescription:    "clean natural daylight editorial portrait photography",
+		StyleIsNonPhotoreal: false,
+	})
+	assert.Contains(t, photorealStylePrompt, "- Visual style: clean natural daylight editorial portrait photography.")
+	assert.Contains(t, photorealStylePrompt, "- Texture: "+defaultHumanRealismTexture+".")
 
 	autoStylingPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,

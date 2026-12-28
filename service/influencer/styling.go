@@ -81,14 +81,16 @@ var StylingExtendedAspectRatios = []string{
 
 // StylingPromptInput captures all validated fields required to assemble a styling prompt.
 type StylingPromptInput struct {
-	Mode         string
-	SubjectCount int
-	References   []StylingReferenceSlot
-	Selection    Selection
-	ViewMode     string
-	Framing      string
-	AspectRatio  string
-	UserPrompt   string
+	Mode                string
+	SubjectCount        int
+	References          []StylingReferenceSlot
+	Selection           Selection
+	ViewMode            string
+	Framing             string
+	AspectRatio         string
+	UserPrompt          string
+	StyleDescription    string
+	StyleIsNonPhotoreal bool
 }
 
 var (
@@ -294,7 +296,9 @@ func stylingReferenceInstruction(imgIndex int, ref StylingReferenceSlot) string 
 	case "scene":
 		return "- Scene: use the environment and lighting from Reference image " + idx + formatRefQualifier(angle) + "."
 	case "style":
-		return "- Style: apply only the visual style, color tone, lighting mood, and texture from Reference image " + idx + formatRefQualifier(angle) + "."
+		return "- Style: apply only the visual art style, rendering medium, color grading, and surface texture from Reference image " + idx + formatRefQualifier(angle) + "; do not copy subject identity or pose."
+	case "lighting":
+		return "- Lighting: match the light direction, shadow contrast, color temperature, and illumination atmosphere from Reference image " + idx + formatRefQualifier(angle) + "; do not copy the mannequin, gray sphere, or studio backdrop."
 	case "hair":
 		return "- Hairstyle: apply the hairstyle shape, length, and texture from Reference image " + idx + formatRefQualifier(angle) + " onto the subject (keep the forehead clear without bangs if Reference image " + idx + " has no bangs)."
 	case "accessory":
@@ -343,12 +347,24 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 	for i, ref := range in.References {
 		imgIdx := in.SubjectCount + i + 1
 		refIndexBySlot[ref.Slot] = imgIdx
-		lines = append(lines, stylingReferenceInstruction(imgIdx, ref))
+		line := stylingReferenceInstruction(imgIdx, ref)
+		if ref.Slot == "lighting" && in.StyleIsNonPhotoreal {
+			line = strings.TrimSuffix(line, ".") + ", adapting the lighting direction and mood to harmonize with the chosen visual style's rendering medium rather than reverting to studio photography."
+		}
+		lines = append(lines, line)
+	}
+
+	styleDesc := strings.TrimSpace(in.StyleDescription)
+	if styleDesc != "" {
+		lines = append(lines, "- Visual style: "+styleDesc+".")
 	}
 
 	for _, catID := range stylingTaxonomy.CategoryPriority {
 		cat := StylingCategoryByID(catID)
 		if cat == nil {
+			continue
+		}
+		if catID == "style" && styleDesc != "" {
 			continue
 		}
 		picks := make([]string, 0, len(in.Selection[catID]))
@@ -374,6 +390,9 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 			continue
 		}
 		clause := "- " + cat.LabelEN + ": " + strings.Join(fragments, ", ")
+		if catID == "lighting" && in.StyleIsNonPhotoreal {
+			clause += ", adapting the lighting direction and mood to harmonize with the chosen visual style's rendering medium rather than reverting to studio photography"
+		}
 		if catID == "hair_colour" {
 			if hairIdx, ok := refIndexBySlot["hair"]; ok {
 				clause += " (override hair color from Reference image " + strconv.Itoa(hairIdx) + ")"
@@ -382,7 +401,7 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		lines = append(lines, clause+".")
 	}
 
-	if _, hasStyleRef := refIndexBySlot["style"]; !hasStyleRef {
+	if _, hasStyleRef := refIndexBySlot["style"]; !hasStyleRef && !in.StyleIsNonPhotoreal {
 		lines = append(lines, "- Texture: "+defaultHumanRealismTexture+".")
 	}
 	if viewMode == IdentityViewModePortrait && strings.TrimSpace(in.Framing) != "" {

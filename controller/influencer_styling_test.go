@@ -678,6 +678,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
 				{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
 				{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+				{Slot: "lighting", URL: "/api/reference-templates/style-film-35mm/asset/default"},
 				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
 			},
 		}, "nano-banana-3", "total styling images exceeds 14 for nano-banana-3"},
@@ -689,6 +690,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
 				{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
 				{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+				{Slot: "lighting", URL: "/api/reference-templates/style-film-35mm/asset/default"},
 				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
 				{Slot: "furniture", URL: cdnFurnitureURL},
 				{Slot: "animal", URL: cdnAnimalURL},
@@ -724,6 +726,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "pose", URL: "/api/reference-templates/pose-stand-front/asset/mannequin"},
 				{Slot: "scene", URL: "/api/reference-templates/scene-sunlit-studio/asset/default"},
 				{Slot: "style", URL: "/api/reference-templates/style-film-35mm/asset/default"},
+				{Slot: "lighting", URL: "/api/reference-templates/style-film-35mm/asset/default"},
 				{Slot: "accessory", URL: "/api/reference-templates/accessory-metal-sunglasses/asset/default"},
 				{Slot: "furniture", URL: cdnFurnitureURL},
 				{Slot: "animal", URL: cdnAnimalURL},
@@ -1018,4 +1021,126 @@ func TestQueuedVideoAssetPreflight(t *testing.T) {
 		input[field] = []string{"https://user.example/photo.png", "https://cdn.example/asset-catalog/v1/media/unavailable.webp"}
 		require.Error(t, preflightInfluencerFrozenMedia(t.Context(), 1, input))
 	}
+}
+
+func TestInfluencerStylingOrthogonalStyleAndLighting(t *testing.T) {
+	ctx := t.Context()
+	testStorage := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(testStorage)
+	t.Cleanup(storage.ResetGlobalDriver)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://media.example")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	uploadJSON := func(path string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = testStorage.Upload(ctx, "asset-catalog/v1/"+strings.ReplaceAll(path, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+	artURL := "https://media.example/asset-catalog/v1/media/style-art-cel/front.png"
+	lightURL := "https://media.example/asset-catalog/v1/media/shisei-light-l038/front.png"
+	portraitURL := "https://media.example/asset-catalog/v1/media/portrait-short-natural/front.png"
+	snapHash := uploadJSON("releases/$hash.json", map[string]any{
+		"schema": 1,
+		"categories": []map[string]any{
+			{"id": "style", "zh": "风格", "en": "Style", "sub_categories": []map[string]any{{"id": "anime_illustration", "zh": "二次元", "en": "Anime"}}},
+			{"id": "lighting", "zh": "灯光", "en": "Lighting", "sub_categories": []map[string]any{{"id": "portrait_light", "zh": "人像光", "en": "Portrait light"}}},
+			{"id": "character", "zh": "角色", "en": "Character", "sub_categories": []map[string]any{{"id": "portrait", "zh": "人像", "en": "Portrait"}}},
+		},
+		"items": []map[string]any{
+			{
+				"id": "portrait-short-natural", "revision": "revport1", "slot": "portrait",
+				"category": "character", "sub_category": "portrait",
+				"title": "Natural Portrait", "market": "cn",
+				"safety": "sfw", "origin": "approved-import", "media_type": "image",
+				"usages": []string{"preview", "portrait"}, "surfaces": []string{"web", "app"},
+				"default_variant": "front",
+				"variants": []map[string]any{
+					{"key": "front", "url": portraitURL, "width": 512, "height": 512, "format": "png", "sha256": strings.Repeat("c", 64)},
+				},
+			},
+			{
+				"id": "style-art-cel", "revision": "revart1", "slot": "style",
+				"category": "style", "sub_category": "anime_illustration",
+				"title": "Cel Anime", "description": "Japanese cel anime line art", "market": "cn",
+				"facets": map[string]string{"style_kind": "art_style"},
+				"safety": "sfw", "origin": "approved-import", "media_type": "image",
+				"usages": []string{"preview", "style"}, "surfaces": []string{"web", "app"},
+				"default_variant": "front",
+				"variants": []map[string]any{
+					{"key": "front", "url": artURL, "width": 512, "height": 512, "format": "png", "sha256": strings.Repeat("a", 64)},
+				},
+			},
+			{
+				"id": "shisei-light-l038", "revision": "revlight1", "slot": "lighting",
+				"category": "lighting", "sub_category": "portrait_light",
+				"title": "Rembrandt light", "market": "cn",
+				"facets": map[string]string{"style_kind": "lighting"},
+				"safety": "sfw", "origin": "approved-import", "media_type": "image",
+				"usages": []string{"preview", "lighting", "style"}, "surfaces": []string{"web", "app"},
+				"default_variant": "front",
+				"variants": []map[string]any{
+					{"key": "front", "url": lightURL, "width": 512, "height": 512, "format": "png", "sha256": strings.Repeat("b", 64)},
+				},
+			},
+		},
+	})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	uploadJSON("active.json", map[string]any{"version": snapHash, "history": []string{}})
+
+	// Orthogonal submission: prompt-only art style + visual lighting image.
+	out, meta, code, err := buildInfluencerStyling(ctx, 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		SubjectImages: []string{portraitURL},
+		References: []influencerStylingRefInput{
+			{Slot: "style", TemplateID: "style-art-cel", Revision: "revart1", Variant: "front", Title: "Cel Anime"},
+			{Slot: "lighting", TemplateID: "shisei-light-l038", Revision: "revlight1", Variant: "front", Title: "Rembrandt light"},
+		},
+	})
+	require.NoError(t, err, "code=%s", code)
+	urls := out["image_urls"].([]string)
+	require.Len(t, urls, 2, "prompt-only art style must not occupy an image slot")
+	assert.Equal(t, lightURL, urls[1])
+	assert.Contains(t, out["prompt"].(string), "- Visual style: Japanese cel anime line art.")
+	assert.Contains(t, out["prompt"].(string), "- Lighting: match the light direction")
+	assert.Contains(t, out["prompt"].(string), "harmonize with the chosen visual style's rendering medium")
+
+	metaRefs := meta["references"].([]influencerStylingMetaRef)
+	require.Len(t, metaRefs, 2)
+	assert.True(t, metaRefs[0].PromptOnly)
+	assert.False(t, metaRefs[1].PromptOnly)
+
+	// Queue dispatch skips prompt-only refs cleanly when validating image_urls length & pins.
+	metaBytes, err := common.Marshal(meta)
+	require.NoError(t, err)
+	bodyBytes, err := common.Marshal(out)
+	require.NoError(t, err)
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/pg/images/edits", nil)
+	task := &model.Task{
+		UserId:     7,
+		Action:     ActionInfluencerSheet,
+		Properties: model.Properties{Input: string(metaBytes)},
+	}
+	req := &model.GenerationQueueRequest{Body: bodyBytes}
+	assert.True(t, prepareInfluencerStylingDispatch(ctx, c, task, req))
+
+	// Legacy pin sending lighting item under slot "style" remains accepted and still compiles as lighting.
+	legacyOut, legacyMeta, _, err := buildInfluencerStyling(ctx, 7, "gpt-image-2.6", "default", influencerStylingRequest{
+		Model:         "gpt-image-2.6",
+		SubjectImages: []string{portraitURL},
+		References: []influencerStylingRefInput{
+			{Slot: "style", TemplateID: "shisei-light-l038", Revision: "revlight1", Variant: "front"},
+		},
+	})
+	require.NoError(t, err)
+	assert.Len(t, legacyMeta["references"].([]influencerStylingMetaRef), 1)
+	assert.Contains(t, legacyOut["prompt"].(string), "- Lighting: match the light direction")
+	assert.Contains(t, legacyOut["prompt"].(string), "do not copy the mannequin, gray sphere, or studio backdrop.")
 }

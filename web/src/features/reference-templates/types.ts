@@ -4,6 +4,8 @@ export type ReferenceTemplateSlot =
   | 'portrait'
   | 'scene'
   | 'style'
+  | 'lighting'
+  | 'hair'
   | 'accessory'
   | 'furniture'
   | 'animal'

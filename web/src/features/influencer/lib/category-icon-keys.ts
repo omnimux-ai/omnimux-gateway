@@ -27,6 +27,7 @@ const CATEGORY_ICON_KEY: Record<string, keyof typeof ICON_SPECS> = {
   hair_colour: 'hairColor',
   aesthetic: 'style',
   style: 'style',
+  lighting: 'lighting',
   costume: 'style',
   makeup: 'makeup',
   pose: 'pose',

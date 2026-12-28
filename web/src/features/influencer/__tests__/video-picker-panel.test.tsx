@@ -469,4 +469,19 @@ describe('video reference picker', () => {
       .click(screen.getByRole('button', { name: 'Cancel extraction' }))
     expect(onCancelPreparation).toHaveBeenCalledOnce()
   })
+
+  it('shows cloud template toggle only when enableCloudTemplates is enabled', () => {
+    const { rerender } = render(<VideoPickerPanel {...baseProps} />)
+    expect(screen.queryByText('Reference templates')).not.toBeInTheDocument()
+
+    rerender(
+      <VideoPickerPanel
+        {...baseProps}
+        enableCloudTemplates
+        onSelectTemplateVideo={vi.fn()}
+      />
+    )
+    expect(screen.getByText('My assets')).toBeInTheDocument()
+    expect(screen.getByText('Reference templates')).toBeInTheDocument()
+  })
 })

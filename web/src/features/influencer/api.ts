@@ -1245,3 +1245,117 @@ export async function downloadResearchVideoFile(options: {
     cleanupTimers()
   }
 }
+
+export interface ExploreFeedCategory {
+  id: string
+  label: string
+}
+
+export interface ExploreFeedResponse {
+  version: string
+  categories: ExploreFeedCategory[]
+  items: import('./types').MotionExplorePreset[]
+  next_cursor: string | null
+  has_more: boolean
+}
+
+export interface ExploreCatalogResponse {
+  version: string
+  presets: import('./types').MotionExplorePreset[]
+  community: import('./types').MotionExplorePreset[]
+}
+
+/** Fetches paginated cloud video templates from the live explore feed. */
+export async function fetchExploreFeed(
+  params: { category?: string; cursor?: string; pageSize?: number } = {},
+  signal?: AbortSignal
+): Promise<ExploreFeedResponse> {
+  const query: Record<string, string | number> = {
+    surface: 'web',
+    page_size: params.pageSize ?? 24,
+  }
+  if (params.category) query.category = params.category
+  if (params.cursor) query.cursor = params.cursor
+  const res = await api.get<{
+    success: boolean
+    data?: ExploreFeedResponse
+  }>('/api/influencer/v1/explore/feed', {
+    params: query,
+    signal,
+    skipAuthRefresh: true,
+    skipErrorHandler: true,
+    disableDuplicate: true,
+  })
+  const data = requireServerSuccess(res.data)?.data
+  if (!data) {
+    throw new Error('Explore feed response is incomplete')
+  }
+  return {
+    version: data.version ?? '',
+    categories: Array.isArray(data.categories) ? data.categories : [],
+    items: Array.isArray(data.items) ? data.items : [],
+    next_cursor: data.next_cursor ?? null,
+    has_more: Boolean(data.has_more),
+  }
+}
+
+/** Fetches the official web explore preset catalog. */
+export async function fetchExploreCatalog(
+  signal?: AbortSignal
+): Promise<ExploreCatalogResponse> {
+  const res = await api.get<{
+    success: boolean
+    data?: ExploreCatalogResponse
+  }>('/api/influencer/explore', {
+    params: { surface: 'web' },
+    signal,
+    skipAuthRefresh: true,
+    skipErrorHandler: true,
+    disableDuplicate: true,
+  })
+  const data = requireServerSuccess(res.data)?.data
+  if (!data) {
+    throw new Error('Explore catalog response is incomplete')
+  }
+  return {
+    version: data.version ?? '',
+    presets: Array.isArray(data.presets) ? data.presets : [],
+    community: Array.isArray(data.community) ? data.community : [],
+  }
+}
+
+interface RawMotionStyleItem {
+  id: string
+  name: string
+  summary?: string
+  mode?: string
+  prompt: string
+  preview_image_url?: string
+  preview_video_url?: string
+}
+
+/** Fetches live motion visual styles from the gateway, mapping to workbench DTOs. */
+export async function fetchMotionVisualStyles(
+  signal?: AbortSignal
+): Promise<import('./types').MotionVisualStyle[]> {
+  const res = await api.get<{
+    success: boolean
+    data?: { motion_styles?: RawMotionStyleItem[] }
+  }>('/api/influencer/styles', {
+    params: { kind: 'motion' },
+    signal,
+    skipAuthRefresh: true,
+    skipErrorHandler: true,
+  })
+  const data = requireServerSuccess(res.data)?.data
+  const rawList = Array.isArray(data?.motion_styles) ? data.motion_styles : []
+  return rawList.map((item) => ({
+    id: item.id,
+    nameKey: item.name,
+    summaryKey: item.summary ?? '',
+    prompt: item.prompt,
+    mode: 'motion' as const,
+    previewImageUrl: item.preview_image_url ?? '',
+    previewVideoUrl: item.preview_video_url ?? '',
+  }))
+}

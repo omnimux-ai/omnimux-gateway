@@ -188,6 +188,8 @@ export type StylingRefSlot =
   | 'pose'
   | 'scene'
   | 'style'
+  | 'lighting'
+  | 'hair'
   | 'accessory'
   | 'furniture'
   | 'animal'
@@ -210,6 +212,7 @@ export interface StylingReferenceMeta {
   revision?: string
   variant?: string
   title?: string
+  prompt_only?: boolean
 }
 
 export interface StylingOptionItem {

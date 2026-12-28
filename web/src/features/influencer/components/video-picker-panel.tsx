@@ -16,15 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link2, Loader2, X } from 'lucide-react'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { Link2, Loader2, Search, X } from 'lucide-react'
 import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { fetchExploreCatalog, fetchExploreFeed } from '../api'
 import { useAutoLoadMore } from '../hooks/use-auto-load-more'
 import { useUploadThumbnails } from '../hooks/use-upload-thumbnails'
 import {
@@ -35,7 +38,11 @@ import {
 import { toastInfluencerError } from '../lib/error-copy'
 import { taskVideoUrl } from '../lib/history'
 import { referenceVideoCandidate, taskTitle } from '../lib/reference-candidates'
-import type { MotionVideoSource, TaskRecord } from '../types'
+import type {
+  MotionExplorePreset,
+  MotionVideoSource,
+  TaskRecord,
+} from '../types'
 import { PickerMediaCard } from './picker-media-card'
 import {
   ReferencePickerTabs,
@@ -43,6 +50,7 @@ import {
   type ReferenceFilter,
 } from './reference-picker-controls'
 import { ReferencePickerShell } from './reference-picker-shell'
+import { SegmentedToggle } from './segmented-toggle'
 
 const EMPTY_UPLOADS: Extract<MotionVideoSource, { kind: 'upload' }>[] = []
 
@@ -80,6 +88,10 @@ interface VideoPickerPanelProps {
   onPreviewVideo: (url: string) => void
   /** Optional custom accept filter (defaults to MP4/MOV). */
   accept?: string
+  /** Enables the cloud video templates tab alongside personal uploads/history. */
+  enableCloudTemplates?: boolean
+  /** Invoked when picking a cloud template video from the Reference templates tab. */
+  onSelectTemplateVideo?: (preset: MotionExplorePreset) => void | Promise<unknown>
 }
 
 /** Receives eligible history from the parent; selection is committed by its callback. */
@@ -123,8 +135,13 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState<ReferenceFilter>('all')
+  const [sourceTab, setSourceTab] = useState<'assets' | 'templates'>('assets')
+  const [templateCat, setTemplateCat] = useState('recommended')
+  const [templateSearch, setTemplateSearch] = useState('')
   const [linkInput, setLinkInput] = useState('')
   const ownerId = useAuthStore((state) => state.auth.user?.id)
+  const showTemplatesTab =
+    Boolean(props.enableCloudTemplates) && sourceTab === 'templates'
   const uploads = useMemo(
     () =>
       filter === 'generated'
@@ -196,15 +213,35 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
       anchorRef={props.anchorRef}
       open
       onClose={props.onClose}
+      wide={showTemplatesTab}
       busy={props.busy}
       hideBusyStatus
       headerContent={
-        <ReferencePickerTabs value={filter} onChange={setFilter} />
+        props.enableCloudTemplates ? (
+          <div className='inf-picker-head-group'>
+            <h3>{t('Select reference videos')}</h3>
+            <SegmentedToggle
+              value={sourceTab}
+              onChange={setSourceTab}
+              ariaLabel={t('Source')}
+              options={[
+                { value: 'assets', label: t('My assets') },
+                { value: 'templates', label: t('Reference templates') },
+              ]}
+              className='inf-pill'
+            />
+            {sourceTab === 'assets' ? (
+              <ReferencePickerTabs value={filter} onChange={setFilter} />
+            ) : null}
+          </div>
+        ) : (
+          <ReferencePickerTabs value={filter} onChange={setFilter} />
+        )
       }
       title={t('Select reference videos')}
       onDrop={(event) => {
         event.preventDefault()
-        upload(event.dataTransfer.files)
+        if (!showTemplatesTab) upload(event.dataTransfer.files)
       }}
     >
       <input
@@ -220,7 +257,23 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
           event.target.value = ''
         }}
       />
-      {props.onExtractLink ? (
+      {showTemplatesTab ? (
+        <CloudVideoTemplateBrowser
+          category={templateCat}
+          onCategoryChange={setTemplateCat}
+          search={templateSearch}
+          onSearchChange={setTemplateSearch}
+          selectedVideoUrl={props.selectedVideoUrl}
+          busy={props.busy}
+          onSelectTemplate={(preset) => {
+            void props.onSelectTemplateVideo?.(preset)
+            props.onClose()
+          }}
+          onPreviewVideo={props.onPreviewVideo}
+        />
+      ) : (
+        <>
+          {props.onExtractLink ? (
         <form
           className='inf-video-link-bar'
           onSubmit={(event) => {
@@ -395,7 +448,7 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
           {t('Could not load more videos')}
         </div>
       )}
-      {filter !== 'uploaded' && (props.hasMore || props.loadMoreFailed) && (
+      {!showTemplatesTab && filter !== 'uploaded' && (props.hasMore || props.loadMoreFailed) && (
         <Button
           type='button'
           variant='ghost'
@@ -409,6 +462,205 @@ function VideoPickerContent(props: VideoPickerPanelProps) {
           {props.loadMoreFailed ? t('Retry loading more') : t('Load more')}
         </Button>
       )}
+        </>
+      )}
     </ReferencePickerShell>
+  )
+}
+
+function CloudVideoTemplateBrowser(props: {
+  category: string
+  onCategoryChange: (next: string) => void
+  search: string
+  onSearchChange: (next: string) => void
+  selectedVideoUrl?: string
+  busy?: boolean
+  onSelectTemplate: (preset: MotionExplorePreset) => void
+  onPreviewVideo: (url: string) => void
+}) {
+  const { t } = useTranslation()
+  const feedQ = useInfiniteQuery({
+    queryKey: ['influencer-explore-feed-picker', props.category],
+    queryFn: ({ pageParam, signal }) =>
+      fetchExploreFeed(
+        {
+          category:
+            props.category === 'recommended' || props.category === 'official'
+              ? undefined
+              : props.category,
+          cursor: pageParam || undefined,
+          pageSize: 24,
+        },
+        signal
+      ),
+    initialPageParam: '',
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && lastPage.next_cursor
+        ? lastPage.next_cursor
+        : undefined,
+    enabled: props.category !== 'official',
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+  const officialQ = useQuery({
+    queryKey: ['influencer-explore-official-picker'],
+    queryFn: ({ signal }) => fetchExploreCatalog(signal),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+  const categories = useMemo(() => {
+    const first = feedQ.data?.pages[0]
+    const cats = first?.categories ?? []
+    return cats.length > 0
+      ? cats
+      : [{ id: 'recommended', label: t('Recommended') }]
+  }, [feedQ.data?.pages, t])
+  const videos = useMemo(() => {
+    const raw: MotionExplorePreset[] =
+      props.category === 'official'
+        ? (officialQ.data?.presets ?? [])
+        : (feedQ.data?.pages.flatMap((page) => page.items) ?? [])
+    const kw = props.search.trim().toLowerCase()
+    const seen = new Set<string>()
+    return raw.filter((item) => {
+      if (!item.id || !item.videoUrl || seen.has(item.id)) return false
+      seen.add(item.id)
+      if (!kw) return true
+      return (
+        (item.title || '').toLowerCase().includes(kw) ||
+        (item.description || '').toLowerCase().includes(kw)
+      )
+    })
+  }, [feedQ.data?.pages, officialQ.data?.presets, props.category, props.search])
+
+  const loading =
+    props.category === 'official' ? officialQ.isLoading : feedQ.isLoading
+  const failed =
+    props.category === 'official' ? officialQ.isError : feedQ.isError
+
+  return (
+    <div className='flex flex-col gap-2.5'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <div
+          className='flex flex-wrap items-center gap-1.5'
+          role='tablist'
+          aria-label={t('Category')}
+        >
+          {categories.map((cat) => {
+            const active = props.category === cat.id
+            return (
+              <button
+                key={cat.id}
+                type='button'
+                role='tab'
+                aria-selected={active}
+                onClick={() => props.onCategoryChange(cat.id)}
+                className={cn(
+                  'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                  active
+                    ? 'border-primary bg-primary/15 text-foreground'
+                    : 'border-border/70 text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t(cat.label)}
+              </button>
+            )
+          })}
+          <button
+            type='button'
+            role='tab'
+            aria-selected={props.category === 'official'}
+            onClick={() => props.onCategoryChange('official')}
+            className={cn(
+              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+              props.category === 'official'
+                ? 'border-primary bg-primary/15 text-foreground'
+                : 'border-border/70 text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {t('Official presets')}
+          </button>
+        </div>
+        <div className='relative w-full sm:w-44'>
+          <Search
+            className='text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2'
+            aria-hidden='true'
+          />
+          <Input
+            type='search'
+            value={props.search}
+            onChange={(event) => props.onSearchChange(event.target.value)}
+            placeholder={t('Search templates')}
+            aria-label={t('Search templates')}
+            className='h-8 pr-7 pl-8 text-xs'
+          />
+          {props.search ? (
+            <button
+              type='button'
+              aria-label={t('Clear search')}
+              onClick={() => props.onSearchChange('')}
+              className='text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2'
+            >
+              <X className='size-3.5' aria-hidden='true' />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className='inf-character-grid'>
+        {videos.map((preset, index) => (
+          <PickerMediaCard
+            key={preset.id}
+            title={t(preset.title)}
+            displaySrc={preset.thumbPath || null}
+            fallbackVideoSrc={preset.videoUrl}
+            kind='video'
+            selected={props.selectedVideoUrl === preset.videoUrl}
+            priority={index < 8}
+            disabled={props.busy}
+            durationLabel={formatDuration(preset.durationSec)}
+            onSelect={() => props.onSelectTemplate(preset)}
+            onPreview={() => props.onPreviewVideo(preset.videoUrl)}
+          />
+        ))}
+      </div>
+
+      {loading ? (
+        <div role='status' className='inf-reference-picker-state'>
+          {t('Loading videos')}
+        </div>
+      ) : null}
+
+      {failed && videos.length === 0 ? (
+        <div role='alert' className='inf-reference-picker-state'>
+          <span>{t('Could not load videos')}</span>
+          <Button
+            type='button'
+            variant='ghost'
+            onClick={() => {
+              if (props.category === 'official') void officialQ.refetch()
+              else void feedQ.refetch()
+            }}
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      ) : null}
+
+      {props.category !== 'official' && feedQ.hasNextPage ? (
+        <Button
+          type='button'
+          variant='ghost'
+          className='inf-reference-picker-more'
+          disabled={feedQ.isFetchingNextPage}
+          onClick={() => void feedQ.fetchNextPage()}
+        >
+          {feedQ.isFetchingNextPage ? (
+            <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+          ) : null}
+          {t('Load more')}
+        </Button>
+      ) : null}
+    </div>
   )
 }

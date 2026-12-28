@@ -410,4 +410,34 @@ describe('CharacterPickerPanel', () => {
     )
     expect(container.firstChild).toBeNull()
   })
+
+  it('shows cloud reference templates source toggle only when enableCloudTemplates is enabled', () => {
+    const { rerender } = render(
+      <CharacterPickerPanel
+        open
+        onClose={vi.fn()}
+        characters={[]}
+        historyItems={dummyHistory}
+        onUploadFiles={vi.fn()}
+        onToggleUrl={vi.fn()}
+      />
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Reference templates' })
+    ).not.toBeInTheDocument()
+
+    rerender(
+      <CharacterPickerPanel
+        open
+        enableCloudTemplates
+        onClose={vi.fn()}
+        characters={[]}
+        historyItems={dummyHistory}
+        onUploadFiles={vi.fn()}
+        onToggleUrl={vi.fn()}
+      />
+    )
+    expect(screen.getByText('My assets')).toBeInTheDocument()
+    expect(screen.getByText('Reference templates')).toBeInTheDocument()
+  })
 })

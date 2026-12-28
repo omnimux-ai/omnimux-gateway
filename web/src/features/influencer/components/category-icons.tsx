@@ -110,6 +110,9 @@ const ICONS = {
   scene: mk('0 0 24 24', [
     { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: '1.6', d: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm3 10 4-4 3 3 3-4 4 5' },
   ]),
+  lighting: mk('0 0 24 24', [
+    { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: '1.6', d: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-5v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41' },
+  ]),
   furniture: mk('0 0 24 24', [
     { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: '1.6', d: 'M6 12V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5M4 12a2 2 0 0 1 2 2v3h12v-3a2 2 0 1 1 4 0v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-4a2 2 0 0 1 2-2m2 8v2m12-2v2' },
   ]),

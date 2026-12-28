@@ -301,6 +301,7 @@ type influencerStylingMetaRef struct {
 	Revision   string `json:"revision,omitempty"`
 	Variant    string `json:"variant,omitempty"`
 	Title      string `json:"title,omitempty"`
+	PromptOnly bool   `json:"prompt_only,omitempty"`
 }
 
 // influencerTaskMeta is the structured payload the workbench persists in a

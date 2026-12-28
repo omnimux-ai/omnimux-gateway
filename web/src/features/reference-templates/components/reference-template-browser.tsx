@@ -186,7 +186,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     return () => window.clearTimeout(timer)
   }, [effectiveSearch])
 
-  const { data: catalog } = useReferenceTemplateCatalog(props.slot === 'scene')
+  const { data: catalog } = useReferenceTemplateCatalog(
+    props.slot === 'scene' || props.slot === 'style'
+  )
   const query = useMemo(
     () => ({
       slot: props.slot,
@@ -194,7 +196,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
       shuffleSeed: debouncedQuery ? undefined : props.shuffleSeed,
       modality: serverModality,
       facets,
-      category: subcategory ? 'scene' : undefined,
+      category: subcategory ? props.slot : undefined,
       subcategory,
     }),
     [
@@ -254,16 +256,21 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     [firstPage?.slots, props.slot]
   )
   const taxonomySubcategories = useMemo(() => {
-    if (props.slot !== 'scene' || catalog?.version !== firstPage?.version) {
+    if (
+      (props.slot !== 'scene' && props.slot !== 'style') ||
+      catalog?.version !== firstPage?.version
+    ) {
       return []
     }
     return (
-      catalog?.categories.find((entry) => entry.id === 'scene')
+      catalog?.categories.find((entry) => entry.id === props.slot)
         ?.sub_categories ?? []
     )
   }, [props.slot, catalog, firstPage?.version])
   const filterGroups = useMemo<ReferenceTemplateFacetGroup[]>(() => {
-    const groups = slotSpec?.facets ?? []
+    const groups = (slotSpec?.facets ?? []).filter(
+      (group) => group.key !== 'style_kind'
+    )
     if (taxonomySubcategories.length < 2) return groups
     return [
       ...groups.filter((group) => group.key !== 'category'),
@@ -471,16 +478,15 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                   >
                     <div
                       className={cn(
-                        'bg-muted w-full overflow-hidden',
+                        'bg-muted relative w-full overflow-hidden',
                         aspectClass
                       )}
                     >
                       {cardImage ? (
-                        <img
-                          src={cardImage}
+                        <TemplateCardImage
+                          primarySrc={cardImage}
+                          fallbackSrc={activeVariant.url}
                           alt={title}
-                          loading='lazy'
-                          className='h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'
                         />
                       ) : (
                         <span className='text-foreground flex h-full items-center justify-center gap-1 text-xs'>
@@ -863,5 +869,57 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
         )}
       </Dialog>
     </div>
+  )
+}
+
+function TemplateCardImage(props: {
+  primarySrc: string
+  fallbackSrc?: string
+  alt: string
+}) {
+  const [src, setSrc] = useState(props.primarySrc)
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    setSrc(props.primarySrc)
+    setLoaded(false)
+    setFailed(false)
+  }, [props.primarySrc])
+
+  if (failed) {
+    return (
+      <span className='text-muted-foreground flex h-full w-full items-center justify-center'>
+        <Sparkles className='size-4' aria-hidden='true' />
+      </span>
+    )
+  }
+
+  return (
+    <>
+      {!loaded ? (
+        <Skeleton
+          aria-hidden='true'
+          className='absolute inset-0 h-full w-full rounded-none'
+        />
+      ) : null}
+      <img
+        src={src}
+        alt={props.alt}
+        loading='lazy'
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          if (props.fallbackSrc && src !== props.fallbackSrc) {
+            setSrc(props.fallbackSrc)
+            return
+          }
+          setFailed(true)
+        }}
+        className={cn(
+          'h-full w-full object-cover transition-all duration-200 group-hover:scale-[1.02]',
+          loaded ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+    </>
   )
 }
