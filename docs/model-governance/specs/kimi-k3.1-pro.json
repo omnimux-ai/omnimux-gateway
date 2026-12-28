@@ -84,6 +84,30 @@
       "retrieved_at": "2026-12-28"
     },
     {
+      "claim": "max_output_tokens=1048576（官方 Chat Completions API 参考，默认 131072、上限 1048576）",
+      "url": "https://platform.moonshot.ai/docs/api/chat",
+      "quote": "for Kimi K3-series models (kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3) it defaults to 131072 and can be set up to 1048576.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "input_modalities 含 text/image/video（官方视觉模型指南）",
+      "url": "https://platform.moonshot.ai/docs/guide/use-kimi-vision-model",
+      "quote": "`kimi-k3.1-pro` and `kimi-k3` support text, image, and video input.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "官方定价：输入 $2.00 / 输出 $10.00 / 缓存读取 $0.20 / 5m 缓存写入 $2.00 / 1h 缓存写入 $4.00（每百万 token）",
+      "url": "https://platform.moonshot.ai/docs/pricing/chat",
+      "quote": "kimi-k3.1-pro: $2.00 / MTok, $10.00 / MTok, $0.20 / MTok, $2.00 / MTok, $4.00 / MTok",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "temperature=1.0 / top_p=0.95 / n=1 固定，切换 reasoning_effort 使前缀缓存失效（官方参数对照表）",
+      "url": "https://platform.moonshot.ai/docs/api/models-overview",
+      "quote": "| `temperature` | Fixed at `1.0` | Fixed at `1.0` |\n| `top_p` | Fixed at `0.95` | Fixed at `0.95` |\n| `n` | Fixed at `1` | Fixed at `1` |\nSwitching levels invalidates prefix-cache hits.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
       "claim": "tool_choice 支持 auto/none/required（官方模型参数对照表）",
       "url": "https://platform.moonshot.ai/docs/api/models-overview",
       "quote": "| [`tool_choice`](https://platform.kimi.ai/docs/guide/use-tool-choice) | `\"auto\"` / `\"none\"` / `\"required\"` | `\"auto\"` / `\"none\"` / `\"required\"` |",

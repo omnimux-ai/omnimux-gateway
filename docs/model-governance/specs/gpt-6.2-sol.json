@@ -86,9 +86,15 @@
       "retrieved_at": "2026-12-28"
     },
     {
-      "claim": "官方定价：标准输入 $2 / 缓存读取 $0.10 / 缓存写入 $2.50 / 输出 $10，超过 272K 输入应用 2x 输入与缓存、1.5x 输出",
+      "claim": "推理强度可选值集合与 gpt-6.2-sol 拒绝 none（官方推理指南）",
+      "url": "https://developers.openai.com/api/docs/guides/reasoning",
+      "quote": "Supported values depend on the model and API and can include `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.\n\n[GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) and [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) reject requests that set `reasoning.effort` (Responses) or `reasoning_effort` (Chat Completions) to `none`.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "官方定价：标准输入 $2 / 缓存读取 $0.10 / 缓存写入 $2.50（30 分钟）/ 输出 $10，超过 272K 输入应用 2x 输入与缓存、1.5x 输出",
       "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
-      "quote": "| Input | $2 | 1M tokens |\n| Cached input | $0.1 | 1M tokens |\n| Cache writes | $2.5 | 1M tokens |\n| Output | $10 | 1M tokens |",
+      "quote": "| Input | $2 | 1M tokens |\n| Cached input | $0.1 | 1M tokens |\n| Cache writes | $2.5 | 1M tokens |\n| Output | $10 | 1M tokens |\n\n- The cache write price is for 30 minutes of retention. A 12-hour cache write costs $5 per million tokens for short-context requests at Standard pricing.\n- For requests with more than 272K input tokens, input and cache rates double and output costs 1.5 times the short-context rate for the full request.",
       "retrieved_at": "2026-12-28"
     },
     {

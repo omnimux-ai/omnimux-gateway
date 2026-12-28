@@ -60,9 +60,15 @@
       "retrieved_at": "2026-12-28"
     },
     {
-      "claim": "官方定价：输入 $0.80 / 输出 $3.10 / 缓存读取 $0.05（每百万 token）",
+      "claim": "官方定价（含表头）：输入 $0.80 / 输出 $3.10 / 缓存读取 $0.05（每百万 token）",
       "url": "https://platform.minimax.io/docs/pricing/overview",
-      "quote": "| **MiniMax-M4** | \\$0.80 | \\$3.10 | \\$0.05 |",
+      "quote": "| **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens | **Prompt caching Read** \\$ / M tokens |\n| :- | :-: | :-: | :-: |\n| **MiniMax-M4** | \\$0.80 | \\$3.10 | \\$0.05 |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "tool_calling=true、streaming=true 与固定 temperature=1 / top_p=0.95（官方 OpenAI 兼容接口参考）",
+      "url": "https://platform.minimax.io/docs/api-reference/text-openai-api",
+      "quote": "| `stream_options.include_usage` | When streaming, set to `true` to include token usage in the stream. |\n| `tools` | Function tool definitions. |\n| `temperature` | Fixed at `1` on MiniMax models; supported when thinking is off on `DeepSeek-Flash` (`[0, 2]`), see [Compare Models](https://platform.minimax.io/docs/guides/text-models-matrix.md). |\n| `top_p` | Fixed at `0.95` on MiniMax models; supported when thinking is on on `DeepSeek-Flash` (`[0.95, 1]`), see [Compare Models](https://platform.minimax.io/docs/guides/text-models-matrix.md). |",
       "retrieved_at": "2026-12-28"
     }
   ],
