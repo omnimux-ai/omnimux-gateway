@@ -108,6 +108,8 @@ func SetApiRouter(router *gin.Engine) {
 		}
 		influencerBillingAdmin := apiRouter.Group("/influencer/admin/v1/billing")
 		controller.RegisterInfluencerBillingAdminRoutes(influencerBillingAdmin)
+		influencerReferralAdmin := apiRouter.Group("/influencer/admin/v1/referral")
+		controller.RegisterInfluencerReferralAdminRoutes(influencerReferralAdmin)
 		// fork: multi-platform read-only research & transcript extraction
 		researchRoute := apiRouter.Group("/research/v1", middleware.UserAuth(), middleware.DisableCache())
 		{
