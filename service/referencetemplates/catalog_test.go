@@ -1188,3 +1188,116 @@ func TestBuildStylingQuickPicksRankingAndFallback(t *testing.T) {
 	assert.Equal(t, "shisei-light-l038", lightingPicks[0].ID)
 	assert.Equal(t, "personal", lightingPicks[0].Source)
 }
+
+func TestSlotMakeupAndDynamicCatalogOverlay(t *testing.T) {
+	assert.True(t, ValidSlot(SlotMakeup))
+	assert.Contains(t, AllSlots, SlotMakeup)
+
+	ctx := t.Context()
+	store := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(store)
+	t.Cleanup(storage.ResetGlobalDriver)
+	ResetCache()
+	t.Cleanup(ResetCache)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://files.example")
+
+	uploadJSON := func(rel string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = store.Upload(ctx, "asset-catalog/v1/"+strings.ReplaceAll(rel, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+
+	baseAsset := Asset{
+		TemplateView: TemplateView{
+			ID:             "base-costume-1",
+			Slot:           SlotCostume,
+			Title:          "Base Coat",
+			Safety:         "sfw",
+			DefaultVariant: "front",
+			Variants: []VariantView{
+				{Key: "front", URL: "https://files.example/asset-catalog/v1/media/base-costume-1.png", Width: 600, Height: 800, Format: "png"},
+			},
+		},
+		Market: MarketCN, Category: "costume", MediaType: "image", Revision: "revbase",
+		Usages: []string{"preview", "costume"}, Surfaces: []string{"app", "web", "desktop", "cli"},
+	}
+	baseHash := uploadJSON("releases/$hash.json", AssetCatalog{
+		Schema:      1,
+		Categories:  []Category{{ID: "costume", ZH: "服饰", EN: "Costume"}},
+		Collections: []Collection{},
+		Items:       []Asset{baseAsset},
+	})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	uploadJSON("active.json", map[string]any{"version": baseHash, "history": []string{}})
+
+	// Without dynamic-items.json, Version matches the static release digest unchanged.
+	baseCat, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, baseHash, baseCat.Version)
+
+	// Upsert a dynamic makeup asset (missing category in base release), a colliding ID, and an unknown subcategory.
+	dynMakeup := Asset{
+		TemplateView: TemplateView{
+			ID:             "dyn-makeup-demo-1",
+			Slot:           SlotMakeup,
+			Title:          "Dewy Makeup",
+			TitleZH:        "清透水光淡妆",
+			Tags:           []string{"dewy", "daily"},
+			Facets:         map[string]string{"gender": "female", "source": "template_extract"},
+			Aspect:         "3:4",
+			Safety:         "sfw",
+			Origin:         "admin-video-extract",
+			DefaultVariant: "front",
+			ThumbURL:       "https://files.example/asset-catalog/v1/thumbs/dyn/dyn-makeup-demo-1/rev1.webp",
+			Variants: []VariantView{
+				{Key: "front", URL: "https://files.example/asset-catalog/v1/media/dyn/dyn-makeup-demo-1/rev1.png", Width: 640, Height: 853, Format: "png"},
+			},
+		},
+		Market: MarketCN, Category: "makeup", SubCategory: "unknown_sub", MediaType: "image", Revision: "rev1",
+		MediaURL: "https://files.example/asset-catalog/v1/media/dyn/dyn-makeup-demo-1/rev1.png",
+		Usages:   []string{"preview", "makeup", "save", "share"},
+		Surfaces: []string{"app", "web", "desktop", "cli"},
+	}
+	colliding := dynMakeup
+	colliding.ID = "base-costume-1"
+	colliding.Title = "Should Not Shadow Base"
+
+	require.NoError(t, UpsertDynamicAssets(ctx, store, []Asset{dynMakeup, colliding}))
+
+	updated, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, baseHash, updated.Version)
+
+	// Dynamic makeup asset is discoverable and resolvable across all four surfaces.
+	for _, surface := range []string{"app", "web", "desktop", "cli"} {
+		view := updated.Surface(surface)
+		require.NotNil(t, view, "surface %s missing", surface)
+		page := view.Search(AssetFilter{Usage: "makeup"})
+		require.Len(t, page.Items, 1, "surface %s missing dynamic makeup item", surface)
+		assert.Equal(t, "dyn-makeup-demo-1", page.Items[0].ID)
+		assert.Empty(t, page.Items[0].SubCategory)
+		assert.Equal(t, "https://files.example/asset-catalog/v1/thumbs/dyn/dyn-makeup-demo-1/rev1.webp", page.Items[0].ThumbURL)
+
+		resolved, ok := updated.Resolve(surface, AssetRef{
+			AssetID: "dyn-makeup-demo-1", Revision: "rev1", Variant: "front", Usage: "makeup",
+		})
+		require.True(t, ok, "surface %s failed to resolve dynamic makeup", surface)
+		assert.Equal(t, "https://files.example/asset-catalog/v1/media/dyn/dyn-makeup-demo-1/rev1.png", resolved.URL)
+	}
+
+	// Colliding base ID stays untouched.
+	baseItem, found := updated.FindVisible("base-costume-1", "app")
+	require.True(t, found)
+	assert.Equal(t, "Base Coat", baseItem.Title)
+
+	// Revocation ledger suppresses dynamic item too.
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{"dyn-makeup-demo-1"}, "sources": []string{baseHash}})
+	require.NoError(t, RefreshCatalog(ctx))
+	afterRevoke, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, afterRevoke.Surface("app").Search(AssetFilter{Usage: "makeup"}).Items)
+}

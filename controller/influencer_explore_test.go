@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/service/research"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -1198,4 +1199,170 @@ func TestAdminPublishInfluencerExploreAsyncLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, capped, influencerPublishAsyncMaxJobList)
 	assert.Equal(t, "pub_cap_34", capped[0].ID)
+}
+
+func TestAdminPublishExploreWithElementExtraction(t *testing.T) {
+	resetInfluencerPublishAsyncStateForTest()
+	t.Cleanup(resetInfluencerPublishAsyncStateForTest)
+	engine := influencerExploreAsyncTestEngine(9)
+	engine.GET("/api/assets/v1/items", GetAssetItems)
+
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://files.example")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	// Seed a minimal managed asset catalog so dynamic overlay merges into /api/assets/v1/items.
+	driver := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(driver)
+	t.Cleanup(storage.ResetGlobalDriver)
+	ctx := t.Context()
+	uploadJSON := func(rel string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = driver.Upload(ctx, "asset-catalog/v1/"+strings.ReplaceAll(rel, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+	baseHash := uploadJSON("releases/$hash.json", referencetemplates.AssetCatalog{
+		Schema:      1,
+		Categories:  []referencetemplates.Category{{ID: "hair", ZH: "发型", EN: "Hairstyle"}},
+		Collections: []referencetemplates.Collection{},
+		Items:       []referencetemplates.Asset{},
+	})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	uploadJSON("active.json", map[string]any{"version": baseHash, "history": []string{}})
+
+	// 1. Unsupported extract_elements value is rejected with 400.
+	badReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/influencer/admin/explore/app/publish-link",
+		strings.NewReader(`{"url":"https://weixin.qq.com/sph/EXTBAD01","extract_elements":["hair","unknown_slot"],"async":true}`),
+	)
+	badReq.Header.Set("Content-Type", "application/json")
+	badReq.Header.Set("X-Test-User-ID", "9")
+	badRec := httptest.NewRecorder()
+	engine.ServeHTTP(badRec, badReq)
+	require.Equal(t, http.StatusBadRequest, badRec.Code, badRec.Body.String())
+
+	// 2. Async publish with ["hair", "makeup", "furniture"]: hair succeeds & ingests, makeup fails, furniture skipped.
+	coverBytes := influencerExploreSamplePNG(t, 720, 1280)
+	validHairPNG := influencerExploreSamplePNG(t, 512, 682)
+	prevResearch := influencerExploreResearchVideoFn
+	prevDownload := influencerExploreDownloadVideoFn
+	prevPrep := service.InfluencerTemplateMediaPreparer
+	prevRec := service.InfluencerTemplateRecognizer
+	prevExtract := influencerPublishExtractElementImageFn
+	t.Cleanup(func() {
+		influencerExploreResearchVideoFn = prevResearch
+		influencerExploreDownloadVideoFn = prevDownload
+		service.InfluencerTemplateMediaPreparer = prevPrep
+		service.InfluencerTemplateRecognizer = prevRec
+		influencerPublishExtractElementImageFn = prevExtract
+	})
+
+	mp4Bytes := append(influencerExploreSampleMP4(), []byte("extract-payload-1")...)
+	influencerExploreResearchVideoFn = func(_ context.Context, req research.VideoRequest, _ research.ChargeCallback) (*research.ResolvedVideo, *research.DryRunPreview, *research.ResearchError) {
+		return &research.ResolvedVideo{
+			Platform: research.PlatformWeChatChannels,
+			ID:       "exp_extract_1",
+			URL:      req.URL,
+			Title:    "提取测试视频",
+			Variants: []research.ResolvedVideoVariant{
+				{Spec: "default", UpstreamURL: "https://finder.video.qq.com/exp_extract_1.mp4", Codec: "h264"},
+			},
+		}, nil, nil
+	}
+	influencerExploreDownloadVideoFn = func(_ context.Context, _ string, _ string, dstPath string, _ int64, _ uint64) (int64, string, []byte, error) {
+		require.NoError(t, os.WriteFile(dstPath, mp4Bytes, 0o600))
+		sum := sha256.Sum256(mp4Bytes)
+		return int64(len(mp4Bytes)), hex.EncodeToString(sum[:]), mp4Bytes[:min(64, len(mp4Bytes))], nil
+	}
+	service.InfluencerTemplateMediaPreparer = func(_ context.Context, _ string, _ []byte) (service.PreparedTemplateMedia, error) {
+		return service.PreparedTemplateMedia{
+			Probe:             dto.VideoUpscaleProbeResult{Container: "mp4", Width: 1080, Height: 1920, Duration: 10, FrameRate: 30},
+			CoverBytes:        coverBytes,
+			CoverMIME:         "image/png",
+			CoverExt:          "png",
+			SampledFrames:     [][]byte{coverBytes},
+			SampledFrameTimes: []float64{1.5},
+			VideoCodec:        "h264",
+			AudioCodec:        "aac",
+			ContainerLabel:    "mp4",
+		}, nil
+	}
+	service.InfluencerTemplateRecognizer = func(_ context.Context, in service.InfluencerTemplateRecognitionInput) (service.InfluencerTemplateRecognitionResult, error) {
+		assert.Equal(t, []string{"hair", "makeup", "furniture"}, in.ExtractElements)
+		return service.InfluencerTemplateRecognitionResult{
+			IsFemaleSolo:      true,
+			Title:             "清冷感长发模板",
+			Category:          "vibe",
+			ActionTypes:       []string{"slow_lookback"},
+			AestheticStyles:   []string{"cool_guofeng"},
+			UseCases:          []string{"viral_transform"},
+			Framing:           "half_body",
+			MotionIntensity:   "low",
+			RemakeFeasibility: 0.9,
+			Source:            "vlm",
+			Elements: []service.RecognizedTemplateElement{
+				{Element: "hair", Visible: true, BestFrameIndex: 1, TitleZH: "法式微卷长发", TitleEN: "French wavy hair", Tags: []string{"wavy", "long"}},
+				{Element: "makeup", Visible: true, BestFrameIndex: 1, TitleZH: "清透淡妆", TitleEN: "Fresh makeup", Tags: []string{"fresh"}},
+				{Element: "furniture", Visible: false, SkipReason: "画面未出现清晰道具"},
+			},
+		}, nil
+	}
+	influencerPublishExtractElementImageFn = func(_ context.Context, req publishElementExtractRequest) ([]byte, error) {
+		if req.Slot == "hair" {
+			return validHairPNG, nil
+		}
+		return nil, errors.New("模拟妆容提取失败")
+	}
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/influencer/admin/explore/app/publish-link",
+		strings.NewReader(`{"url":"https://weixin.qq.com/sph/EXTRACT01","extract_elements":["hair","makeup","prop"],"async":true}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Test-User-ID", "9")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+
+	var accepted struct {
+		Data struct {
+			Job InfluencerExplorePublishJob `json:"job"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &accepted))
+	done := waitForPublishJobTerminal(t, engine, "9", "app", accepted.Data.Job.ID)
+
+	// Template publish stays succeeded despite partial extraction failure/skip.
+	assert.Equal(t, InfluencerExplorePublishJobSucceeded, done.Status)
+	require.NotNil(t, done.Template)
+	require.Len(t, done.ExtractedElements, 3)
+
+	byElem := map[string]InfluencerPublishExtractedElement{}
+	for _, el := range done.ExtractedElements {
+		byElem[el.Element] = el
+	}
+	assert.Equal(t, "ingested", byElem["hair"].Status)
+	assert.Equal(t, "法式微卷长发", byElem["hair"].Title)
+	assert.NotEmpty(t, byElem["hair"].AssetID)
+	assert.Equal(t, "failed", byElem["makeup"].Status)
+	assert.Equal(t, "skipped", byElem["furniture"].Status)
+	assert.Equal(t, "画面未出现清晰道具", byElem["furniture"].Reason)
+
+	// Newly ingested hair asset is immediately queryable across all four surfaces.
+	for _, srf := range []string{"app", "web", "desktop", "cli"} {
+		q := "/api/assets/v1/items?surface=" + srf + "&usage=hair"
+		if srf == "app" {
+			q += "&market=cn"
+		}
+		listRec := httptest.NewRecorder()
+		engine.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, q, nil))
+		require.Equal(t, http.StatusOK, listRec.Code, "surface %s failed: %s", srf, listRec.Body.String())
+		assert.Contains(t, listRec.Body.String(), byElem["hair"].AssetID, "surface %s missing ingested hair asset", srf)
+	}
 }

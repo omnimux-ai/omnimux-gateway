@@ -1321,7 +1321,7 @@ func resolveInfluencerCLIStylingOptions(c *gin.Context, surface service.Influenc
 		"default_view_mode":                    influencer.IdentityViewModePortrait,
 		"framings":                             []string{"closeup", "half_body", "full_body"},
 		"default_framing":                      "half_body",
-		"reference_slots":                      []string{"costume", "pose", "scene", "style", "lighting", "accessory", "furniture", "animal", "hair"},
+		"reference_slots":                      []string{"costume", "pose", "scene", "style", "lighting", "accessory", "furniture", "animal", "hair", "makeup"},
 		"max_subject_images":                   maxStylingSubjectImages,
 		"max_reference_images":                 len(stylingAllowedRefSlots),
 		"retouch_supports_multiple_references": true,
@@ -1353,6 +1353,29 @@ func styleExtractPromptForDimension(dimension string) (string, bool) {
 		return "Extract ONLY the empty environment, spatial architecture, lighting mood, ambient color cast, depth, and surface textures as an unobstructed background plate; remove all people and transient foreground subjects while faithfully preserving the original scene composition and atmosphere. No text, no watermarks.", true
 	case "style":
 		return "Synthesize a pure photography aesthetic and color-grading mood reference card matching this image's tonal curve, shadow softness, highlight rolloff, contrast, grain texture, and lighting signature, composed with subtle studio light geometry and zero text or logos.", true
+	case "makeup":
+		return "Extract ONLY the makeup look actually worn by the female subject (eyebrows, eyeshadow, eyeliner, lashes, blush placement, contour, lip color/finish, and complexion glow) onto a clean front-facing close-up beauty makeup reference portrait with hair pulled smoothly back away from the face against a seamless light neutral grey studio background under even neutral daylight. Remove background clutter, wardrobe, and jewelry. No text, labels, borders, or watermarks.", true
+	case "furniture":
+		return "Extract ONLY the main handheld prop, furniture piece, or decorative foreground object clearly visible in the scene into a clean commercial studio product photograph isolated and centered on a seamless light neutral grey studio background under soft even studio lighting. Preserve exact shape, material texture, color, and proportions with no people, hands, body parts, background clutter, text, labels, borders, or watermarks.", true
+	default:
+		return "", false
+	}
+}
+
+func elementExtractPromptForSlot(slot string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(slot)) {
+	case "costume", "outfit":
+		return styleExtractPromptForDimension("outfit")
+	case "hair":
+		return styleExtractPromptForDimension("hair")
+	case "accessory":
+		return styleExtractPromptForDimension("accessory")
+	case "makeup":
+		return styleExtractPromptForDimension("makeup")
+	case "scene":
+		return styleExtractPromptForDimension("scene")
+	case "furniture", "prop":
+		return styleExtractPromptForDimension("furniture")
 	default:
 		return "", false
 	}

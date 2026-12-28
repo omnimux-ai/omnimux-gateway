@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,20 +73,23 @@ const (
 
 // InfluencerExplorePublishJob is returned by async publish-link enqueue and job list endpoints.
 type InfluencerExplorePublishJob struct {
-	ID               string                            `json:"id"`
-	Surface          string                            `json:"surface"`
-	UserID           int                               `json:"user_id"`
-	SourceURL        string                            `json:"source_url"`
-	Platform         string                            `json:"platform"`
-	Status           InfluencerExplorePublishJobStatus `json:"status"`
-	ErrorCode        string                            `json:"error_code,omitempty"`
-	ErrorMessage     string                            `json:"error_message,omitempty"`
-	DuplicateReason  string                            `json:"duplicate_reason,omitempty"`
-	Template         *InfluencerExploreItem            `json:"template,omitempty"`
-	CategoryLabel    string                            `json:"category_label,omitempty"`
-	ExistingTemplate *InfluencerExploreItem            `json:"existing_template,omitempty"`
-	CreatedAt        string                            `json:"created_at"`
-	UpdatedAt        string                            `json:"updated_at"`
+	ID                string                              `json:"id"`
+	Surface           string                              `json:"surface"`
+	UserID            int                                 `json:"user_id"`
+	SourceURL         string                              `json:"source_url"`
+	Platform          string                              `json:"platform"`
+	Status            InfluencerExplorePublishJobStatus   `json:"status"`
+	ErrorCode         string                              `json:"error_code,omitempty"`
+	ErrorMessage      string                              `json:"error_message,omitempty"`
+	DuplicateReason   string                              `json:"duplicate_reason,omitempty"`
+	Template          *InfluencerExploreItem              `json:"template,omitempty"`
+	CategoryLabel     string                              `json:"category_label,omitempty"`
+	ExistingTemplate  *InfluencerExploreItem              `json:"existing_template,omitempty"`
+	Stage             string                              `json:"stage,omitempty"`
+	ExtractElements   []string                            `json:"extract_elements,omitempty"`
+	ExtractedElements []InfluencerPublishExtractedElement `json:"extracted_elements,omitempty"`
+	CreatedAt         string                              `json:"created_at"`
+	UpdatedAt         string                              `json:"updated_at"`
 }
 
 func influencerPublishJobKey(surface, jobID string) string {
@@ -126,6 +130,10 @@ func cloneExploreItem(item *InfluencerExploreItem) *InfluencerExploreItem {
 func clonePublishJob(job InfluencerExplorePublishJob) InfluencerExplorePublishJob {
 	job.Template = cloneExploreItem(job.Template)
 	job.ExistingTemplate = cloneExploreItem(job.ExistingTemplate)
+	if job.ExtractElements != nil {
+		job.ExtractElements = append([]string(nil), job.ExtractElements...)
+	}
+	job.ExtractedElements = cloneExtractedElements(job.ExtractedElements)
 	return job
 }
 
@@ -258,7 +266,9 @@ func newDetachedPublishGinContext(ctx context.Context, src *gin.Context) *gin.Co
 		common.UpstreamRequestIdKey,
 		"id",
 		"username",
+		"group",
 		"token_quota",
+		string(constant.ContextKeyUserGroup),
 		string(constant.ContextKeyUserSetting),
 		string(constant.ContextKeyLanguage),
 	}
@@ -822,36 +832,40 @@ func downloadExplorePublishCover(ctx context.Context, platform, rawURL string, m
 }
 
 type explorePublishPipelineInput struct {
-	surface         string
-	extractedURL    string
-	isDirect        bool
-	customTitle     string
-	customCategory  string
-	customTags      []string
-	driver          storage.StorageDriver
-	snapshot        InfluencerExploreSnapshot
-	linkIndex       influencerExploreLinkIndex
-	sourceURLKeys   []string
-	canonicalKeys   []string
-	templateIDs     []string
-	preCanonicalKey string
-	bilibiliPage    int
-	userID          int
-	ginCtx          *gin.Context
+	surface             string
+	extractedURL        string
+	isDirect            bool
+	customTitle         string
+	customCategory      string
+	customTags          []string
+	extractElements     []string
+	driver              storage.StorageDriver
+	snapshot            InfluencerExploreSnapshot
+	linkIndex           influencerExploreLinkIndex
+	sourceURLKeys       []string
+	canonicalKeys       []string
+	templateIDs         []string
+	preCanonicalKey     string
+	bilibiliPage        int
+	userID              int
+	ginCtx              *gin.Context
+	onTemplatePublished func(template *InfluencerExploreItem, categoryLabel string, elements []InfluencerPublishExtractedElement)
+	onElementsProgress  func(elements []InfluencerPublishExtractedElement)
 }
 
 type explorePublishOutcome struct {
-	status          int
-	errCode         string
-	errMessage      string
-	duplicate       bool
-	duplicateReason string
-	existing        *InfluencerExploreItem
-	template        *InfluencerExploreItem
-	categoryLabel   string
-	recSource       string
-	publishedAt     string
-	platform        string
+	status            int
+	errCode           string
+	errMessage        string
+	duplicate         bool
+	duplicateReason   string
+	existing          *InfluencerExploreItem
+	template          *InfluencerExploreItem
+	categoryLabel     string
+	recSource         string
+	publishedAt       string
+	platform          string
+	extractedElements []InfluencerPublishExtractedElement
 }
 
 func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelineInput) explorePublishOutcome {
@@ -1026,13 +1040,14 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 	}
 
 	rec, recErr := service.InfluencerTemplateRecognizer(ctx, service.InfluencerTemplateRecognitionInput{
-		Platform:       platformName,
-		DurationSec:    roundedDuration,
-		RawTitle:       rawTitle,
-		RawDescription: rawDescription,
-		SampledFrames:  prepared.SampledFrames,
-		VideoWidth:     prepared.Probe.Width,
-		VideoHeight:    prepared.Probe.Height,
+		Platform:        platformName,
+		DurationSec:     roundedDuration,
+		RawTitle:        rawTitle,
+		RawDescription:  rawDescription,
+		SampledFrames:   prepared.SampledFrames,
+		VideoWidth:      prepared.Probe.Width,
+		VideoHeight:     prepared.Probe.Height,
+		ExtractElements: in.extractElements,
 	})
 	if recErr != nil {
 		common.SysError("publish-link recognition failed: " + recErr.Error())
@@ -1149,15 +1164,16 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 	// and avoids uploading orphan R2 objects on lost races, full catalogs, or invalid manifests.
 	surfaceMu := influencerExplorePublishMuBySrf[in.surface]
 	surfaceMu.Lock()
-	defer surfaceMu.Unlock()
 
 	latestSnapshot, _, err := readInfluencerExploreSnapshotFresh(ctx, in.driver, in.surface)
 	if err != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link reload explore manifest failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusServiceUnavailable, errCode: "explore_unavailable", errMessage: "读取最新模板库失败，请稍后重试", platform: platformName}
 	}
 	latestIndex, err := loadInfluencerExploreLinkIndex(ctx, in.driver, in.surface)
 	if err != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link reload link index failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusServiceUnavailable, errCode: "explore_unavailable", errMessage: "读取最新防重索引失败，请稍后重试", platform: platformName}
 	}
@@ -1167,6 +1183,7 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 		templateIDs:   templateIDs,
 		videoSHA256:   videoSHA256,
 	}); dup {
+		surfaceMu.Unlock()
 		return explorePublishOutcome{
 			status:          http.StatusConflict,
 			errCode:         "duplicate_template",
@@ -1180,6 +1197,7 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 
 	maxCommunity := max(0, influencerExploreMaxItems-len(latestSnapshot.Presets))
 	if maxCommunity == 0 {
+		surfaceMu.Unlock()
 		return explorePublishOutcome{status: http.StatusConflict, errCode: "catalog_full", errMessage: "模板库已满，无法继续发布", platform: platformName}
 	}
 	latestSnapshot.Community = append([]InfluencerExploreItem{newItem}, latestSnapshot.Community...)
@@ -1187,25 +1205,30 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 		latestSnapshot.Community = latestSnapshot.Community[:maxCommunity]
 	}
 	if err := validateAndNormalizeInfluencerExploreSnapshot(&latestSnapshot, in.surface); err != nil {
+		surfaceMu.Unlock()
 		return explorePublishOutcome{status: http.StatusBadRequest, errCode: "invalid_request", errMessage: err.Error(), platform: platformName}
 	}
 
 	encodedSnapshot, err := common.Marshal(latestSnapshot)
 	if err != nil {
+		surfaceMu.Unlock()
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "internal_error", errMessage: "序列化模板库失败", platform: platformName}
 	}
 
 	videoBytes, readErr := os.ReadFile(videoPath)
 	if readErr != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link read video file failed: " + readErr.Error())
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "internal_error", errMessage: "读取模板视频失败，请稍后重试", platform: platformName}
 	}
 	if _, err := in.driver.Upload(ctx, videoKey, videoBytes, videoMIME); err != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link upload video failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "模板视频上传失败，请稍后重试", platform: platformName}
 	}
 	videoBytes = nil
 	if _, err := in.driver.Upload(ctx, coverKey, coverBytes, coverMIME); err != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link upload cover failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "模板封面上传失败，请稍后重试", platform: platformName}
 	}
@@ -1230,10 +1253,12 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 	}
 	latestIndex.ByVideoSHA256[videoSHA256] = entry
 	if err := saveInfluencerExploreLinkIndex(ctx, in.driver, in.surface, latestIndex); err != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link save link index failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "写入防重索引失败，请稍后重试", platform: platformName}
 	}
 	if _, err := in.driver.Upload(ctx, influencerExploreManifestKey(in.surface), encodedSnapshot, "application/json"); err != nil {
+		surfaceMu.Unlock()
 		common.SysError("publish-link upload manifest failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "写入模板库失败，请稍后重试", platform: platformName}
 	}
@@ -1244,14 +1269,25 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 			common.SysError("publish-link sync explore features failed (" + in.surface + "): " + err.Error())
 		}
 	}
+	surfaceMu.Unlock()
+
+	publishedTemplate := cloneExploreItem(&newItem)
+	var extractedElements []InfluencerPublishExtractedElement
+	if len(in.extractElements) > 0 {
+		if in.onTemplatePublished != nil {
+			in.onTemplatePublished(cloneExploreItem(publishedTemplate), categoryLabel, initialExtractedElementStates(in.extractElements))
+		}
+		extractedElements = extractAndIngestTemplateElements(ctx, in, newItem.ID, videoPath, prepared, rec.Elements, in.onElementsProgress)
+	}
 
 	return explorePublishOutcome{
-		status:        http.StatusOK,
-		template:      cloneExploreItem(&newItem),
-		categoryLabel: categoryLabel,
-		recSource:     rec.Source,
-		publishedAt:   latestSnapshot.UpdatedAt,
-		platform:      platformName,
+		status:            http.StatusOK,
+		template:          publishedTemplate,
+		categoryLabel:     categoryLabel,
+		recSource:         rec.Source,
+		publishedAt:       latestSnapshot.UpdatedAt,
+		platform:          platformName,
+		extractedElements: extractedElements,
 	}
 }
 
@@ -1323,9 +1359,31 @@ func runAsyncExplorePublishJob(
 	}
 
 	job.Status = InfluencerExplorePublishJobRunning
+	job.Stage = "publishing_template"
 	persistJob(job)
 
+	var jobMu sync.Mutex
+	in.onTemplatePublished = func(template *InfluencerExploreItem, categoryLabel string, elements []InfluencerPublishExtractedElement) {
+		jobMu.Lock()
+		job.Template = template
+		job.CategoryLabel = categoryLabel
+		job.Stage = "extracting_elements"
+		job.ExtractedElements = cloneExtractedElements(elements)
+		snapshot := clonePublishJob(job)
+		jobMu.Unlock()
+		persistJob(snapshot)
+	}
+	in.onElementsProgress = func(elements []InfluencerPublishExtractedElement) {
+		jobMu.Lock()
+		job.ExtractedElements = cloneExtractedElements(elements)
+		snapshot := clonePublishJob(job)
+		jobMu.Unlock()
+		persistJob(snapshot)
+	}
+
 	outcome := executeExplorePublishPipeline(bgCtx, in)
+	jobMu.Lock()
+	job.Stage = ""
 	if outcome.platform != "" {
 		job.Platform = outcome.platform
 	}
@@ -1334,6 +1392,9 @@ func runAsyncExplorePublishJob(
 		job.Status = InfluencerExplorePublishJobSucceeded
 		job.Template = outcome.template
 		job.CategoryLabel = outcome.categoryLabel
+		if outcome.extractedElements != nil {
+			job.ExtractedElements = cloneExtractedElements(outcome.extractedElements)
+		}
 		job.ErrorCode = ""
 		job.ErrorMessage = ""
 	case outcome.duplicate:
@@ -1347,8 +1408,10 @@ func runAsyncExplorePublishJob(
 		job.ErrorCode = outcome.errCode
 		job.ErrorMessage = outcome.errMessage
 	}
+	finalJob := clonePublishJob(job)
+	jobMu.Unlock()
 	releaseBeforeTerminal()
-	persistJob(job)
+	persistJob(finalJob)
 }
 
 // AdminListInfluencerExplorePublishJobs handles GET /api/influencer/admin/explore/:surface/publish-link/jobs.
@@ -1399,14 +1462,20 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		return
 	}
 	var req struct {
-		URL      string   `json:"url"`
-		Title    string   `json:"title,omitempty"`
-		Category string   `json:"category,omitempty"`
-		Tags     []string `json:"tags,omitempty"`
-		Async    bool     `json:"async,omitempty"`
+		URL             string   `json:"url"`
+		Title           string   `json:"title,omitempty"`
+		Category        string   `json:"category,omitempty"`
+		Tags            []string `json:"tags,omitempty"`
+		ExtractElements []string `json:"extract_elements,omitempty"`
+		Async           bool     `json:"async,omitempty"`
 	}
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "请求参数无法解析")
+		return
+	}
+	extractElements, elemErr := normalizeAdminPublishExtractElements(req.ExtractElements)
+	if elemErr != nil {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "不支持的提取元素类型")
 		return
 	}
 	extractedURL := extractPublishShareURL(req.URL)
@@ -1522,6 +1591,7 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		customTitle:     req.Title,
 		customCategory:  normalizedCategory,
 		customTags:      req.Tags,
+		extractElements: extractElements,
 		driver:          driver,
 		snapshot:        snapshot,
 		linkIndex:       linkIndex,
@@ -1550,14 +1620,17 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		job := InfluencerExplorePublishJob{
-			ID:        newPublishJobID(),
-			Surface:   surface,
-			UserID:    userID,
-			SourceURL: extractedURL,
-			Platform:  initialPlatform,
-			Status:    InfluencerExplorePublishJobQueued,
-			CreatedAt: now,
-			UpdatedAt: now,
+			ID:                newPublishJobID(),
+			Surface:           surface,
+			UserID:            userID,
+			SourceURL:         extractedURL,
+			Platform:          initialPlatform,
+			Status:            InfluencerExplorePublishJobQueued,
+			Stage:             "publishing_template",
+			ExtractElements:   slices.Clone(extractElements),
+			ExtractedElements: initialExtractedElementStates(extractElements),
+			CreatedAt:         now,
+			UpdatedAt:         now,
 		}
 		job, err = saveInfluencerExplorePublishJob(ctx, job, true)
 		if err != nil {
@@ -1566,7 +1639,11 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 			return
 		}
 
-		bgCtx, cancel := context.WithTimeout(context.Background(), influencerPublishAsyncJobTimeout)
+		jobTimeout := influencerPublishAsyncJobTimeout
+		if len(extractElements) > 0 {
+			jobTimeout = influencerPublishExtractJobTimeout
+		}
+		bgCtx, cancel := context.WithTimeout(context.Background(), jobTimeout)
 		defer func() {
 			if !slotTransferred {
 				cancel()
@@ -1597,14 +1674,18 @@ func AdminPublishInfluencerExploreFromLink(c *gin.Context) {
 		return
 	}
 
+	respData := gin.H{
+		"surface":            surface,
+		"template":           *outcome.template,
+		"category_label":     outcome.categoryLabel,
+		"recognition_source": outcome.recSource,
+		"published_at":       outcome.publishedAt,
+	}
+	if len(outcome.extractedElements) > 0 {
+		respData["extracted_elements"] = outcome.extractedElements
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data": gin.H{
-			"surface":            surface,
-			"template":           *outcome.template,
-			"category_label":     outcome.categoryLabel,
-			"recognition_source": outcome.recSource,
-			"published_at":       outcome.publishedAt,
-		},
+		"data":    respData,
 	})
 }

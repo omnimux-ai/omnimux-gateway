@@ -42,45 +42,61 @@ var allowedExploreTemplateCategories = []string{
 // PreparedTemplateMedia holds probed metadata, cover bytes, and sampled frames
 // extracted from a downloaded reference video file.
 type PreparedTemplateMedia struct {
-	Probe          dto.VideoUpscaleProbeResult
-	CoverBytes     []byte
-	CoverMIME      string
-	CoverExt       string
-	SampledFrames  [][]byte
-	VideoCodec     string
-	AudioCodec     string
-	ContainerLabel string
+	Probe             dto.VideoUpscaleProbeResult
+	CoverBytes        []byte
+	CoverMIME         string
+	CoverExt          string
+	SampledFrames     [][]byte
+	SampledFrameTimes []float64
+	VideoCodec        string
+	AudioCodec        string
+	ContainerLabel    string
+}
+
+// RecognizedTemplateElement captures the VLM visibility check and catalog
+// metadata for one requested video element slot.
+type RecognizedTemplateElement struct {
+	Element        string   `json:"element"`
+	Visible        bool     `json:"visible"`
+	BestFrameIndex int      `json:"best_frame_index"`
+	TitleZH        string   `json:"title_zh"`
+	TitleEN        string   `json:"title_en"`
+	SubCategory    string   `json:"sub_category,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+	SkipReason     string   `json:"skip_reason,omitempty"`
 }
 
 // InfluencerTemplateRecognitionInput carries sampled frames and metadata for
 // automated women-only classification and tagging.
 type InfluencerTemplateRecognitionInput struct {
-	Platform       string
-	DurationSec    int
-	RawTitle       string
-	RawDescription string
-	SampledFrames  [][]byte
-	FallbackTitle  string
-	VideoWidth     int
-	VideoHeight    int
+	Platform        string
+	DurationSec     int
+	RawTitle        string
+	RawDescription  string
+	SampledFrames   [][]byte
+	FallbackTitle   string
+	VideoWidth      int
+	VideoHeight     int
+	ExtractElements []string
 }
 
 // InfluencerTemplateRecognitionResult contains normalized catalog fields derived
 // from the video frames and metadata.
 type InfluencerTemplateRecognitionResult struct {
-	IsFemaleSolo      bool     `json:"is_female_solo"`
-	Title             string   `json:"title"`
-	Category          string   `json:"category"`
-	ActionTypes       []string `json:"action_types"`
-	AestheticStyles   []string `json:"aesthetic_styles"`
-	OutfitTags        []string `json:"outfit_tags"`
-	SceneTags         []string `json:"scene_tags"`
-	UseCases          []string `json:"use_cases"`
-	Framing           string   `json:"framing"`
-	MotionIntensity   string   `json:"motion_intensity"`
-	RemakeFeasibility float64  `json:"remake_feasibility"`
-	RejectReason      string   `json:"reject_reason,omitempty"`
-	Source            string   `json:"source"`
+	IsFemaleSolo      bool                        `json:"is_female_solo"`
+	Title             string                      `json:"title"`
+	Category          string                      `json:"category"`
+	ActionTypes       []string                    `json:"action_types"`
+	AestheticStyles   []string                    `json:"aesthetic_styles"`
+	OutfitTags        []string                    `json:"outfit_tags"`
+	SceneTags         []string                    `json:"scene_tags"`
+	UseCases          []string                    `json:"use_cases"`
+	Framing           string                      `json:"framing"`
+	MotionIntensity   string                      `json:"motion_intensity"`
+	RemakeFeasibility float64                     `json:"remake_feasibility"`
+	RejectReason      string                      `json:"reject_reason,omitempty"`
+	Elements          []RecognizedTemplateElement `json:"elements,omitempty"`
+	Source            string                      `json:"source"`
 }
 
 // InfluencerTemplateMediaPreparer extracts video metadata, cover, and frames.
@@ -175,10 +191,37 @@ func PrepareInfluencerTemplateMedia(parent context.Context, videoPath string, _ 
 		}
 		if data, readErr := readBoundedTempFile(framePath, influencerTemplateMaxFrameBytes); readErr == nil {
 			out.SampledFrames = append(out.SampledFrames, data)
+			out.SampledFrameTimes = append(out.SampledFrameTimes, ts)
 		}
 	}
 
 	return out, nil
+}
+
+// ExtractHighResTemplateFrame extracts a single JPEG frame (up to 1080px wide) at timeSec
+// from videoPath for downstream studio element extraction.
+func ExtractHighResTemplateFrame(parent context.Context, videoPath string, timeSec float64) ([]byte, error) {
+	kind, err := detectSafeVideoContainerFile(videoPath)
+	if err != nil {
+		return nil, err
+	}
+	tmpDir, err := os.MkdirTemp("", "influencer-tpl-hires-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	outPath := filepath.Join(tmpDir, "frame.jpg")
+	ctx, cancel := context.WithTimeout(parent, influencerTemplateFrameTimeout)
+	defer cancel()
+	safeTime := max(0, timeSec)
+	if err := extractSingleFrame(ctx, kind, videoPath, safeTime, outPath, []string{
+		"-vf", "scale='min(1080,iw)':-2",
+		"-q:v", "2",
+	}); err != nil {
+		return nil, err
+	}
+	return readBoundedTempFile(outPath, influencerTemplateMaxCoverBytes)
 }
 
 func probeStreamCodec(ctx context.Context, kind safeVideoContainerKind, videoPath, selector string) string {
@@ -245,18 +288,129 @@ const templatePublishSystemPrompt = `你是纯女性创作者短视频模板库�
 8. remake_feasibility 取值 0 到 1。`
 
 type rawTemplateRecognitionPayload struct {
-	IsFemaleSolo      bool     `json:"is_female_solo"`
-	RejectReason      string   `json:"reject_reason"`
-	Title             string   `json:"title"`
-	Category          string   `json:"category"`
-	ActionTypes       []string `json:"action_types"`
-	AestheticStyles   []string `json:"aesthetic_styles"`
-	OutfitTags        []string `json:"outfit_tags"`
-	SceneTags         []string `json:"scene_tags"`
-	UseCases          []string `json:"use_cases"`
-	Framing           string   `json:"framing"`
-	MotionIntensity   string   `json:"motion_intensity"`
-	RemakeFeasibility float64  `json:"remake_feasibility"`
+	IsFemaleSolo      bool                        `json:"is_female_solo"`
+	RejectReason      string                      `json:"reject_reason"`
+	Title             string                      `json:"title"`
+	Category          string                      `json:"category"`
+	ActionTypes       []string                    `json:"action_types"`
+	AestheticStyles   []string                    `json:"aesthetic_styles"`
+	OutfitTags        []string                    `json:"outfit_tags"`
+	SceneTags         []string                    `json:"scene_tags"`
+	UseCases          []string                    `json:"use_cases"`
+	Framing           string                      `json:"framing"`
+	MotionIntensity   string                      `json:"motion_intensity"`
+	RemakeFeasibility float64                     `json:"remake_feasibility"`
+	Elements          []RecognizedTemplateElement `json:"elements,omitempty"`
+}
+
+var allowedElementSubCategories = map[string][]string{
+	"costume":   {"modern", "formal", "chinese", "sport", "lounge"},
+	"accessory": {"earring", "necklace", "choker", "chinese_jewelry"},
+	"scene":     {"city", "indoor", "nature", "leisure", "travel", "workplace"},
+	"furniture": {"cafe_floral", "retro_lifestyle", "streamer_bedroom", "studio_seating_ootd", "talent_new_chinese", "chinese_furn"},
+}
+
+var templateElementChineseLabels = map[string]string{
+	"hair":      "发型",
+	"accessory": "饰品",
+	"makeup":    "妆容",
+	"costume":   "服饰",
+	"scene":     "场景",
+	"furniture": "道具",
+}
+
+func buildTemplateElementAssessmentPrompt(elements []string, frameCount int) string {
+	if len(elements) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(`
+
+额外元素评估任务（仅当 is_female_solo=true 时填写 elements 数组，必须为以下每项输出一条对象：%s）：
+{
+  "elements": [
+    {
+      "element": string,
+      "visible": boolean,
+      "best_frame_index": number,
+      "title_zh": string,
+      "title_en": string,
+      "sub_category": string,
+      "tags": string[],
+      "skip_reason": string
+    }
+  ]
+}
+元素评估规则：
+1. 仅当该元素在关键帧中清晰可见、未严重遮挡且适合作为女性创作者参考素材时 visible=true；缺失、远景模糊或严重遮挡时必须 visible=false 并在 skip_reason 用简短中文说明（禁中点“·”）。
+2. best_frame_index 为 1 到 %d 之间最清晰的关键帧编号。
+3. title_zh 为 3 到 10 个汉字的简洁名称（如「法式微卷长发」「珍珠垂坠耳饰」「清透水光淡妆」「墨底绣花旗袍」「暖木窗边咖啡馆」「复古胶片相机」），禁中点“·”、禁 #话题。
+4. title_en 为对应的简短英文名称（2 到 5 词）。
+5. sub_category 仅限：costume 取 modern/formal/chinese/sport/lounge；accessory 取 earring/necklace/choker/chinese_jewelry；scene 取 city/indoor/nature/leisure/travel/workplace；furniture 取 cafe_floral/retro_lifestyle/streamer_bedroom/studio_seating_ootd/talent_new_chinese/chinese_furn；其他留空字符串。
+6. tags 为 2 到 5 个简短小写英文或中文标签。`, strings.Join(elements, ", "), max(1, frameCount))
+}
+
+func normalizeRecognizedElements(raw []RecognizedTemplateElement, requested []string, frameCount int) []RecognizedTemplateElement {
+	if len(requested) == 0 {
+		return nil
+	}
+	byKey := make(map[string]RecognizedTemplateElement, len(raw))
+	for _, entry := range raw {
+		key := strings.ToLower(strings.TrimSpace(entry.Element))
+		if key == "" {
+			continue
+		}
+		if _, dup := byKey[key]; !dup {
+			byKey[key] = entry
+		}
+	}
+	out := make([]RecognizedTemplateElement, 0, len(requested))
+	for _, elemKey := range requested {
+		item, ok := byKey[elemKey]
+		if !ok {
+			out = append(out, RecognizedTemplateElement{
+				Element:    elemKey,
+				Visible:    false,
+				SkipReason: "画面未识别到清晰可用的该元素",
+			})
+			continue
+		}
+		item.Element = elemKey
+		if !item.Visible {
+			reason := strings.TrimSpace(strings.ReplaceAll(item.SkipReason, "\u00b7", " "))
+			if reason == "" {
+				reason = "画面中该元素不明显或被遮挡"
+			}
+			item.SkipReason = truncateTemplateMeta(reason, 60)
+			item.BestFrameIndex = 0
+			item.Tags = nil
+			out = append(out, item)
+			continue
+		}
+		if frameCount > 0 {
+			item.BestFrameIndex = min(max(1, item.BestFrameIndex), frameCount)
+		} else {
+			item.BestFrameIndex = 1
+		}
+		fallbackZH := templateElementChineseLabels[elemKey]
+		if fallbackZH == "" {
+			fallbackZH = "精选素材"
+		}
+		item.TitleZH = truncateTemplateMeta(SanitizeExploreTemplateTitle(item.TitleZH, fallbackZH), 16)
+		item.TitleEN = truncateTemplateMeta(strings.TrimSpace(strings.ReplaceAll(item.TitleEN, "\u00b7", " ")), 48)
+		if item.TitleEN == "" {
+			item.TitleEN = elemKey
+		}
+		sub := strings.ToLower(strings.TrimSpace(item.SubCategory))
+		if allowed, hasMap := allowedElementSubCategories[elemKey]; hasMap && slices.Contains(allowed, sub) {
+			item.SubCategory = sub
+		} else {
+			item.SubCategory = ""
+		}
+		item.Tags = influencer.NormalizeExploreTags(item.Tags)
+		item.SkipReason = ""
+		out = append(out, item)
+	}
+	return out
 }
 
 func recognizeInfluencerTemplateVideo(parent context.Context, in InfluencerTemplateRecognitionInput) (InfluencerTemplateRecognitionResult, error) {
@@ -301,8 +455,9 @@ func recognizeInfluencerTemplateVideo(parent context.Context, in InfluencerTempl
 		parsed = tmp
 		return nil
 	}
+	systemPrompt := templatePublishSystemPrompt + buildTemplateElementAssessmentPrompt(in.ExtractElements, len(in.SampledFrames))
 	session := newInfluencerMotionPlanSession()
-	reply, err := InfluencerMotionChat(ctx, templatePublishSystemPrompt, content, shapeCheck, session)
+	reply, err := InfluencerMotionChat(ctx, systemPrompt, content, shapeCheck, session)
 	if err != nil {
 		return InfluencerTemplateRecognitionResult{}, fmt.Errorf("multimodal template recognition failed: %w", err)
 	}
@@ -389,6 +544,7 @@ func normalizeTemplateRecognitionResult(raw rawTemplateRecognitionPayload, in In
 		Framing:           normTagging.Framing,
 		MotionIntensity:   normTagging.MotionIntensity,
 		RemakeFeasibility: normTagging.RemakeFeasibility,
+		Elements:          normalizeRecognizedElements(raw.Elements, in.ExtractElements, len(in.SampledFrames)),
 		Source:            source,
 	}
 }

@@ -20,6 +20,7 @@ var validSlotSet = map[Slot]int{
 	SlotAnimal:    8,
 	SlotHair:      9,
 	SlotLighting:  10,
+	SlotMakeup:    11,
 }
 
 var modalityOrder = map[string]int{
@@ -334,6 +335,22 @@ func defaultSlotSpecs() []SlotSpec {
 						{ID: "small_pet", LabelKey: "Small pets"},
 						{ID: "wildlife", LabelKey: "Wildlife"},
 						{ID: "mythic", LabelKey: "Mythic"},
+					},
+				},
+			},
+		},
+		{
+			ID:            SlotMakeup,
+			LabelKey:      "Makeup",
+			DefaultAspect: "3:4",
+			Facets: []FacetGroup{
+				{
+					Key:      "gender",
+					LabelKey: "Subject",
+					Options: []FacetOption{
+						{ID: "female", LabelKey: "Female"},
+						{ID: "male", LabelKey: "Male"},
+						{ID: "unisex", LabelKey: "Unisex"},
 					},
 				},
 			},

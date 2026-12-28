@@ -2174,7 +2174,7 @@ func TestInfluencerCLIOptionsIncludesStyling(t *testing.T) {
 	assert.Equal(t, float64(maxStylingRetouchReferences), styling["retouch_max_reference_images"])
 	assert.Equal(t, float64(maxStylingRetouchTotalImages), styling["retouch_max_total_images"])
 	assert.Equal(t, float64(maxStylingPromptRunes), styling["max_prompt_characters"])
-	assert.Equal(t, []any{"costume", "pose", "scene", "style", "lighting", "accessory", "furniture", "animal", "hair"}, styling["reference_slots"])
+	assert.Equal(t, []any{"costume", "pose", "scene", "style", "lighting", "accessory", "furniture", "animal", "hair", "makeup"}, styling["reference_slots"])
 
 	modelsByID := map[string]map[string]any{}
 	for _, raw := range styling["models"].([]any) {
@@ -2565,7 +2565,7 @@ func TestInfluencerCLIStylingSubmitReplayTasksDispatchAndHandoff(t *testing.T) {
 					"request_id":     "cli-styling-bad-slot",
 					"subject_images": []string{subjectURL},
 					"references": []gin.H{
-						{"slot": "makeup", "url": cdnFurnitureURL},
+						{"slot": "unknown_slot", "url": cdnFurnitureURL},
 					},
 				},
 			},
