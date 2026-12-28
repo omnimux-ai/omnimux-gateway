@@ -30,6 +30,7 @@ import type { StylingState } from '../hooks/use-styling'
 import { categoryIconSpec } from '../lib/category-icon-keys'
 import {
   MAX_STYLING_PROMPT_LENGTH,
+  resolveQuickPickTitle,
   resolveStylingViewMode,
   resolveStylingViewModes,
   STYLING_ASPECT_RATIOS,
@@ -106,20 +107,6 @@ function variantBadgeKeys(ref: StylingReferenceMeta): string[] {
     }
   }
   return keys
-}
-
-function resolveQuickPickTitle(
-  pick: StylingQuickPick,
-  t: (key: string) => string,
-  lang: string
-): string {
-  if (pick.title_key) {
-    return t(pick.title_key)
-  }
-  if (lang.toLowerCase().startsWith('zh') && pick.title_zh) {
-    return pick.title_zh
-  }
-  return pick.title || pick.title_zh || pick.id
 }
 
 function matchesPinnedReference(
@@ -207,10 +194,16 @@ export function StylingPanel(props: Props) {
           ? t(pinnedRef.title)
           : t('Selected')
 
-        const renderPinnedTile = (targetSlot: StylingRefSlot): ReactNode => {
+        const renderPinnedTile = (
+          targetSlot: StylingRefSlot,
+          keySuffix = 'external'
+        ): ReactNode => {
           if (!pinnedRef) return null
           return (
-            <div key={`pinned-${targetSlot}`} className='inf-opt-tpl-wrap'>
+            <div
+              key={`pinned-${targetSlot}-${keySuffix}`}
+              className='inf-opt-tpl-wrap'
+            >
               <Button
                 type='button'
                 variant='ghost'
@@ -284,6 +277,7 @@ export function StylingPanel(props: Props) {
             const displayedPicks =
               pinnedRef && !pinnedInBase ? basePicks.slice(0, 7) : basePicks
 
+            let pinnedRendered = false
             return (
               <>
                 {pinnedRef && !pinnedInBase ? renderPinnedTile(slot) : null}
@@ -315,19 +309,14 @@ export function StylingPanel(props: Props) {
                     )
                   }
 
-                  const isMatchPinned = matchesPinnedReference(pinnedRef, pick)
-                  const isMatchActive =
-                    isTemplateSelected &&
-                    Boolean(activeRef) &&
-                    matchesPinnedReference(activeRef, pick)
-                  const title = isMatchPinned
-                    ? pinnedLabel
-                    : resolveQuickPickTitle(pick, t, lang)
-
+                  const isMatchPinned =
+                    !pinnedRendered && matchesPinnedReference(pinnedRef, pick)
                   if (isMatchPinned && pinnedRef) {
-                    return renderPinnedTile(slot)
+                    pinnedRendered = true
+                    return renderPinnedTile(slot, pick.id)
                   }
 
+                  const title = resolveQuickPickTitle(pick, t, lang)
                   return (
                     <OptionCard
                       key={`tpl-${pick.id}`}
@@ -341,13 +330,9 @@ export function StylingPanel(props: Props) {
                       }}
                       labelOverride={title}
                       alwaysLabel
-                      selected={isMatchActive}
+                      selected={false}
                       eager
                       onClick={() => {
-                        if (isMatchActive) {
-                          props.onClearReference(slot)
-                          return
-                        }
                         props.onPickQuickTemplate?.(slot, pick)
                       }}
                     />

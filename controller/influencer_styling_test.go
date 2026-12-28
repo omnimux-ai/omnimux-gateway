@@ -1262,12 +1262,26 @@ func TestGetInfluencerStylingQuickPicksEndpoint(t *testing.T) {
 	guestSnap := call(0, "web")
 	assert.NotEqual(t, "personal", guestSnap.Slots["scene"][0].Source)
 
-	// Adding a new task and invalidating user 7 refreshes user 7 cache without restarting.
+	// Adding two distinct tasks refreshes user 7 cache; duplicate refs inside one retouch task count once.
 	require.NoError(t, model.DB.Create(&model.Task{
-		TaskID: "qp-u7-2", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		TaskID: "qp-u7-2a", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
 		CreatedAt: now - 60,
 		Properties: model.Properties{
-			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-07","url":"https://files.example/media/scene-item-07.png"},{"slot":"scene","template_id":"scene-item-07","url":"https://files.example/media/scene-item-07.png"}]}`,
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-07","url":"https://files.example/media/scene-item-07.png"}]}`,
+		},
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID: "qp-u7-2b", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		CreatedAt: now - 30,
+		Properties: model.Properties{
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-07","url":"https://files.example/media/scene-item-07.png"}]}`,
+		},
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.Task{
+		TaskID: "qp-u7-dup-retouch", UserId: 7, Action: ActionInfluencerSheet, Status: model.TaskStatusSuccess,
+		CreatedAt: now - 10,
+		Properties: model.Properties{
+			Input: `{"kind":"styling","references":[{"slot":"scene","template_id":"scene-item-06","url":"https://files.example/media/scene-item-06.png"},{"slot":"scene","template_id":"scene-item-06","url":"https://files.example/media/scene-item-06.png"},{"slot":"scene","template_id":"scene-item-06","url":"https://files.example/media/scene-item-06.png"}]}`,
 		},
 	}).Error)
 	invalidateUserStylingQuickPicks(7)

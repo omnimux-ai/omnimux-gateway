@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { Check, ImageOff, Lock } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -44,7 +44,7 @@ interface ThumbnailProps {
   eager?: boolean
 }
 
-export function OptionCardThumbnail(props: ThumbnailProps) {
+function OptionCardThumbnailInner(props: ThumbnailProps) {
   const imgRef = useRef<HTMLImageElement>(null)
   const [usedFallback, setUsedFallback] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -53,18 +53,20 @@ export function OptionCardThumbnail(props: ThumbnailProps) {
   const activeSrc =
     usedFallback && props.fallbackSrc ? props.fallbackSrc : props.src
 
-  useEffect(() => {
-    setUsedFallback(false)
-    setFailed(false)
-    setLoaded(false)
-  }, [props.src, props.fallbackSrc])
-
   useLayoutEffect(() => {
     const img = imgRef.current
-    if (img && img.complete && img.naturalWidth > 0) {
+    if (!img || !img.complete) return
+    if (img.naturalWidth > 0) {
       setLoaded(true)
+      return
     }
-  }, [activeSrc])
+    if (!usedFallback && props.fallbackSrc && props.fallbackSrc !== props.src) {
+      setUsedFallback(true)
+      setLoaded(false)
+      return
+    }
+    setFailed(true)
+  }, [activeSrc, usedFallback, props.fallbackSrc, props.src])
 
   if (failed) {
     return (
@@ -110,6 +112,18 @@ export function OptionCardThumbnail(props: ThumbnailProps) {
         }}
       />
     </>
+  )
+}
+
+export function OptionCardThumbnail(props: ThumbnailProps) {
+  return (
+    <OptionCardThumbnailInner
+      key={`${props.src}\0${props.fallbackSrc ?? ''}`}
+      src={props.src}
+      fallbackSrc={props.fallbackSrc}
+      className={props.className}
+      eager={props.eager}
+    />
   )
 }
 

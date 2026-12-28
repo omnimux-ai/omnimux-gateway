@@ -1695,4 +1695,89 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(remapped.style?.slot).toBe('style')
     expect(remapped.style?.prompt_only).toBe(true)
   })
+
+  it('keeps dynamic template slots re-rollable on Randomize and uses English titles under English locale', async () => {
+    const user = userEvent.setup()
+    const baseGetImpl = getMock.getMockImplementation()
+    getMock.mockImplementation(
+      (url: string, config?: { params?: Record<string, string> }) => {
+        if (url === '/api/influencer/styling/quick-picks') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              data: {
+                catalog_version: 'qp-test-v2',
+                limit: 8,
+                slots: {
+                  pose: [
+                    {
+                      kind: 'template',
+                      slot: 'pose',
+                      id: 'pose-rand-a',
+                      source: 'curated',
+                      title: 'English Pose A',
+                      title_zh: '中文姿势 A',
+                      thumb_url: 'https://files.example.test/thumbs/rand-a.webp',
+                      url: 'https://files.example.test/media/rand-a.png',
+                      revision: 'rev-a',
+                      variant: 'front',
+                    },
+                    {
+                      kind: 'template',
+                      slot: 'pose',
+                      id: 'pose-rand-b',
+                      source: 'curated',
+                      title: 'English Pose B',
+                      title_zh: '中文姿势 B',
+                      thumb_url: 'https://files.example.test/thumbs/rand-b.webp',
+                      url: 'https://files.example.test/media/rand-b.png',
+                      revision: 'rev-b',
+                      variant: 'front',
+                    },
+                  ],
+                },
+              },
+            },
+          })
+        }
+        return baseGetImpl
+          ? baseGetImpl(url, config)
+          : Promise.resolve({ data: { success: true, data: {} } })
+      }
+    )
+
+    const client = createAppQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <InfluencerWorkbench />
+      </QueryClientProvider>
+    )
+
+    await user.click(
+      await screen.findByRole('radio', { name: 'Image styling' })
+    )
+    const poseBtn = await screen.findByRole('button', { name: 'Pose' })
+    const poseCard = poseBtn.closest('.inf-acc') as HTMLElement
+    await user.click(poseBtn)
+    await within(poseCard).findByRole('button', { name: 'English Pose A' })
+
+    const randSpy = vi.spyOn(Math, 'random')
+    try {
+      randSpy.mockReturnValue(0.1)
+      await user.click(screen.getByRole('button', { name: 'Randomize' }))
+      expect(
+        await within(poseCard).findByRole('button', { name: 'English Pose A' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(within(poseCard).queryByText('中文姿势 A')).toBeNull()
+
+      randSpy.mockReturnValue(0.9)
+      await user.click(screen.getByRole('button', { name: 'Randomize' }))
+      expect(
+        await within(poseCard).findByRole('button', { name: 'English Pose B' })
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(within(poseCard).queryByText('中文姿势 B')).toBeNull()
+    } finally {
+      randSpy.mockRestore()
+    }
+  })
 })

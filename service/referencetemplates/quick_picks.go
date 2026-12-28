@@ -186,8 +186,11 @@ func NormalizeQuickPickSlot(slot, itemID string) string {
 
 func eventRecencyWeight(createdAt, now time.Time) (float64, bool) {
 	age := now.Sub(createdAt)
-	if age > StylingQuickPicksLookbackWindow {
+	if age > StylingQuickPicksLookbackWindow || age < -time.Hour {
 		return 0, false
+	}
+	if age < 0 {
+		age = 0
 	}
 	if age <= StylingQuickPicksRecentBoost {
 		return 2.0, true

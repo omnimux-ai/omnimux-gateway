@@ -159,7 +159,9 @@ For commercial licensing, please contact support@quantumnous.com
   object-fit: cover;
 }
 .influencer-page .inf-opt:not(.inf-opt-tier):not(.inf-opt-gender) .inf-thumb {
-  transition: transform 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
 }
 .influencer-page
   .inf-opt:not(.inf-opt-tier):not(.inf-opt-gender):hover

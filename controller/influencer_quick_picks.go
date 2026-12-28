@@ -64,12 +64,18 @@ func extractStylingQuickPickEvents(rows []model.Task) []referencetemplates.Styli
 			continue
 		}
 		createdAt := time.Unix(row.CreatedAt, 0)
+		seen := make(map[string]struct{}, len(meta.References)+1)
 		for _, ref := range meta.References {
 			tplID := strings.TrimSpace(ref.TemplateID)
 			slot := referencetemplates.NormalizeQuickPickSlot(ref.Slot, tplID)
 			if tplID == "" || slot == "" {
 				continue
 			}
+			key := slot + "\x00" + tplID
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
 			events = append(events, referencetemplates.StylingQuickPickEvent{
 				UserID:    row.UserId,
 				Slot:      slot,

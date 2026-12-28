@@ -159,7 +159,11 @@ import {
 import { rollableCount } from './lib/randomize'
 import { referenceVideoCandidate } from './lib/reference-candidates'
 import { readSource, writeSource } from './lib/source'
-import { MAX_STYLING_SUBJECTS, resolveStylingRoute } from './lib/styling'
+import {
+  MAX_STYLING_SUBJECTS,
+  resolveQuickPickTitle,
+  resolveStylingRoute,
+} from './lib/styling'
 import {
   buildMotionSubmitPayload,
   parseStoredMotionPayload,
@@ -401,7 +405,17 @@ export function InfluencerWorkbench() {
   const taxonomy = taxonomyQ.data?.taxonomy ?? null
   const stylingTaxonomy = taxonomyQ.data?.styling
   const builder = useBuilder(taxonomy)
-  const styling = useStyling(stylingTaxonomy, stylingQuickPicksQ.data?.slots)
+  const uiLang = i18n.resolvedLanguage || i18n.language || 'en'
+  const resolvePickTitle = useCallback(
+    (pick: Parameters<typeof resolveQuickPickTitle>[0]) =>
+      resolveQuickPickTitle(pick, t, uiLang),
+    [t, uiLang]
+  )
+  const styling = useStyling(
+    stylingTaxonomy,
+    stylingQuickPicksQ.data?.slots,
+    resolvePickTitle
+  )
   const resetBuilder = builder.reset
   const setImageModel = builder.setModel
   const currentImageModel = builder.state.model
@@ -1843,13 +1857,6 @@ export function InfluencerWorkbench() {
       }}
       onClearSubjects={styling.clearSubjectImages}
       onPickQuickTemplate={(slot, pick) => {
-        const lang = (i18n.resolvedLanguage || i18n.language || 'en').toLowerCase()
-        let title = pick.title || pick.title_zh || pick.id
-        if (pick.title_key) {
-          title = t(pick.title_key)
-        } else if (lang.startsWith('zh') && pick.title_zh) {
-          title = pick.title_zh
-        }
         styling.setReference(slot, {
           slot,
           url: pick.url,
@@ -1857,7 +1864,7 @@ export function InfluencerWorkbench() {
           template_id: pick.id,
           revision: pick.revision,
           variant: pick.variant,
-          title,
+          title: resolvePickTitle(pick),
           prompt_only: pick.prompt_only,
         })
       }}

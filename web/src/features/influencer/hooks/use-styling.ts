@@ -56,6 +56,8 @@ export interface StylingState {
   references: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
   /** Template or custom cards pinned in the trailing category slot (may be dimmed when overridden by a built-in card). */
   pinnedReferences: Partial<Record<StylingRefSlot, StylingReferenceMeta>>
+  /** Template slots populated by Randomize rather than explicit user selection (eligible to re-roll). */
+  randomizedRefSlots: Partial<Record<StylingRefSlot, boolean>>
   selection: Selection
   locks: LookLocks
   openGroups: string[]
@@ -89,6 +91,7 @@ function initialStylingState(taxonomy?: StylingTaxonomy): StylingState {
     subjectImages: [],
     references: {},
     pinnedReferences: {},
+    randomizedRefSlots: {},
     selection: defaultStylingSelection(taxonomy),
     locks: {},
     openGroups: defaultStylingOpenGroups(taxonomy),
@@ -103,7 +106,8 @@ function initialStylingState(taxonomy?: StylingTaxonomy): StylingState {
 
 export function useStyling(
   taxonomy?: StylingTaxonomy,
-  quickPicks?: Partial<Record<StylingRefSlot, StylingQuickPick[]>>
+  quickPicks?: Partial<Record<StylingRefSlot, StylingQuickPick[]>>,
+  resolvePickTitle?: (pick: StylingQuickPick) => string
 ) {
   const [state, setState] = useState<StylingState>(() =>
     initialStylingState(taxonomy)
@@ -154,6 +158,8 @@ export function useStyling(
       setState((prev) => {
         const nextRefs = { ...prev.references }
         const nextPinned = { ...prev.pinnedReferences }
+        const nextRandomized = { ...prev.randomizedRefSlots }
+        delete nextRandomized[slot]
         if (!ref) {
           delete nextRefs[slot]
           delete nextPinned[slot]
@@ -161,6 +167,7 @@ export function useStyling(
             ...prev,
             references: nextRefs,
             pinnedReferences: nextPinned,
+            randomizedRefSlots: nextRandomized,
           }
         }
         nextRefs[slot] = ref
@@ -176,6 +183,7 @@ export function useStyling(
           ...prev,
           references: nextRefs,
           pinnedReferences: nextPinned,
+          randomizedRefSlots: nextRandomized,
           selection: nextSelection,
           locks: nextLocks,
           openGroups: nextOpenGroups,
@@ -193,9 +201,12 @@ export function useStyling(
       const nextLocks = { ...prev.locks }
       delete nextSelection[slot]
       delete nextLocks[slot]
+      const nextRandomized = { ...prev.randomizedRefSlots }
+      delete nextRandomized[slot]
       return {
         ...prev,
         references: { ...prev.references, [slot]: pinned },
+        randomizedRefSlots: nextRandomized,
         selection: nextSelection,
         locks: nextLocks,
       }
@@ -240,10 +251,13 @@ export function useStyling(
       nextLocks[catId] = nextList
       if (isStylingRefSlot(catId) && prev.references[catId]) {
         const nextRefs = { ...prev.references }
+        const nextRandomized = { ...prev.randomizedRefSlots }
         delete nextRefs[catId]
+        delete nextRandomized[catId]
         return {
           ...prev,
           references: nextRefs,
+          randomizedRefSlots: nextRandomized,
           selection: nextSelection,
           locks: nextLocks,
         }
@@ -305,10 +319,22 @@ export function useStyling(
         cat.template_slot && quickPicks?.[cat.template_slot]?.length
       )
       if (!hasDynamic && !visibleStylingOptions(cat).length) return false
-      if (cat.template_slot && state.references[cat.template_slot]) return false
+      if (
+        cat.template_slot &&
+        state.references[cat.template_slot] &&
+        !state.randomizedRefSlots[cat.template_slot]
+      ) {
+        return false
+      }
       return !state.locks[cat.id]?.length
     }).length
-  }, [taxonomy, quickPicks, state.locks, state.references])
+  }, [
+    taxonomy,
+    quickPicks,
+    state.locks,
+    state.references,
+    state.randomizedRefSlots,
+  ])
 
   const randomize = useCallback(() => {
     if (!taxonomy) return
@@ -316,9 +342,12 @@ export function useStyling(
       const next: Selection = {}
       const nextRefs = { ...prev.references }
       const nextPinned = { ...prev.pinnedReferences }
+      const nextRandomized = { ...prev.randomizedRefSlots }
       for (const cat of taxonomy.categories) {
         const slot = cat.template_slot
-        if (slot && prev.references[slot]) continue
+        if (slot && prev.references[slot] && !prev.randomizedRefSlots[slot]) {
+          continue
+        }
         const pinned = prev.locks[cat.id]
         if (pinned?.length) {
           next[cat.id] = [...pinned]
@@ -329,8 +358,14 @@ export function useStyling(
           const picked = slotPicks[Math.floor(Math.random() * slotPicks.length)]
           if (!picked) continue
           if (picked.kind === 'option') {
+            delete nextRefs[slot]
+            delete nextPinned[slot]
+            delete nextRandomized[slot]
             next[cat.id] = [picked.option_id || picked.id]
           } else {
+            const title = resolvePickTitle
+              ? resolvePickTitle(picked)
+              : picked.title_key || picked.title || picked.title_zh || picked.id
             const ref: StylingReferenceMeta = {
               slot,
               url: picked.url,
@@ -338,11 +373,12 @@ export function useStyling(
               template_id: picked.id,
               revision: picked.revision,
               variant: picked.variant,
-              title: picked.title_key || picked.title_zh || picked.title,
+              title,
               prompt_only: picked.prompt_only,
             }
             nextRefs[slot] = ref
             nextPinned[slot] = ref
+            nextRandomized[slot] = true
           }
           continue
         }
@@ -358,15 +394,17 @@ export function useStyling(
         selection: next,
         references: nextRefs,
         pinnedReferences: nextPinned,
+        randomizedRefSlots: nextRandomized,
       }
     })
-  }, [taxonomy, quickPicks])
+  }, [taxonomy, quickPicks, resolvePickTitle])
 
   const resetParams = useCallback(() => {
     setState((prev) => ({
       ...prev,
       references: {},
       pinnedReferences: {},
+      randomizedRefSlots: {},
       selection: defaultStylingSelection(taxonomy),
       locks: {},
       openGroups: defaultStylingOpenGroups(taxonomy),
@@ -395,6 +433,7 @@ export function useStyling(
           ...prev,
           references: nextRefs,
           pinnedReferences: { ...nextRefs },
+          randomizedRefSlots: {},
           selection: {
             ...defaultStylingSelection(taxonomy),
             ...sanitizeStylingSelection(preset.selection, nextRefs),
@@ -442,6 +481,7 @@ export function useStyling(
             })),
           references: nextRefs,
           pinnedReferences: { ...nextRefs },
+          randomizedRefSlots: {},
           selection: input.selection
             ? sanitizeStylingSelection(input.selection, nextRefs)
             : defaultStylingSelection(taxonomy),
@@ -468,6 +508,7 @@ export function useStyling(
         subjectImages: [{ url: clean, source: 'history' }],
         references: {},
         pinnedReferences: {},
+        randomizedRefSlots: {},
         selection: defaultStylingSelection(taxonomy),
         locks: {},
         openGroups: defaultStylingOpenGroups(taxonomy),
