@@ -730,4 +730,132 @@ describe('ReferenceTemplateBrowser', () => {
     await user.click(clearBtn)
     expect(onSearchReset).toHaveBeenCalledTimes(1)
   })
+
+  it('reveals cached thumbnails immediately without sticking on skeleton and marks first 8 eager', async () => {
+    const cachedUrls = new Set(['https://files.omnimux.ai/thumbs/cached-0.webp'])
+    const origComplete = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      'complete'
+    )
+    const origNaturalWidth = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      'naturalWidth'
+    )
+    Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+      configurable: true,
+      get(this: HTMLImageElement) {
+        return cachedUrls.has(this.getAttribute('src') ?? '')
+      },
+    })
+    Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', {
+      configurable: true,
+      get(this: HTMLImageElement) {
+        return cachedUrls.has(this.getAttribute('src') ?? '') ? 240 : 0
+      },
+    })
+
+    const manyItems = Array.from({ length: 10 }, (_, idx) => ({
+      ...MOCK_CATALOG.items[0],
+      id: `item-${idx}`,
+      title: `Template ${idx}`,
+      title_key: undefined,
+      thumb_url: `https://files.omnimux.ai/thumbs/cached-${idx}.webp`,
+      variants: [
+        {
+          key: 'default',
+          label_key: 'Default',
+          url: `https://files.omnimux.ai/media/full-${idx}.webp`,
+          width: 512,
+          height: 682,
+          format: 'webp',
+        },
+      ],
+    }))
+    getMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: { ...MOCK_CATALOG, categories: [], items: manyItems, total: 10 },
+      },
+    })
+
+    try {
+      renderWithQuery(
+        <ReferenceTemplateBrowser slot='scene' onSelect={vi.fn()} />
+      )
+      const firstImg = await screen.findByRole('img', { name: 'Template 0' })
+      expect(firstImg).toHaveClass('opacity-100')
+      expect(firstImg).toHaveAttribute('loading', 'eager')
+      expect(firstImg).toHaveAttribute('fetchpriority', 'high')
+      expect(firstImg).toHaveAttribute('decoding', 'async')
+      expect(firstImg.parentElement?.querySelector('[data-slot="skeleton"]')).toBeNull()
+
+      const eighthImg = screen.getByRole('img', { name: 'Template 7' })
+      expect(eighthImg).toHaveAttribute('loading', 'eager')
+      expect(eighthImg).toHaveAttribute('fetchpriority', 'high')
+
+      const ninthImg = screen.getByRole('img', { name: 'Template 8' })
+      expect(ninthImg).toHaveAttribute('loading', 'lazy')
+      expect(ninthImg).not.toHaveAttribute('fetchpriority', 'high')
+      expect(ninthImg).toHaveClass('opacity-0')
+    } finally {
+      if (origComplete) {
+        Object.defineProperty(
+          HTMLImageElement.prototype,
+          'complete',
+          origComplete
+        )
+      }
+      if (origNaturalWidth) {
+        Object.defineProperty(
+          HTMLImageElement.prototype,
+          'naturalWidth',
+          origNaturalWidth
+        )
+      }
+    }
+  })
+
+  it('falls back once from failed thumbnail to variant url and then renders icon placeholder', async () => {
+    getMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          ...MOCK_CATALOG,
+          items: [
+            {
+              ...MOCK_CATALOG.items[0],
+              thumb_url: 'https://files.omnimux.ai/thumbs/bad.webp',
+              variants: [
+                {
+                  key: 'mannequin',
+                  label_key: 'Mannequin',
+                  url: 'https://files.omnimux.ai/media/backup.webp',
+                  width: 512,
+                  height: 682,
+                  format: 'webp',
+                },
+              ],
+            },
+          ],
+          total: 1,
+        },
+      },
+    })
+    const { fireEvent } = await import('@testing-library/react')
+    renderWithQuery(<ReferenceTemplateBrowser slot='pose' onSelect={vi.fn()} />)
+    const img = await screen.findByRole('img', { name: 'Front standing' })
+    expect(img).toHaveAttribute('src', 'https://files.omnimux.ai/thumbs/bad.webp')
+
+    fireEvent.error(img)
+    const fallback = screen.getByRole('img', { name: 'Front standing' })
+    expect(fallback).toHaveAttribute(
+      'src',
+      'https://files.omnimux.ai/media/backup.webp'
+    )
+
+    fireEvent.error(fallback)
+    expect(
+      screen.queryByRole('img', { name: 'Front standing' })
+    ).not.toBeInTheDocument()
+  })
 })

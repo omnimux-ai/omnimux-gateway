@@ -16,7 +16,8 @@ import {
 import type { ReferenceTemplateQuery } from '../types'
 
 const CATALOG_KEY = ['public-reference-catalog', 'web'] as const
-const CATALOG_REFRESH_MS = 60_000
+const CATALOG_STALE_MS = 5 * 60_000
+const CATALOG_GC_MS = 15 * 60_000
 const CATALOG_META = { errorToast: false, fullPageError: false } as const
 
 export function useReferenceTemplateShuffleSeed(open: boolean) {
@@ -39,8 +40,8 @@ export function useReferenceTemplateCatalog(enabled = true) {
     queryKey: CATALOG_KEY,
     queryFn: ({ signal }) => fetchReferenceTemplateCatalog(signal),
     enabled,
-    staleTime: CATALOG_REFRESH_MS,
-    refetchInterval: CATALOG_REFRESH_MS,
+    staleTime: CATALOG_STALE_MS,
+    gcTime: CATALOG_GC_MS,
     meta: CATALOG_META,
   })
 }
@@ -55,7 +56,8 @@ export function useReferenceTemplateItem(
       id && version
         ? ({ signal }) => fetchReferenceTemplateItem(id, version, signal)
         : skipToken,
-    staleTime: CATALOG_REFRESH_MS,
+    staleTime: CATALOG_STALE_MS,
+    gcTime: CATALOG_GC_MS,
     retry: false,
     meta: CATALOG_META,
   })
@@ -93,8 +95,8 @@ export function useInfiniteReferenceTemplates(
         ? { page: lastPage.page + 1, version: lastPage.version }
         : undefined,
     enabled: options?.enabled ?? true,
-    staleTime: CATALOG_REFRESH_MS,
-    refetchInterval: CATALOG_REFRESH_MS,
+    staleTime: CATALOG_STALE_MS,
+    gcTime: CATALOG_GC_MS,
     retry: false,
     meta: CATALOG_META,
   })
