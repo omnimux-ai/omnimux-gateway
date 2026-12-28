@@ -1304,6 +1304,8 @@ func TestMakeupReferenceSlotAcceptedAndCompiled(t *testing.T) {
 		Framing:     "half_body",
 		AspectRatio: "3:4",
 	})
-	assert.Contains(t, prompt, "- Makeup: apply only the makeup look")
+	assert.Contains(t, prompt, "- Makeup: apply ONLY the facial makeup look")
+	assert.Contains(t, prompt, "aegyo-sal")
+	assert.Contains(t, prompt, "without copying the reference person's face, hair, clothing, or jewelry.")
 	assert.Contains(t, prompt, "Reference image 2")
 }
