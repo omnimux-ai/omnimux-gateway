@@ -327,16 +327,18 @@ const (
 	influencerMotionDepthAddendumHeader = "【本次输入补充规则】"
 	influencerMotionDepthModuleAnchor   = "- 定妆锚点规则：当参考图标签指明为定妆锚点、首帧或综合参考时，判定为 role: \"styled_anchor\"，将其视为人物身份、发型、妆容、穿搭、场景布局与光学调色质感的整体锚点；直接锁定其穿搭、场景与光学特征，并在 outfit_breakdown 中标明锁定目标参考；严禁写不带入该图背景或衣物，也严禁覆盖其复古或柔焦光学质感。"
 	influencerMotionDepthModuleMultiID  = "- 多人物参考图规则：首张主人物图（通常为@图片1）锁定面部五官、骨相、原生肤质与默认发型；其余人物图补充身高比例、体态与多视角一致性（含侧背面发型轮廓）。若参考图含纯色棚拍背景、无影底或展示底座，在锁定项中抽象写明「不带入@图片N的纯色背景与展示底座」。"
-	influencerMotionDepthModuleSlotRef  = "- 独立单槽参考图规则：独立槽位参考图（服装/发型/妆容/配饰/场景/道具等）严格执行单槽隔离，仅迁移各自维度，明确不带入该图无关人物、五官、发型、姿势、原有背景、图标或展示底座（定妆锚点除外）。已提供独立槽位参考图的维度直接锁定目标参考，在 outfit_breakdown 中标明锁定目标参考；其余未锁定维度按原片如实反推。"
+	influencerMotionDepthModuleSlotRef  = "- 独立单槽参考图规则：独立槽位参考图（服装/发型/妆容/配饰/场景/道具等）严格执行单槽隔离，仅迁移各自维度，明确不带入该图无关人物、五官、发型、姿势、原有背景、图标或展示底座（定妆锚点除外）。已提供独立槽位参考图的维度直接锁定目标参考，若锁定维度涉及服装则在 outfit_breakdown 中标明锁定目标参考；其余未锁定维度按原片如实反推。"
 	influencerMotionDepthModuleStyleRef = "- 独立风格参考图规则：若存在独立风格参考图（@图片K，role: \"style\"），须在【素材分工】与【场景与光线】中显式写明「整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K」并写出从该图观测到的具体光学特征；并在【画质、声音与锁定项】写明「仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型」。"
 	influencerMotionDepthModuleUserText = "- 用户明确要求优先：用户要求中明确点名的服饰、发型、妆容、配饰、场景、道具或风格享有最高优先级并直接落盘；用户未点名的其余维度仍按原片如实反推，不可因局部要求遗漏原片其余视觉元素。"
 )
 
 var (
-	influencerMotionDepthAnchorKeywords = []string{"styled_anchor", "定妆", "锚点", "首帧", "综合参考", "first_frame"}
-	influencerMotionDepthMultiIDExact   = []string{"角色", "人物", "character", "人脸标准卡", "素衣全身卡", "人脸参考", "人脸参考照", "人物多视角参考", "角色正脸", "角色半身", "角色全身", "角色侧全身", "角色多视角", "角色正面", "角色背面", "角色侧面"}
-	influencerMotionDepthMultiIDSub     = []string{"人脸标准卡", "素衣全身卡", "多视角", "半身", "全身", "正面", "侧面", "背面"}
-	influencerMotionDepthStyleKeywords  = []string{"风格", "style", "调色", "滤镜", "光影"}
+	influencerMotionDepthAnchorKeywords    = []string{"styled_anchor", "定妆", "锚点", "首帧", "综合参考", "first_frame"}
+	influencerMotionDepthUserAnchorPhrases = []string{"定妆锚点", "styled_anchor", "first_frame", "综合参考", "按首帧", "锁定首帧"}
+	influencerMotionDepthMultiIDExact      = []string{"角色", "人物", "character", "人脸标准卡", "素衣全身卡", "人脸参考", "人脸参考照", "人物多视角参考", "角色正脸", "角色半身", "角色全身", "角色侧全身", "角色多视角", "角色正面", "角色背面", "角色侧面"}
+	influencerMotionDepthMultiIDSub        = []string{"人脸标准卡", "素衣全身卡", "多视角", "半身", "全身", "正面", "侧面", "背面"}
+	influencerMotionDepthNonIDSlotKeywords = []string{"服装", "服饰", "穿搭", "outfit", "衣", "裙", "裤", "鞋", "外套", "发型", "hair", "妆容", "makeup", "配饰", "饰品", "accessory", "场景", "scene", "道具", "prop", "风格", "style", "调色", "滤镜", "光影"}
+	influencerMotionDepthStyleKeywords     = []string{"风格", "style", "调色", "滤镜", "光影"}
 )
 
 func normalizeInfluencerMotionImageTag(idx int, tags []string) string {
@@ -368,6 +370,9 @@ func isInfluencerMotionIdentityTag(tag string) bool {
 	if slices.Contains(influencerMotionDepthMultiIDExact, trimmed) || slices.Contains(influencerMotionDepthMultiIDExact, strings.ToLower(trimmed)) {
 		return true
 	}
+	if containsAnyKeywordFold(trimmed, influencerMotionDepthAnchorKeywords) || containsAnyKeywordFold(trimmed, influencerMotionDepthNonIDSlotKeywords) {
+		return false
+	}
 	return containsAnyKeywordFold(trimmed, influencerMotionDepthMultiIDSub)
 }
 
@@ -389,8 +394,8 @@ func BuildInfluencerMotionDepthSystemPrompt(in InfluencerMotionPlanInput) string
 	for i := range imgCount {
 		tag := normalizeInfluencerMotionImageTag(i, in.ImageTags)
 		tagIsAnchor := containsAnyKeywordFold(tag, influencerMotionDepthAnchorKeywords)
-		tagIsStyle := containsAnyKeywordFold(tag, influencerMotionDepthStyleKeywords)
-		tagIsID := isInfluencerMotionIdentityTag(tag)
+		tagIsStyle := !tagIsAnchor && containsAnyKeywordFold(tag, influencerMotionDepthStyleKeywords)
+		tagIsID := !tagIsAnchor && isInfluencerMotionIdentityTag(tag)
 		tagIsUnlabeled := tag == "未标注"
 
 		if tagIsAnchor {
@@ -400,7 +405,7 @@ func BuildInfluencerMotionDepthSystemPrompt(in InfluencerMotionPlanInput) string
 			if tagIsID || tagIsUnlabeled {
 				idCount++
 			}
-			if containsAnyKeywordFold(tag, influencerMotionDepthMultiIDSub) {
+			if !tagIsAnchor && !containsAnyKeywordFold(tag, influencerMotionDepthNonIDSlotKeywords) && containsAnyKeywordFold(tag, influencerMotionDepthMultiIDSub) {
 				hasMultiID = true
 			}
 			if !tagIsID && !tagIsAnchor {
@@ -415,7 +420,7 @@ func BuildInfluencerMotionDepthSystemPrompt(in InfluencerMotionPlanInput) string
 		hasMultiID = true
 	}
 	userPrompt := strings.TrimSpace(in.UserPrompt)
-	if containsAnyKeywordFold(userPrompt, []string{"定妆锚点", "首帧"}) {
+	if containsAnyKeywordFold(userPrompt, influencerMotionDepthUserAnchorPhrases) {
 		hasAnchor = true
 	}
 

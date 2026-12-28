@@ -421,11 +421,11 @@ func TestBuildInfluencerMotionDepthSystemPromptModulesAndCacheKey(t *testing.T) 
 	defaultSys := BuildInfluencerMotionDepthSystemPrompt(defaultIn)
 	assert.Equal(t, strings.TrimSpace(influencerMotionDepthJointSystem), defaultSys)
 	assert.NotContains(t, defaultSys, influencerMotionDepthAddendumHeader)
-	assert.NotContains(t, defaultSys, "styled_anchor规则")
-	assert.NotContains(t, defaultSys, "多人物参考图规则")
-	assert.NotContains(t, defaultSys, "独立单槽参考图规则")
-	assert.NotContains(t, defaultSys, "独立风格参考图规则")
-	assert.NotContains(t, defaultSys, "用户明确要求优先")
+	assert.NotContains(t, defaultSys, influencerMotionDepthModuleAnchor)
+	assert.NotContains(t, defaultSys, influencerMotionDepthModuleMultiID)
+	assert.NotContains(t, defaultSys, influencerMotionDepthModuleSlotRef)
+	assert.NotContains(t, defaultSys, influencerMotionDepthModuleStyleRef)
+	assert.NotContains(t, defaultSys, influencerMotionDepthModuleUserText)
 
 	cases := []struct {
 		name string
@@ -464,10 +464,52 @@ func TestBuildInfluencerMotionDepthSystemPromptModulesAndCacheKey(t *testing.T) 
 			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleUserText},
 		},
 		{
-			name: "user prompt mentioning first frame adds anchor and user text",
+			name: "user prompt mentioning first frame anchor phrase adds anchor and user text",
 			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png"}, ImageTags: []string{"角色"}, UserPrompt: "按首帧画面保持穿搭"},
 			want: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleUserText},
 			drop: []string{influencerMotionDepthModuleMultiID, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef},
+		},
+		{
+			name: "ordinary first frame motion wording does not falsely trigger anchor module",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png"}, ImageTags: []string{"角色"}, UserPrompt: "首帧直接微笑看向镜头"},
+			want: []string{influencerMotionDepthModuleUserText},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef},
+		},
+		{
+			name: "multi-image styled_anchor does not trigger style exclusion or multi-id",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"styled_anchor", "道具参考"}},
+			want: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleSlotRef},
+			drop: []string{influencerMotionDepthModuleMultiID, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "multi-image fullbody styled_anchor does not trigger multi-id or style exclusion",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "全身定妆锚点"}},
+			want: []string{influencerMotionDepthModuleAnchor},
+			drop: []string{influencerMotionDepthModuleMultiID, influencerMotionDepthModuleSlotRef, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "outfit front view tag triggers slot ref instead of multi-id",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "服装正面"}},
+			want: []string{influencerMotionDepthModuleSlotRef},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "fullbody outfit tag triggers slot ref instead of multi-id",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "全身穿搭"}},
+			want: []string{influencerMotionDepthModuleSlotRef},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "makeup front view tag triggers slot ref instead of multi-id",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageURLs: []string{"https://files.example/a.png", "https://files.example/b.png"}, ImageTags: []string{"角色", "妆容正面"}},
+			want: []string{influencerMotionDepthModuleSlotRef},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
+		},
+		{
+			name: "tags only input falls back to image tag count cleanly",
+			in:   InfluencerMotionPlanInput{UserID: 1, ImageTags: []string{"角色", "妆容参考"}},
+			want: []string{influencerMotionDepthModuleSlotRef},
+			drop: []string{influencerMotionDepthModuleAnchor, influencerMotionDepthModuleMultiID, influencerMotionDepthModuleStyleRef, influencerMotionDepthModuleUserText},
 		},
 	}
 
@@ -531,6 +573,20 @@ func TestFinalizeInfluencerMotionDepthPrompt(t *testing.T) {
 		assert.Equal(t, bad, FinalizeInfluencerMotionDepthPrompt(bad))
 		_, err := GuardInfluencerMotionDepthPrompt(FinalizeInfluencerMotionDepthPrompt(bad))
 		require.Error(t, err)
+	})
+
+	t.Run("empty timeline and quality bodies receive clean single mandates", func(t *testing.T) {
+		emptyBodies := "【素材分工】\n参考@图片1与@视频1。\n\n" +
+			"【主体与服饰】\n人物锁定@图片1。\n\n" +
+			"【场景与光线】\n室内柔和漫射光。\n\n" +
+			"【首帧与动作时间轴】\n\n" +
+			"【画质、声音与锁定项】"
+		got := FinalizeInfluencerMotionDepthPrompt(emptyBodies)
+		assert.Contains(t, got, "【首帧与动作时间轴】\n"+influencerMotionDepthTimelineOpenMandate+"\n"+influencerMotionDepthTimelineCloseMandate)
+		assert.Contains(t, got, "【画质、声音与锁定项】\n"+influencerMotionDepthSilentMandate+"\n"+influencerMotionDepthDriverLockMandate)
+		assert.Equal(t, got, FinalizeInfluencerMotionDepthPrompt(got))
+		_, err := GuardInfluencerMotionDepthPrompt(got)
+		require.NoError(t, err)
 	})
 }
 
