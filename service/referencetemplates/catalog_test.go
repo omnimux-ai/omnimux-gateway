@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/storage"
@@ -1083,4 +1084,107 @@ func TestStyleLightingSplitAndFacetCleanup(t *testing.T) {
 	legacyLightFallback := legacyCat.Surface("web").Search(AssetFilter{Usage: "lighting"})
 	require.Len(t, legacyLightFallback.Items, 1)
 	assert.Equal(t, "shisei-light-legacy", legacyLightFallback.Items[0].ID)
+}
+
+func TestBuildStylingQuickPicksRankingAndFallback(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+	// Recency decay (7d weight 2.0 vs 20d weight 1.0) and legacy lighting slot remap.
+	personal := RankPersonalQuickPicks([]StylingQuickPickEvent{
+		{UserID: 7, Slot: "scene", ItemID: "scene-old", CreatedAt: now.Add(-20 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-old", CreatedAt: now.Add(-21 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-new", CreatedAt: now.Add(-2 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-new", CreatedAt: now.Add(-3 * 24 * time.Hour)},
+		{UserID: 7, Slot: "style", ItemID: "shisei-light-l038", CreatedAt: now.Add(-1 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-expired", CreatedAt: now.Add(-40 * 24 * time.Hour)},
+	}, now)
+	assert.Equal(t, []string{"scene-new", "scene-old"}, personal["scene"])
+	assert.Equal(t, []string{"shisei-light-l038"}, personal["lighting"])
+	assert.Empty(t, personal["style"])
+
+	// Global anti-gaming: 1 user x 10 uses is rejected; 2 users meeting min score >= 3.0 are accepted.
+	var globalEvents []StylingQuickPickEvent
+	for range 10 {
+		globalEvents = append(globalEvents, StylingQuickPickEvent{
+			UserID: 1, Slot: "scene", ItemID: "scene-spam", CreatedAt: now.Add(-1 * 24 * time.Hour),
+		})
+	}
+	globalEvents = append(globalEvents,
+		StylingQuickPickEvent{UserID: 2, Slot: "scene", ItemID: "scene-hot", CreatedAt: now.Add(-1 * 24 * time.Hour)},
+		StylingQuickPickEvent{UserID: 3, Slot: "scene", ItemID: "scene-hot", CreatedAt: now.Add(-2 * 24 * time.Hour)},
+	)
+	global := RankGlobalQuickPicks(globalEvents, now)
+	assert.Equal(t, []string{"scene-hot"}, global["scene"])
+
+	makeAsset := func(id string, slot Slot, sub string, usages []string, facets map[string]string, desc string, surfaces []string) Asset {
+		return Asset{
+			TemplateView: TemplateView{
+				ID:             id,
+				Slot:           slot,
+				Title:          id,
+				Facets:         facets,
+				Safety:         "sfw",
+				DefaultVariant: "front",
+				ThumbURL:       "https://files.example/thumbs/" + id + ".webp",
+				Variants: []VariantView{
+					{Key: "front", URL: "https://files.example/media/" + id + ".png", Width: 512, Height: 512, Format: "png"},
+				},
+			},
+			Market:      MarketCN,
+			Category:    string(slot),
+			SubCategory: sub,
+			MediaType:   "image",
+			Description: desc,
+			Revision:    "rev-" + id,
+			Usages:      usages,
+			Surfaces:    surfaces,
+		}
+	}
+
+	items := []Asset{
+		makeAsset("scene-new", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-old", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-3rd", SlotScene, "indoor", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-hot", SlotScene, "nature", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-revoked", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"desktop"}),
+		makeAsset("scene-a1", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-b1", SlotScene, "indoor", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-c1", SlotScene, "nature", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-d1", SlotScene, "travel", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-e1", SlotScene, "leisure", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("style-art-jp-oxygen-daylight", SlotStyle, "editorial_photo", []string{"preview", "style"}, map[string]string{"style_kind": "art_style"}, "airy daylight portrait", []string{"web"}),
+		makeAsset("shisei-light-l038", SlotLighting, "portrait_light", []string{"preview", "lighting", "style"}, map[string]string{"style_kind": "lighting"}, "", []string{"web"}),
+	}
+	cat := &AssetCatalog{Schema: 1, Version: "qp-v1", Items: items}
+	cat.buildViews()
+
+	// Add a 3rd personal candidate to verify personal cap is strictly 2.
+	personal["scene"] = []string{"scene-revoked", "scene-new", "scene-old", "scene-3rd"}
+	snap := BuildStylingQuickPicks(cat.Surface("web"), personal, global, StylingQuickPicksLimit)
+	assert.Equal(t, "qp-v1", snap.CatalogVersion)
+	assert.Equal(t, 8, snap.Limit)
+
+	scenePicks := snap.Slots["scene"]
+	require.Len(t, scenePicks, 8)
+	assert.Equal(t, "scene-new", scenePicks[0].ID)
+	assert.Equal(t, "personal", scenePicks[0].Source)
+	assert.Equal(t, "scene-old", scenePicks[1].ID)
+	assert.Equal(t, "personal", scenePicks[1].Source)
+	assert.Equal(t, "scene-hot", scenePicks[2].ID)
+	assert.Equal(t, "popular", scenePicks[2].Source)
+	for _, p := range scenePicks {
+		assert.NotEqual(t, "scene-revoked", p.ID)
+	}
+
+	stylePicks := snap.Slots["style"]
+	require.Len(t, stylePicks, 2)
+	assert.Equal(t, "style-art-jp-oxygen-daylight", stylePicks[0].ID)
+	assert.True(t, stylePicks[0].PromptOnly)
+	assert.Equal(t, "smartphone_candid", stylePicks[1].ID)
+	assert.Equal(t, "option", stylePicks[1].Kind)
+
+	lightingPicks := snap.Slots["lighting"]
+	require.Len(t, lightingPicks, 1)
+	assert.Equal(t, "shisei-light-l038", lightingPicks[0].ID)
+	assert.Equal(t, "personal", lightingPicks[0].Source)
 }

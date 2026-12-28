@@ -137,5 +137,6 @@ export interface ReferenceTemplateSelection {
   revision: string
   variant: string
   url: string
+  thumbUrl?: string
   title: string
 }

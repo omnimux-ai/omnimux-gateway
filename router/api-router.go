@@ -46,6 +46,7 @@ func SetApiRouter(router *gin.Engine) {
 		// Guest browsing: the read endpoints are public so visitors can explore
 		// the workbench before signing in; writes stay behind UserAuth/AdminAuth.
 		apiRouter.GET("/influencer/taxonomy", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerTaxonomy)
+		apiRouter.GET("/influencer/styling/quick-picks", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerStylingQuickPicks)
 		// fork: influencer-preset-publish — an administrator promotes a finished
 		// character from their history into the inspiration library; the library
 		// list is public window content, only promote/delete stay privileged.

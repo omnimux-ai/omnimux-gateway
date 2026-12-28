@@ -469,6 +469,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                         revision: item.revision,
                         variant: activeVariant.key,
                         url: activeVariant.url,
+                        thumbUrl: item.thumb_url || activeVariant.url,
                         title,
                       })
                     }}
@@ -607,6 +608,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
             revision: previewItem.revision,
             variant: activeLightboxVariant.key,
             url: activeLightboxVariant.url,
+            thumbUrl: previewItem.thumb_url || activeLightboxVariant.url,
             title: lightboxTitle,
           })
           setPreviewSelection(null)

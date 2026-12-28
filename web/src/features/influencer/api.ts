@@ -1359,3 +1359,25 @@ export async function fetchMotionVisualStyles(
     previewVideoUrl: item.preview_video_url ?? '',
   }))
 }
+
+/** Fetches dynamic 8-card styling quick-pick recommendations for the given surface. */
+export async function fetchStylingQuickPicks(
+  surface = 'web',
+  signal?: AbortSignal
+): Promise<import('./types').StylingQuickPicksResponse> {
+  const res = await api.get<{
+    success: boolean
+    data?: import('./types').StylingQuickPicksResponse
+  }>('/api/influencer/styling/quick-picks', {
+    params: { surface },
+    signal,
+    skipAuthRefresh: true,
+    skipErrorHandler: true,
+  })
+  const data = requireServerSuccess(res.data)?.data
+  return {
+    catalog_version: data?.catalog_version ?? '',
+    limit: data?.limit ?? 8,
+    slots: data?.slots ?? {},
+  }
+}

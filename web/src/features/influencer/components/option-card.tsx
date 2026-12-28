@@ -17,10 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { Check, Lock } from 'lucide-react'
+import { Check, ImageOff, Lock } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 
 import { CategoryGlyph, ICON_SPECS } from './category-icons'
 import { getOptionLabelKey } from './option-label'
@@ -30,7 +33,84 @@ export interface OptionCardOption {
   label_en: string
   visibleIn?: string[]
   imageUrl?: string | null
+  fallbackImageUrl?: string | null
   swatch?: string | null
+}
+
+interface ThumbnailProps {
+  src: string
+  fallbackSrc?: string | null
+  className: string
+  eager?: boolean
+}
+
+export function OptionCardThumbnail(props: ThumbnailProps) {
+  const imgRef = useRef<HTMLImageElement>(null)
+  const [usedFallback, setUsedFallback] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  const activeSrc =
+    usedFallback && props.fallbackSrc ? props.fallbackSrc : props.src
+
+  useEffect(() => {
+    setUsedFallback(false)
+    setFailed(false)
+    setLoaded(false)
+  }, [props.src, props.fallbackSrc])
+
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true)
+    }
+  }, [activeSrc])
+
+  if (failed) {
+    return (
+      <span
+        className='flex h-full w-full items-center justify-center bg-[var(--inf-surface-soft)] text-[var(--inf-txt-3)]'
+        aria-hidden='true'
+      >
+        <ImageOff className='size-4' />
+      </span>
+    )
+  }
+
+  return (
+    <>
+      {loaded ? null : (
+        <Skeleton
+          className='absolute inset-0 h-full w-full rounded-none'
+          aria-hidden='true'
+        />
+      )}
+      <img
+        ref={imgRef}
+        className={cn(
+          props.className,
+          'transition-opacity duration-200',
+          loaded ? 'opacity-100' : 'opacity-0'
+        )}
+        loading={props.eager ? 'eager' : 'lazy'}
+        src={activeSrc}
+        alt=''
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          if (
+            !usedFallback &&
+            props.fallbackSrc &&
+            props.fallbackSrc !== props.src
+          ) {
+            setUsedFallback(true)
+            setLoaded(false)
+            return
+          }
+          setFailed(true)
+        }}
+      />
+    </>
+  )
 }
 
 interface Props {
@@ -44,12 +124,17 @@ interface Props {
   locked?: boolean
   /** Id of the shared hidden node that names the lock badge. */
   lockDescriptionId?: string
+  /** Optional custom display label overriding option label translation. */
+  labelOverride?: string
+  /** Optional eager loading flag for immediately visible cards. */
+  eager?: boolean
   onClick: () => void
 }
 
 export function OptionCard(props: Props) {
   const { t } = useTranslation()
-  const label = t(getOptionLabelKey(props.categoryId, props.option))
+  const label =
+    props.labelOverride ?? t(getOptionLabelKey(props.categoryId, props.option))
   const gender = props.categoryId === 'gender'
   const tier = props.categoryId === 'tier'
   const compact = [
@@ -78,11 +163,11 @@ export function OptionCard(props: Props) {
   } else if (props.kind !== 'text') {
     if (props.option.imageUrl) {
       visual = (
-        <img
+        <OptionCardThumbnail
           className={gender ? 'inf-gender-icon' : 'inf-thumb'}
-          loading='lazy'
           src={props.option.imageUrl}
-          alt=''
+          fallbackSrc={props.option.fallbackImageUrl}
+          eager={props.eager}
         />
       )
     } else {
