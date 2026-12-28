@@ -1,5 +1,11 @@
 import { Loader2, Maximize2, Search, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -141,6 +147,25 @@ const ASPECT_CLASSES: Record<string, string> = {
 
 const COMPACT_SKELETON_KEYS = ['s1', 's2', 's3', 's4', 's5', 's6']
 const FULL_SKELETON_KEYS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']
+const EAGER_TEMPLATE_CARDS = 8
+const MAX_WARMED_THUMB_URLS = 500
+const warmedThumbUrls = new Set<string>()
+
+function warmThumbUrls(urls: readonly string[]): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return
+  for (const raw of urls) {
+    const url = raw.trim()
+    if (!url || warmedThumbUrls.has(url)) continue
+    warmedThumbUrls.add(url)
+    if (warmedThumbUrls.size > MAX_WARMED_THUMB_URLS) {
+      const oldest = warmedThumbUrls.values().next().value
+      if (oldest !== undefined) warmedThumbUrls.delete(oldest)
+    }
+    const img = new window.Image()
+    img.decoding = 'async'
+    img.src = url
+  }
+}
 
 export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
   const { t, i18n } = useTranslation()
@@ -353,11 +378,22 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
           void fetchNextPage()
         }
       },
-      { rootMargin: '120px' }
+      { rootMargin: '480px' }
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+
+  useEffect(() => {
+    if (items.length <= EAGER_TEMPLATE_CARDS) return
+    const candidates = items
+      .slice(EAGER_TEMPLATE_CARDS, EAGER_TEMPLATE_CARDS + 16)
+      .map((item) => item.thumb_url)
+      .filter((url): url is string => Boolean(url))
+    if (candidates.length === 0) return
+    const rafId = window.requestAnimationFrame(() => warmThumbUrls(candidates))
+    return () => window.cancelAnimationFrame(rafId)
+  }, [items])
 
   const handleReset = () => {
     setSearchText('')
@@ -428,7 +464,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     bodyContent = (
       <div className='flex flex-col gap-3'>
         <div className={gridClassName}>
-          {items.map((item) => {
+          {items.map((item, index) => {
             const activeVariant = activeVariantForItem(
               item,
               activePoseMode,
@@ -494,6 +530,10 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                           primarySrc={cardImage}
                           fallbackSrc={activeVariant.url}
                           alt={title}
+                          eager={index < EAGER_TEMPLATE_CARDS}
+                          fetchPriority={
+                            index < EAGER_TEMPLATE_CARDS ? 'high' : undefined
+                          }
                         />
                       ) : (
                         <span className='text-foreground flex h-full items-center justify-center gap-1 text-xs'>
@@ -883,20 +923,41 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
   )
 }
 
-function TemplateCardImage(props: {
+interface TemplateCardImageProps {
   primarySrc: string
   fallbackSrc?: string
   alt: string
-}) {
-  const [src, setSrc] = useState(props.primarySrc)
+  eager?: boolean
+  fetchPriority?: 'high' | 'auto'
+}
+
+function TemplateCardImageInner(props: TemplateCardImageProps) {
+  const imgRef = useRef<HTMLImageElement>(null)
+  const [usedFallback, setUsedFallback] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  useEffect(() => {
-    setSrc(props.primarySrc)
-    setLoaded(false)
-    setFailed(false)
-  }, [props.primarySrc])
+  const activeSrc =
+    usedFallback && props.fallbackSrc ? props.fallbackSrc : props.primarySrc
+
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    if (!img || !img.complete) return
+    if (img.naturalWidth > 0) {
+      setLoaded(true)
+      return
+    }
+    if (
+      !usedFallback &&
+      props.fallbackSrc &&
+      props.fallbackSrc !== props.primarySrc
+    ) {
+      setUsedFallback(true)
+      setLoaded(false)
+      return
+    }
+    setFailed(true)
+  }, [activeSrc, usedFallback, props.fallbackSrc, props.primarySrc])
 
   if (failed) {
     return (
@@ -915,13 +976,21 @@ function TemplateCardImage(props: {
         />
       ) : null}
       <img
-        src={src}
+        ref={imgRef}
+        src={activeSrc}
         alt={props.alt}
-        loading='lazy'
+        loading={props.eager ? 'eager' : 'lazy'}
+        fetchPriority={props.fetchPriority}
+        decoding='async'
         onLoad={() => setLoaded(true)}
         onError={() => {
-          if (props.fallbackSrc && src !== props.fallbackSrc) {
-            setSrc(props.fallbackSrc)
+          if (
+            !usedFallback &&
+            props.fallbackSrc &&
+            props.fallbackSrc !== props.primarySrc
+          ) {
+            setUsedFallback(true)
+            setLoaded(false)
             return
           }
           setFailed(true)
@@ -932,5 +1001,18 @@ function TemplateCardImage(props: {
         )}
       />
     </>
+  )
+}
+
+function TemplateCardImage(props: TemplateCardImageProps) {
+  return (
+    <TemplateCardImageInner
+      key={`${props.primarySrc}\0${props.fallbackSrc ?? ''}`}
+      primarySrc={props.primarySrc}
+      fallbackSrc={props.fallbackSrc}
+      alt={props.alt}
+      eager={props.eager}
+      fetchPriority={props.fetchPriority}
+    />
   )
 }

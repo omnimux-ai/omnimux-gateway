@@ -50,7 +50,7 @@ func readAssetDirectory(c *gin.Context, surface string) (*referencetemplates.Ass
 func assetNotModified(c *gin.Context, version string) bool {
 	sum := sha256.Sum256([]byte("market-v1\x00" + version + "\x00" + c.Request.URL.RequestURI()))
 	tag := fmt.Sprintf(`W/"%x"`, sum[:16])
-	c.Header("Cache-Control", "public, max-age=60, must-revalidate")
+	c.Header("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 	c.Header("ETag", tag)
 	if !common.ETagMatches(c.GetHeader("If-None-Match"), tag) {
 		return false

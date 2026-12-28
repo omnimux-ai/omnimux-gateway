@@ -15,7 +15,6 @@ const PUBLIC_CATALOG_OPTIONS = {
   // Query cancellation owns these public reads. The shared Axios GET
   // deduplication could otherwise reuse a request with a cancelled signal.
   disableDuplicate: true,
-  headers: { 'Cache-Control': 'no-cache' },
   skipAuthRefresh: true,
   skipErrorHandler: true,
 } as const
