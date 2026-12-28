@@ -58,7 +58,7 @@ func maskReferralDisplayName(user *model.User) string {
 }
 
 func buildAppReferralOptionsCapability(ctx context.Context) gin.H {
-	if !setting.IsAppReferralEnabled() {
+	if !setting.IsAppReferralEnabled() || setting.AppReferralIdentityHashSalt() == "" {
 		return gin.H{"enabled": false}
 	}
 	nowUnix := time.Now().Unix()
@@ -115,7 +115,7 @@ func GetInfluencerReferralMe(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if !setting.IsAppReferralEnabled() {
+	if !setting.IsAppReferralEnabled() || setting.AppReferralIdentityHashSalt() == "" {
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"enabled": false}})
 		return
 	}
@@ -378,8 +378,8 @@ func AdminListAppReferralCampaigns(c *gin.Context) {
 
 func AdminUpsertAppReferralCampaign(c *gin.Context) {
 	code := strings.TrimSpace(c.Param("code"))
-	if code == "" {
-		influencerError(c, http.StatusBadRequest, "invalid_request", "campaign code is required")
+	if code == "" || len(code) > 64 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "campaign code must be 1 to 64 characters")
 		return
 	}
 	var req struct {
@@ -396,6 +396,10 @@ func AdminUpsertAppReferralCampaign(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		influencerError(c, http.StatusBadRequest, "invalid_request", "invalid campaign payload")
+		return
+	}
+	if len([]rune(strings.TrimSpace(req.Title))) > 128 {
+		influencerError(c, http.StatusBadRequest, "invalid_request", "campaign title is too long")
 		return
 	}
 	inviterReward := model.AppReferralDefaultRewardQuota

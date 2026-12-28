@@ -659,7 +659,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 					}).Error; err != nil {
 					return err
 				}
-				settledTriggerKind = AppReferralTriggerOnboardingPortrait
+				if closeStatus && resv.Status != AppReservationStatusSettled {
+					settledTriggerKind = AppReferralTriggerOnboardingPortrait
+				}
 			}
 			if resv.Status != AppReservationStatusSettled {
 				return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
@@ -672,7 +674,7 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 
 		delta := actualQuota - resv.TotalQuota
 		if delta == 0 {
-			if closeStatus && resv.TotalQuota > 0 {
+			if closeStatus && resv.Status != AppReservationStatusSettled && resv.TotalQuota > 0 && actualQuota > 0 {
 				settledTriggerKind = AppReferralTriggerFirstPaidTask
 			}
 			if resv.Status != AppReservationStatusSettled && closeStatus {
@@ -794,7 +796,7 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 		nextStatus := resv.Status
 		if closeStatus {
 			nextStatus = AppReservationStatusSettled
-			if resv.TotalQuota+appliedDelta > 0 {
+			if resv.Status != AppReservationStatusSettled && actualQuota > 0 && resv.TotalQuota+appliedDelta > 0 {
 				settledTriggerKind = AppReferralTriggerFirstPaidTask
 			}
 		}

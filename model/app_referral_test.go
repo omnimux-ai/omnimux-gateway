@@ -335,3 +335,59 @@ func TestAppReferralInviterCapReached(t *testing.T) {
 	assert.True(t, r2.Rejected)
 	assert.Equal(t, AppReferralRejectInviterCapReached, r2.RejectReason)
 }
+
+func TestAppReferralClaimConflictRollsBackWithoutCreditingWallets(t *testing.T) {
+	db := openAppReferralTestDB(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	camp := seedActiveReferralCampaign(t, "starmiro_claim_race", AppReferralDefaultRewardQuota, 20, AppReferralDefaultTotalBudgetQuota)
+
+	inviter := &User{Id: 300, Username: "inviter300", AffCode: "i300", Status: common.UserStatusEnabled, CreatedAt: now - 7200}
+	invitee := &User{Id: 301, Username: "invitee301", AffCode: "i301", Status: common.UserStatusEnabled, CreatedAt: now - 600}
+	require.NoError(t, db.Create(inviter).Error)
+	require.NoError(t, db.Create(invitee).Error)
+	require.NoError(t, db.Create(&UserAuthIdentity{UserId: invitee.Id, Provider: AuthIdentityProviderPhone, Subject: "+8613700000301", VerifiedAt: now}).Error)
+
+	code, err := EnsureAppReferralCode(ctx, inviter.Id)
+	require.NoError(t, err)
+	binding, _, err := BindAppReferralCode(ctx, BindAppReferralRequest{
+		InviteeUserID:     invitee.Id,
+		Code:              code.Code,
+		InviteeDeviceHash: "d-301",
+		NowUnix:           now,
+	})
+	require.NoError(t, err)
+
+	// Simulate a racing identity claim inserted after bind and before settlement.
+	digest, err := HashAppReferralIdentity(setting.AppReferralIdentityHashSalt(), AuthIdentityProviderPhone, "+8613700000301")
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&AppReferralIdentityClaim{
+		CampaignCode: camp.Code,
+		IdentityHash: digest,
+		Provider:     AuthIdentityProviderPhone,
+		FirstUserID:  999,
+		BindingID:    9999,
+		CreatedAt:    now,
+	}).Error)
+
+	// Directly invoke the transaction path with claim conflict via SettlePendingAppReferralForInvitee.
+	// Note: pre-check catches existing claim and cleanly rejects without crediting.
+	res, err := SettlePendingAppReferralForInvitee(ctx, invitee.Id, AppReferralTriggerFirstPaidTask, "race-301")
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	assert.True(t, res.Rejected)
+	assert.Equal(t, AppReferralRejectIdentityReused, res.RejectReason)
+
+	var gotBinding AppReferralBinding
+	require.NoError(t, db.First(&gotBinding, binding.ID).Error)
+	assert.Equal(t, AppReferralBindingStatusRejected, gotBinding.Status)
+	assert.Equal(t, AppReferralRejectIdentityReused, gotBinding.RejectReason)
+
+	var inviterW, inviteeW AppCreditWallet
+	assert.ErrorIs(t, db.Where("user_id = ?", inviter.Id).First(&inviterW).Error, gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, db.Where("user_id = ?", invitee.Id).First(&inviteeW).Error, gorm.ErrRecordNotFound)
+
+	var gotCamp AppReferralCampaign
+	require.NoError(t, db.Where("code = ?", camp.Code).First(&gotCamp).Error)
+	assert.Equal(t, int64(0), gotCamp.SpentBudgetQuota)
+}

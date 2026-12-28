@@ -23,6 +23,7 @@ var (
 	ErrAppReferralBindWindowExpired = errors.New("referral bind window has expired")
 	ErrAppReferralIdentityReused    = errors.New("identity has already participated in this campaign")
 	ErrAppReferralDeviceAbuse       = errors.New("device is not eligible for referral reward")
+	errReferralClaimConflict        = errors.New("referral identity claim conflict")
 )
 
 type BindAppReferralRequest struct {
@@ -217,6 +218,25 @@ func BindAppReferralCode(ctx context.Context, req BindAppReferralRequest) (*AppR
 			return ErrAppReferralSelfInvite
 		}
 
+		// Lock both users in ascending order on Postgres/MySQL to serialize mutual invites.
+		firstLockID := min(req.InviteeUserID, refCode.UserID)
+		secondLockID := max(req.InviteeUserID, refCode.UserID)
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := appBillingSQLiteWriteLock(tx, firstLockID); err != nil {
+				return err
+			}
+			if secondLockID != firstLockID {
+				if err := appBillingSQLiteWriteLock(tx, secondLockID); err != nil {
+					return err
+				}
+			}
+		} else {
+			var lockUsers []User
+			if err := lockForUpdate(tx).Select("id").Where("id IN ?", []int{firstLockID, secondLockID}).Order("id ASC").Find(&lockUsers).Error; err != nil {
+				return err
+			}
+		}
+
 		var invitee User
 		if err := lockForUpdate(tx).Select("id", "created_at", "status").First(&invitee, req.InviteeUserID).Error; err != nil {
 			return err
@@ -287,7 +307,14 @@ func BindAppReferralCode(ctx context.Context, req BindAppReferralRequest) (*AppR
 			CreatedAt:         nowUnix,
 			UpdatedAt:         nowUnix,
 		}
-		return tx.Create(&binding).Error
+		createRes := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&binding)
+		if createRes.Error != nil {
+			return createRes.Error
+		}
+		if createRes.RowsAffected == 0 {
+			return ErrAppReferralAlreadyBound
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, nil, err
@@ -396,6 +423,17 @@ func SettlePendingAppReferralForInvitee(ctx context.Context, inviteeUserID int, 
 		if binding.InviterUserID == binding.InviteeUserID {
 			return rejectBinding(AppReferralRejectSelfOrMutual)
 		}
+		var reverseBindingCount int64
+		if err := tx.Model(&AppReferralBinding{}).
+			Where("campaign_code = ? AND inviter_user_id = ? AND invitee_user_id = ? AND status IN ?",
+				campaign.Code, binding.InviteeUserID, binding.InviterUserID,
+				[]string{AppReferralBindingStatusPending, AppReferralBindingStatusRewarded}).
+			Count(&reverseBindingCount).Error; err != nil {
+			return err
+		}
+		if reverseBindingCount > 0 {
+			return rejectBinding(AppReferralRejectSelfOrMutual)
+		}
 		if !campaign.IsWithinSchedule(nowUnix) {
 			return rejectBinding(AppReferralRejectCampaignInactive)
 		}
@@ -441,6 +479,27 @@ func SettlePendingAppReferralForInvitee(ctx context.Context, inviteeUserID int, 
 			return rejectBinding(AppReferralRejectDeviceAbuse)
 		}
 
+		// Claim identity digests BEFORE mutating wallets or campaign budget so a
+		// concurrent unique violation rolls back cleanly without partial credits
+		// or aborting a PostgreSQL transaction.
+		for _, digest := range digests {
+			claim := AppReferralIdentityClaim{
+				CampaignCode: campaign.Code,
+				IdentityHash: digest.Hash,
+				Provider:     digest.Provider,
+				FirstUserID:  binding.InviteeUserID,
+				BindingID:    binding.ID,
+				CreatedAt:    nowUnix,
+			}
+			claimRes := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&claim)
+			if claimRes.Error != nil {
+				return claimRes.Error
+			}
+			if claimRes.RowsAffected == 0 {
+				return errReferralClaimConflict
+			}
+		}
+
 		// Lock and credit both AppCreditWallets in canonical ascending user_id order.
 		firstID := min(binding.InviterUserID, binding.InviteeUserID)
 		secondID := max(binding.InviterUserID, binding.InviteeUserID)
@@ -479,20 +538,6 @@ func SettlePendingAppReferralForInvitee(ctx context.Context, inviteeUserID int, 
 			}
 		}
 
-		for _, digest := range digests {
-			claim := AppReferralIdentityClaim{
-				CampaignCode: campaign.Code,
-				IdentityHash: digest.Hash,
-				Provider:     digest.Provider,
-				FirstUserID:  binding.InviteeUserID,
-				BindingID:    binding.ID,
-				CreatedAt:    nowUnix,
-			}
-			if err := tx.Create(&claim).Error; err != nil {
-				return rejectBinding(AppReferralRejectIdentityReused)
-			}
-		}
-
 		binding.Status = AppReferralBindingStatusRewarded
 		binding.TriggerKind = triggerKind
 		binding.TriggerRef = triggerRef
@@ -520,6 +565,28 @@ func SettlePendingAppReferralForInvitee(ctx context.Context, inviteeUserID int, 
 		result.InviteeRewardQuota = campaign.InviteeRewardQuota
 		return nil
 	})
+	if errors.Is(err, errReferralClaimConflict) {
+		var rejected AppReferralBinding
+		if updateErr := DB.WithContext(ctx).Model(&AppReferralBinding{}).
+			Where("id = ? AND status = ?", probe.ID, AppReferralBindingStatusPending).
+			Updates(map[string]any{
+				"status":        AppReferralBindingStatusRejected,
+				"reject_reason": AppReferralRejectIdentityReused,
+				"trigger_kind":  triggerKind,
+				"trigger_ref":   triggerRef,
+				"updated_at":    nowUnix,
+			}).Error; updateErr != nil {
+			return nil, updateErr
+		}
+		if findErr := DB.WithContext(ctx).First(&rejected, probe.ID).Error; findErr != nil {
+			return nil, findErr
+		}
+		return &AppReferralSettleResult{
+			Binding:      &rejected,
+			Rejected:     rejected.Status == AppReferralBindingStatusRejected,
+			RejectReason: rejected.RejectReason,
+		}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
