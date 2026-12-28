@@ -38,13 +38,14 @@ type pointer struct {
 }
 
 type directory struct {
-	mu          sync.Mutex
-	snapshot    atomic.Pointer[AssetCatalog]
-	digest      [32]byte
-	source      *releaseData
-	withdrawals []string
-	sources     []string
-	nextAttempt time.Time
+	mu             sync.Mutex
+	snapshot       atomic.Pointer[AssetCatalog]
+	digest         [32]byte
+	source         *releaseData
+	dynamicOverlay *DynamicCatalogOverlay
+	withdrawals    []string
+	sources        []string
+	nextAttempt    time.Time
 }
 
 func (d *directory) reset() {
@@ -53,6 +54,7 @@ func (d *directory) reset() {
 	d.snapshot.Store(nil)
 	d.digest = [32]byte{}
 	d.source = nil
+	d.dynamicOverlay = nil
 	d.withdrawals = nil
 	d.sources = nil
 	d.nextAttempt = time.Time{}
@@ -185,7 +187,7 @@ func (d *directory) refresh(ctx context.Context) error {
 				return err
 			}
 		}
-		restricted, err := d.source.project(policy.Revoked)
+		restricted, err := d.source.project(policy.Revoked, d.dynamicOverlay)
 		if err != nil {
 			// Stop serving the old view but still read a replacement pointer.
 			// Otherwise a failed projection could prevent every future repair.
@@ -198,7 +200,23 @@ func (d *directory) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256(append(raw, ledger...))
+	dynamicOverlay, dynamicRaw, dynErr := readDynamicOverlay(ctx, store)
+	if dynErr != nil {
+		common.SysError(common.LogText("Asset catalog dynamic overlay refresh skipped: %s", dynErr.Error()))
+		if d.dynamicOverlay != nil {
+			dynamicOverlay = d.dynamicOverlay
+		} else {
+			dynamicOverlay = &DynamicCatalogOverlay{Schema: 1}
+		}
+	}
+	digestInput := make([]byte, 0, len(raw)+len(ledger)+len(dynamicRaw)+2)
+	digestInput = append(digestInput, raw...)
+	digestInput = append(digestInput, ledger...)
+	if len(dynamicRaw) > 0 {
+		digestInput = append(digestInput, '|')
+		digestInput = append(digestInput, dynamicRaw...)
+	}
+	digest := sha256.Sum256(digestInput)
 	if digest == d.digest && d.snapshot.Load() != nil {
 		return nil
 	}
@@ -219,11 +237,12 @@ func (d *directory) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c, err := source.project(policy.Revoked)
+	c, err := source.project(policy.Revoked, dynamicOverlay)
 	if err != nil {
 		return err
 	}
 	d.source = source
+	d.dynamicOverlay = dynamicOverlay
 	d.digest = digest
 	d.snapshot.Store(c)
 	return nil
@@ -548,7 +567,7 @@ func (d *releaseData) mobileGrants(c *AssetCatalog) map[string]mobileGrant {
 }
 
 // project never mutates the source or any earlier view still used by readers.
-func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
+func (d *releaseData) project(ids []string, dynamic *DynamicCatalogOverlay) (*AssetCatalog, error) {
 	seed := d.seed
 	revoked := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -589,6 +608,9 @@ func (d *releaseData) project(ids []string) (*AssetCatalog, error) {
 		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Version+"|"+strings.Join(queue, "|")+"\n"+strings.Join(media, "\n"))))
 	}
 	c.Items = slices.DeleteFunc(c.Items, func(a Asset) bool { return revoked[a.ID] })
+	if dynDigest := mergeDynamicItems(c, seed, d.origins, revoked, dynamic); dynDigest != "" {
+		c.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Version+"|"+dynDigest)))
+	}
 	live := make(map[string]*Asset)
 	for i := range c.Items {
 		if identity := d.identities[c.Items[i].ID]; identity != "" {

@@ -41,6 +41,7 @@ var stylingAllowedRefSlots = map[string]struct{}{
 	"furniture": {},
 	"animal":    {},
 	"hair":      {},
+	"makeup":    {},
 }
 
 type influencerStylingRefInput struct {

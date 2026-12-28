@@ -732,6 +732,7 @@ func TestInfluencerStylingValidationAndBuild(t *testing.T) {
 				{Slot: "furniture", URL: cdnFurnitureURL},
 				{Slot: "animal", URL: cdnAnimalURL},
 				{Slot: "hair", URL: cdnAnimalURL},
+				{Slot: "makeup", URL: cdnAnimalURL},
 				{Slot: "portrait", URL: "/api/reference-templates/portrait-short-natural/asset/default"},
 			},
 		}, "gpt-image-2.6", "too many styling reference images"},
@@ -1287,4 +1288,22 @@ func TestGetInfluencerStylingQuickPicksEndpoint(t *testing.T) {
 	invalidateUserStylingQuickPicks(7)
 	refreshed := call(7, "web")
 	assert.Equal(t, "scene-item-07", refreshed.Slots["scene"][0].ID)
+}
+
+func TestMakeupReferenceSlotAcceptedAndCompiled(t *testing.T) {
+	_, allowed := stylingAllowedRefSlots["makeup"]
+	assert.True(t, allowed)
+
+	prompt := influencer.BuildStylingPrompt(influencer.StylingPromptInput{
+		Mode:         influencer.StylingPromptModeStyling,
+		SubjectCount: 1,
+		References: []influencer.StylingReferenceSlot{
+			{Slot: "makeup", TemplateID: "dyn-makeup-1", Variant: "front", Title: "Fresh Makeup"},
+		},
+		ViewMode:    influencer.IdentityViewModePortrait,
+		Framing:     "half_body",
+		AspectRatio: "3:4",
+	})
+	assert.Contains(t, prompt, "- Makeup: apply only the makeup look")
+	assert.Contains(t, prompt, "Reference image 2")
 }
