@@ -401,6 +401,9 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		lines = append(lines, clause+".")
 	}
 
+	if _, hasStyleRef := refIndexBySlot["style"]; !hasStyleRef && !in.StyleIsNonPhotoreal {
+		lines = append(lines, "- Texture: "+defaultHumanRealismTexture+".")
+	}
 	if viewMode == IdentityViewModePortrait && strings.TrimSpace(in.Framing) != "" {
 		lines = append(lines, "- Framing: "+stylingFramingFragment(in.Framing)+".")
 	}

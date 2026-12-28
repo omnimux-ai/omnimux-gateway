@@ -68,6 +68,13 @@ LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin 
 - RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
 - CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
 
+/** Mirrors defaultHumanRealismTexture in service/influencer/identity_design.go. */
+export const DEFAULT_HUMAN_REALISM_TEXTURE =
+  'natural unretouched human skin with visible fine pores and peach fuzz, subtle skin-tone variation with a soft flush across the nose and cheeks, fine vertical lip lines, individual hair strands with natural loose flyaways, realistic catchlights in the eyes, and authentic fabric folds and weave texture; no beauty filter or artificial skin smoothing'
+
+/** Mirrors normalHumanPromptTail in service/influencer/rules.go. */
+export const NORMAL_HUMAN_PROMPT_TAIL = `${PROMPT_TAIL}\n- TEXTURE: ${DEFAULT_HUMAN_REALISM_TEXTURE}.`
+
 const ANIMAL_PROMPT_ORDER = [
   'animal_breed',
   'coat_color',
@@ -142,6 +149,9 @@ export function buildPrompt(
   if (parts.length) p += ` ${parts.join(', ')}`
   const b = brief.trim()
   if (b) p += `. ${b}`
-  p += PROMPT_TAIL
+  p +=
+    tier.trim() === '' || tier.trim() === 'normal'
+      ? NORMAL_HUMAN_PROMPT_TAIL
+      : PROMPT_TAIL
   return p
 }

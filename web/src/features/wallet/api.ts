@@ -39,6 +39,7 @@ import type {
   WaffoPaymentResponse,
   WaffoPancakePaymentRequest,
   WaffoPancakePaymentResponse,
+  MonthlyUsageStatResponse,
 } from './types'
 
 // ============================================================================
@@ -234,6 +235,24 @@ export async function getAllBillingHistory(
     params.append('keyword', keyword)
   }
   const res = await api.get(`/api/user/topup?${params.toString()}`)
+  return res.data
+}
+
+/**
+ * Get aggregated usage quota for the current user within a Unix timestamp window
+ */
+export async function getMonthlyUsageStat(
+  startTimestamp: number,
+  endTimestamp: number
+): Promise<MonthlyUsageStatResponse> {
+  const res = await api.get('/api/log/self/stat', {
+    params: {
+      start_timestamp: startTimestamp,
+      end_timestamp: endTimestamp,
+    },
+    skipErrorHandler: true,
+    skipBusinessError: true,
+  } as Record<string, unknown>)
   return res.data
 }
 

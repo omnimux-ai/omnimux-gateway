@@ -19,7 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, expect, it } from 'vitest'
 
-import { buildPrompt, PROMPT_TAIL } from '../lib/prompt'
+import {
+  buildPrompt,
+  DEFAULT_HUMAN_REALISM_TEXTURE,
+  NORMAL_HUMAN_PROMPT_TAIL,
+  PROMPT_TAIL,
+} from '../lib/prompt'
 import type { InfluencerTaxonomy } from '../types'
 
 const tax: InfluencerTaxonomy = {
@@ -73,7 +78,8 @@ describe('buildPrompt', () => {
       'a corporate product reviewer'
     )
     expect(p).toContain('a corporate product reviewer.')
-    expect(p.endsWith(PROMPT_TAIL)).toBe(true)
+    expect(p.endsWith(NORMAL_HUMAN_PROMPT_TAIL)).toBe(true)
+    expect(p).toContain(DEFAULT_HUMAN_REALISM_TEXTURE)
     expect(p).toContain('pure white background')
     expect(p).not.toContain('Studio background')
   })
@@ -103,6 +109,13 @@ describe('buildPrompt', () => {
       expect(p).not.toContain('9:16')
       expect(p).not.toContain('skin micro-texture')
       expect(p).not.toContain('high detail, sharp focus')
+      if (tier === 'normal') {
+        expect(p.endsWith(NORMAL_HUMAN_PROMPT_TAIL)).toBe(true)
+        expect(p).toContain('no beauty filter or artificial skin smoothing')
+      } else {
+        expect(p.endsWith(PROMPT_TAIL)).toBe(true)
+        expect(p).not.toContain('TEXTURE:')
+      }
     }
   )
 
