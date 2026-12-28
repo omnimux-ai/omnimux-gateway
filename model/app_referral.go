@@ -40,8 +40,8 @@ const (
 
 	// 1 credit = 50,000 raw quota units (matches app_billing).
 	AppReferralRawQuotaPerCredit       = int64(50_000)
-	AppReferralDefaultRewardQuota      = int64(20) * AppReferralRawQuotaPerCredit
-	AppReferralDefaultMaxPerInviter    = 20
+	AppReferralDefaultRewardQuota      = int64(50) * AppReferralRawQuotaPerCredit
+	AppReferralDefaultMaxPerInviter    = 3
 	AppReferralDefaultTotalBudgetQuota = int64(10_000) * AppReferralRawQuotaPerCredit
 	AppReferralDefaultBindWindowSecs   = int64(24 * 3600)
 

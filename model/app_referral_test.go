@@ -103,7 +103,7 @@ func TestAppReferralForwardOnboardingPortraitFlowAndIdempotency(t *testing.T) {
 	db := openAppReferralTestDB(t)
 	ctx := context.Background()
 	now := time.Now().Unix()
-	seedActiveReferralCampaign(t, "starmiro_launch_2026", AppReferralDefaultRewardQuota, 20, AppReferralDefaultTotalBudgetQuota)
+	seedActiveReferralCampaign(t, "starmiro_launch_2026", AppReferralDefaultRewardQuota, AppReferralDefaultMaxPerInviter, AppReferralDefaultTotalBudgetQuota)
 
 	inviter := &User{Id: 10, Username: "inviter10", AffCode: "i10", Status: common.UserStatusEnabled, CreatedAt: now - 7200}
 	invitee := &User{Id: 20, Username: "invitee20", AffCode: "i20", Status: common.UserStatusEnabled, CreatedAt: now - 1800}
@@ -174,7 +174,7 @@ func TestAppReferralRefundDoesNotReward(t *testing.T) {
 	db := openAppReferralTestDB(t)
 	ctx := context.Background()
 	now := time.Now().Unix()
-	seedActiveReferralCampaign(t, "starmiro_refund_test", AppReferralDefaultRewardQuota, 20, AppReferralDefaultTotalBudgetQuota)
+	seedActiveReferralCampaign(t, "starmiro_refund_test", AppReferralDefaultRewardQuota, AppReferralDefaultMaxPerInviter, AppReferralDefaultTotalBudgetQuota)
 
 	inviter := &User{Id: 11, Username: "inviter11", AffCode: "i11", Status: common.UserStatusEnabled, CreatedAt: now - 7200}
 	invitee := &User{Id: 21, Username: "invitee21", AffCode: "i21", Status: common.UserStatusEnabled, CreatedAt: now - 1200}
@@ -336,11 +336,54 @@ func TestAppReferralInviterCapReached(t *testing.T) {
 	assert.Equal(t, AppReferralRejectInviterCapReached, r2.RejectReason)
 }
 
+func TestAppReferralDefaultConstantsAndInviterCapOfThree(t *testing.T) {
+	assert.Equal(t, int64(2_500_000), AppReferralDefaultRewardQuota)
+	assert.Equal(t, 3, AppReferralDefaultMaxPerInviter)
+
+	db := openAppReferralTestDB(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	seedActiveReferralCampaign(t, "starmiro_default_cap", AppReferralDefaultRewardQuota, AppReferralDefaultMaxPerInviter, AppReferralDefaultTotalBudgetQuota)
+
+	inviter := &User{Id: 210, Username: "inviter210", AffCode: "i210", Status: common.UserStatusEnabled, CreatedAt: now - 7200}
+	require.NoError(t, db.Create(inviter).Error)
+	code, err := EnsureAppReferralCode(ctx, inviter.Id)
+	require.NoError(t, err)
+
+	for i := 1; i <= 3; i++ {
+		uid := 210 + i
+		u := &User{Id: uid, Username: fmt.Sprintf("invitee%d", uid), AffCode: fmt.Sprintf("i%d", uid), Status: common.UserStatusEnabled, CreatedAt: now - 1000}
+		require.NoError(t, db.Create(u).Error)
+		_, _, err = BindAppReferralCode(ctx, BindAppReferralRequest{InviteeUserID: uid, Code: code.Code, InviteeDeviceHash: fmt.Sprintf("d-%d", uid), NowUnix: now})
+		require.NoError(t, err)
+		res, err := SettlePendingAppReferralForInvitee(ctx, uid, AppReferralTriggerFirstPaidTask, fmt.Sprintf("r-%d", uid))
+		require.NoError(t, err)
+		require.NotNil(t, res)
+		assert.True(t, res.Rewarded)
+		assert.Equal(t, int64(2_500_000), res.InviterRewardQuota)
+		assert.Equal(t, int64(2_500_000), res.InviteeRewardQuota)
+	}
+
+	var inviterW AppCreditWallet
+	require.NoError(t, db.Where("user_id = ?", inviter.Id).First(&inviterW).Error)
+	assert.Equal(t, int64(3)*AppReferralDefaultRewardQuota, inviterW.PermanentQuota)
+
+	fourth := &User{Id: 214, Username: "invitee214", AffCode: "i214", Status: common.UserStatusEnabled, CreatedAt: now - 1000}
+	require.NoError(t, db.Create(fourth).Error)
+	_, _, err = BindAppReferralCode(ctx, BindAppReferralRequest{InviteeUserID: fourth.Id, Code: code.Code, InviteeDeviceHash: "d-214", NowUnix: now})
+	require.NoError(t, err)
+	r4, err := SettlePendingAppReferralForInvitee(ctx, fourth.Id, AppReferralTriggerFirstPaidTask, "r-214")
+	require.NoError(t, err)
+	require.NotNil(t, r4)
+	assert.True(t, r4.Rejected)
+	assert.Equal(t, AppReferralRejectInviterCapReached, r4.RejectReason)
+}
+
 func TestAppReferralClaimConflictRollsBackWithoutCreditingWallets(t *testing.T) {
 	db := openAppReferralTestDB(t)
 	ctx := context.Background()
 	now := time.Now().Unix()
-	camp := seedActiveReferralCampaign(t, "starmiro_claim_race", AppReferralDefaultRewardQuota, 20, AppReferralDefaultTotalBudgetQuota)
+	camp := seedActiveReferralCampaign(t, "starmiro_claim_race", AppReferralDefaultRewardQuota, AppReferralDefaultMaxPerInviter, AppReferralDefaultTotalBudgetQuota)
 
 	inviter := &User{Id: 300, Username: "inviter300", AffCode: "i300", Status: common.UserStatusEnabled, CreatedAt: now - 7200}
 	invitee := &User{Id: 301, Username: "invitee301", AffCode: "i301", Status: common.UserStatusEnabled, CreatedAt: now - 600}
