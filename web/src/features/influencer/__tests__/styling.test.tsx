@@ -1780,4 +1780,42 @@ describe('Influencer Image Styling sub-mode', () => {
       randSpy.mockRestore()
     }
   })
+
+  it('falls back to title_zh in zh locale when title_key is untranslated', async () => {
+    const { resolveQuickPickTitle } = await import('../lib/styling')
+    const pick = {
+      kind: 'template' as const,
+      slot: 'style' as const,
+      id: 'style-art-jp-oxygen-daylight',
+      source: 'curated' as const,
+      title: 'Airy Daylight Magazine',
+      title_zh: '清透日系氧气',
+      title_key: 'Airy Daylight Magazine',
+      thumb_url: 'https://files.example.test/thumbs/style-1.webp',
+      url: 'https://files.example.test/media/style-1.png',
+    }
+    const mockT = (key: string) =>
+      key === 'Smartphone candid' ? '手机生活感' : key
+
+    expect(resolveQuickPickTitle(pick, mockT, 'zh')).toBe('清透日系氧气')
+    expect(resolveQuickPickTitle(pick, mockT, 'zh-CN')).toBe('清透日系氧气')
+    expect(resolveQuickPickTitle(pick, mockT, 'en')).toBe(
+      'Airy Daylight Magazine'
+    )
+    expect(
+      resolveQuickPickTitle(
+        {
+          ...pick,
+          kind: 'option',
+          id: 'smartphone_candid',
+          option_id: 'smartphone_candid',
+          title: 'Smartphone candid',
+          title_zh: undefined,
+          title_key: 'Smartphone candid',
+        },
+        mockT,
+        'zh'
+      )
+    ).toBe('手机生活感')
+  })
 })

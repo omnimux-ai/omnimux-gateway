@@ -364,10 +364,13 @@ export function resolveQuickPickTitle(
   lang: string
 ): string {
   if (pick.title_key) {
-    return t(pick.title_key)
+    const translated = t(pick.title_key)
+    if (translated && translated !== pick.title_key) {
+      return translated
+    }
   }
   if (lang.toLowerCase().startsWith('zh') && pick.title_zh) {
     return pick.title_zh
   }
-  return pick.title || pick.title_zh || pick.id
+  return pick.title || pick.title_key || pick.title_zh || pick.id
 }
