@@ -1,0 +1,105 @@
+{
+  "model_id": "gpt-6.2-sol",
+  "display_name": "GPT 6.2 Sol",
+  "family": "llm",
+  "vendor": "OpenAI",
+  "vendor_model_id": "gpt-6.2-sol",
+  "capability": "日常编程、大规模代理协作与图文理解（不支持 reasoning_effort=none）",
+  "operations": [
+    "chat"
+  ],
+  "status": "documented",
+  "checked_at": "2026-12-28",
+  "context_window_tokens": 1050000,
+  "max_output_tokens": 128000,
+  "input_modalities": [
+    "text",
+    "image"
+  ],
+  "reference_images": {
+    "formats": [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif"
+    ],
+    "source_claim": "官方视觉指南 Supported inputs：PNG、JPEG、WEBP、non-animated GIF"
+  },
+  "tool_calling": true,
+  "streaming": true,
+  "prompt_caching": true,
+  "reasoning_efforts": {
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "max": "max"
+  },
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 2,
+    "notes": {
+      "zh": "官方标准付费价（输入 ≤ 272K tokens）：输入 $2 / 1M、缓存读取 $0.10 / 1M、缓存写入 $2.50 / 1M（30 分钟）、输出 $10 / 1M；输入超过 272K 后整请求按长上下文费率计费（输入 $4 / 缓存读取 $0.20 / 缓存写入 $5 / 输出 $15）。实际结算遵循网关计费表达式与分组倍率配置。",
+      "en": "Official standard paid pricing (<= 272K input tokens): USD 2.00 per 1M input tokens, USD 0.10 per 1M cached input tokens, USD 2.50 per 1M 30-min cache writes, and USD 10.00 per 1M output tokens; requests above 272K input tokens bill at long-context rates (USD 4 / 0.20 / 5 / 15). Effective charges follow gateway billing expressions and group multipliers."
+    }
+  },
+  "sources": [
+    {
+      "claim": "context_window_tokens=1050000（官方模型页 Model details）",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "- 1,050,000 context window",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "max_input_tokens=922000（官方模型页 Model details）",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "- Maximum input tokens: 922,000",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "max_output_tokens=128000（官方模型页 Model details）",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "- 128,000 max output tokens",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "input_modalities=text, image（官方模型页 Model details）",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "- Input modalities: text, image",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "拒绝 reasoning_effort=none（官方模型页）",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "The API rejects requests that set reasoning effort to `none`.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "streaming / function_calling / prompt_caching 列于官方 Supported features",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "- streaming\n- structured_outputs\n- function_calling\n- file_search\n- image_input\n- web_search\n- prompt_caching",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "官方定价：标准输入 $2 / 缓存读取 $0.10 / 缓存写入 $2.50 / 输出 $10，超过 272K 输入应用 2x 输入与缓存、1.5x 输出",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "quote": "| Input | $2 | 1M tokens |\n| Cached input | $0.1 | 1M tokens |\n| Cache writes | $2.5 | 1M tokens |\n| Output | $10 | 1M tokens |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reference_images.formats：官方视觉指南 Supported inputs 列出 PNG/JPEG/WEBP/GIF",
+      "url": "https://developers.openai.com/api/docs/guides/images-vision",
+      "quote": "| File types | PNG (`.png`), JPEG (`.jpeg` or `.jpg`), WEBP (`.webp`), and non-animated GIF (`.gif`) |",
+      "retrieved_at": "2026-12-28"
+    }
+  ],
+  "unknowns": [
+    "default_reasoning_effort"
+  ],
+  "notes": "支持 Chat Completions 与 Responses 端点；带推理的函数工具调用应使用 /v1/responses；API 拒绝 reasoning_effort=none。官方模型页未单独列明 default_reasoning_effort 字面量，暂列入 unknowns。"
+}
