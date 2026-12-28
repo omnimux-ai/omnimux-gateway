@@ -1925,6 +1925,19 @@ func TestMotionPromptStickerNegationGuardAndJointSpecInvariants(t *testing.T) {
 		assert.Contains(t, influencerMotionDepthJointSystem, "scene_bg|scene_prop|outfit|accessory|makeup")
 		assert.Contains(t, influencerMotionDepthJointSystem, "饰品识别与同调性微调")
 		assert.Contains(t, influencerMotionDepthJointSystem, "其余未佩戴部位保持素净留白")
+		for _, contrastAndDiversity := range []string{
+			"珍珠白",
+			"亮银",
+			"浅金",
+			"法式石膏线浅奶油墙面配原木地板",
+			"奶油白、燕麦杏、浅卡其",
+			"避免反复落回单一灰色水泥墙配深色竖格木饰面",
+			"避免跨不同视频重复偏向灰蓝低饱和色系",
+			"避免被低光环境淹没",
+		} {
+			assert.Contains(t, influencerMotionDepthJointSystem, contrastAndDiversity)
+			assert.False(t, ScreenInfluencerMotionModeration(contrastAndDiversity).HighRisk, contrastAndDiversity)
+		}
 		assert.Contains(t, influencerMotionDepthJointSystem, "wardrobe_state")
 		assert.Contains(t, influencerMotionDepthJointSystem, "保魂换皮")
 		assert.Contains(t, influencerMotionDepthJointSystem, "人脸标准卡")
@@ -2005,6 +2018,87 @@ func TestMotionMannequinDriverHeaderAndPromptAdaptation(t *testing.T) {
 	guarded, guardErr := GuardInfluencerMotionDepthPrompt(styled)
 	require.NoError(t, guardErr)
 	assert.Equal(t, styled, guarded)
+}
+
+func TestMotionDriverRolePreservationAndIdempotency(t *testing.T) {
+	roleInput := "【素材分工】\n" +
+		"@视频1仅继承动作轨迹与节拍；不继承原人物身份。@图片1锁定人物五官与默认发型；明确不带入@图片1的原有背景与衣物。\n" +
+		"@图片2锁定全套穿搭，不带入@图片2的人脸与背景。@图片3整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片3。成片第0帧直接进入完整单画幅实景动作。\n\n" +
+		"【主体与服饰】\n人物锁定@图片1，身穿奶油白针织衫。\n\n" +
+		"【场景与光线】\n法式石膏线浅奶油墙面配原木地板。\n\n" +
+		"【首帧与动作时间轴】\n同步@视频1。\n\n" +
+		"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。"
+
+	semicolonJoined := "【素材分工】\n" +
+		"@视频1仅继承动作轨迹；@图片1锁定人物五官并排除其背景与衣物。\n" +
+		"【主体与服饰】\n人物锁定@图片1。\n" +
+		"【场景与光线】\n室内柔和漫射光。\n" +
+		"【首帧与动作时间轴】\n同步@视频1。\n" +
+		"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+
+	styledAnchorInput := "【素材分工】\n" +
+		"@视频1仅继承动作轨迹。@图片1为整体定妆锚点，锁定人物身份、发型、妆容、穿搭、场景布局与光学调色质感。\n\n" +
+		"【主体与服饰】\n锁定@图片1。\n\n" +
+		"【场景与光线】\n锁定@图片1。\n\n" +
+		"【首帧与动作时间轴】\n同步@视频1。\n\n" +
+		"【画质、声音与锁定项】\n本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+
+	drivers := []struct {
+		name     string
+		mode     string
+		adapt    func(string) string
+		wantLock string
+		badLock  string
+	}{
+		{
+			name:     "pose",
+			mode:     MotionDriverPose,
+			adapt:    AdaptInfluencerMotionPromptForPoseDriver,
+			wantLock: "严禁出现彩色骨骼线条或纯黑驱动背景。",
+			badLock:  "骨骼动作图白模轮廓",
+		},
+		{
+			name:     "mannequin",
+			mode:     MotionDriverMannequin,
+			adapt:    AdaptInfluencerMotionPromptForMannequinDriver,
+			wantLock: "严禁出现纯白石膏人偶轮廓或纯色驱动背景。",
+			badLock:  "白模动作图白模轮廓",
+		},
+	}
+
+	for _, drv := range drivers {
+		t.Run(drv.name, func(t *testing.T) {
+			out := drv.adapt(roleInput)
+			assert.Contains(t, out, "@图片1锁定人物五官与默认发型；明确不带入@图片1的原有背景与衣物。")
+			assert.Contains(t, out, "@图片2锁定全套穿搭，不带入@图片2的人脸与背景。")
+			assert.Contains(t, out, "@图片3整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片3。")
+			assert.Contains(t, out, "成片第0帧直接进入完整单画幅实景动作。")
+			assert.NotContains(t, out, "不继承原人物身份")
+			assert.Contains(t, out, drv.wantLock)
+			assert.NotContains(t, out, drv.badLock)
+			assert.NotContains(t, out, "灰度深度")
+			assert.Equal(t, out, drv.adapt(out), "must be idempotent")
+
+			guarded, err := GuardInfluencerMotionDepthPrompt(out)
+			require.NoError(t, err)
+			assert.Equal(t, out, guarded)
+			assert.False(t, ScreenInfluencerMotionModeration(out).HighRisk)
+
+			styled, applied := AdaptInfluencerMotionPromptForStyleVideo(out, drv.mode)
+			require.True(t, applied)
+			_, err = GuardInfluencerMotionDepthPrompt(styled)
+			require.NoError(t, err)
+
+			semiOut := drv.adapt(semicolonJoined)
+			assert.Contains(t, semiOut, "@图片1锁定人物五官并排除其背景与衣物。")
+			assert.NotContains(t, semiOut, "@视频1仅继承动作轨迹")
+			assert.Equal(t, semiOut, drv.adapt(semiOut), "semicolon-joined input must be idempotent")
+
+			anchorOut := drv.adapt(styledAnchorInput)
+			assert.Contains(t, anchorOut, "@图片1为整体定妆锚点，锁定人物身份、发型、妆容、穿搭、场景布局与光学调色质感。")
+			assert.Equal(t, anchorOut, drv.adapt(anchorOut), "styled_anchor input must be idempotent")
+		})
+	}
 }
 
 func TestPlanInfluencerMotionDepthPromptCache(t *testing.T) {

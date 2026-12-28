@@ -1191,6 +1191,64 @@ func influencerMotionInlinePart(raw string) (map[string]any, error) {
 	return map[string]any{"inlineData": map[string]any{"mimeType": mimeType, "data": data}}, nil
 }
 
+// replaceInfluencerMotionDriverRoleSection swaps the @视频1 driver wording inside
+// 【素材分工】 while retaining reference-image boundary and anti-collage clauses
+// (@图片K / 第0帧) emitted by the planner.
+func replaceInfluencerMotionDriverRoleSection(cleaned, driverCue string) string {
+	rest, found := strings.CutPrefix(cleaned, "【素材分工】")
+	if !found {
+		return driverCue + "\n\n" + cleaned
+	}
+	if roleBody, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
+		if preserved := extractPreservedMotionRoleClauses(roleBody); preserved != "" {
+			return driverCue + "\n" + preserved + "\n\n" + afterSection
+		}
+		return driverCue + "\n\n" + afterSection
+	}
+	if roleBody, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
+		if preserved := extractPreservedMotionRoleClauses(roleBody); preserved != "" {
+			return driverCue + "\n" + preserved + "\n\n【" + afterHeader
+		}
+		return driverCue + "\n\n【" + afterHeader
+	}
+	return driverCue + "\n" + strings.TrimLeft(rest, "\n")
+}
+
+// extractPreservedMotionRoleClauses keeps image-role and frame-0 anti-collage
+// sentences while dropping @视频1 driver-only text so repeated pose/mannequin
+// adaptation stays idempotent.
+func extractPreservedMotionRoleClauses(sectionBody string) string {
+	var kept []string
+	for line := range strings.SplitSeq(sectionBody, "\n") {
+		remaining := strings.TrimSpace(line)
+		for remaining != "" {
+			part, tail, hasPeriod := strings.Cut(remaining, "。")
+			remaining = strings.TrimSpace(tail)
+			s := strings.TrimSpace(part)
+			if s == "" {
+				continue
+			}
+			if hasPeriod {
+				s += "。"
+			}
+			if !strings.Contains(s, "@视频1") {
+				if strings.Contains(s, "@图片") || strings.Contains(s, "第0帧") {
+					kept = append(kept, s)
+				}
+				continue
+			}
+			lastVidIdx := strings.LastIndex(s, "@视频1")
+			if semiOffset := strings.Index(s[lastVidIdx:], "；"); semiOffset >= 0 {
+				after := strings.TrimSpace(s[lastVidIdx+semiOffset+len("；"):])
+				if strings.HasPrefix(after, "@图片") && !strings.Contains(after, "@视频1") {
+					kept = append(kept, after)
+				}
+			}
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
 // AdaptInfluencerMotionPromptForPoseDriver rewrites depth-driver wording when the
 // motion sidecar selected the black-background OpenPose skeleton driver for a tight
 // close-up shot so the video model ignores skeleton visuals and locks facial shape
@@ -1201,22 +1259,14 @@ func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
 		return ""
 	}
 	const poseCue = "【素材分工】\n@视频1为纯黑底彩色骨骼动作参考视频（仅含关节与肢体轨迹，不含人脸、下颌或发型轮廓），严格跟随其动作、手势与景别运镜；人物脸型、下颌轮廓、五官与发型严格锁定@图片1与其余人物参考图。成片为真实实拍画面，严禁出现骨骼线条或纯黑驱动背景。"
-	cleaned := strings.ReplaceAll(trimmed, "灰度深度视频", "彩色骨骼动作参考视频")
+	cleaned := strings.ReplaceAll(trimmed, "灰度深度图白模轮廓或驱动黑底", "彩色骨骼线条或纯黑驱动背景")
+	cleaned = strings.ReplaceAll(cleaned, "灰度深度视频", "彩色骨骼动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "灰度深度", "骨骼动作")
 	cleaned = strings.ReplaceAll(cleaned, "深度运动交换模式", "骨骼动作驱动模式")
 	cleaned = strings.ReplaceAll(cleaned, "深度视频", "骨骼动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "深度轮廓", "动作参考轮廓")
 	cleaned = strings.ReplaceAll(cleaned, "深度图", "骨骼动作参考图")
-	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
-		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
-			return poseCue + "\n\n" + afterSection
-		}
-		if _, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
-			return poseCue + "\n\n【" + afterHeader
-		}
-		return poseCue + "\n" + strings.TrimLeft(rest, "\n")
-	}
-	return poseCue + "\n\n" + cleaned
+	return replaceInfluencerMotionDriverRoleSection(cleaned, poseCue)
 }
 
 // AdaptInfluencerMotionPromptForMannequinDriver rewrites depth-driver wording when
@@ -1236,16 +1286,7 @@ func AdaptInfluencerMotionPromptForMannequinDriver(prompt string) string {
 	cleaned = strings.ReplaceAll(cleaned, "深度视频", "白模动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "深度轮廓", "动作参考轮廓")
 	cleaned = strings.ReplaceAll(cleaned, "深度图", "白模动作参考图")
-	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
-		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
-			return mannequinCue + "\n\n" + afterSection
-		}
-		if _, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
-			return mannequinCue + "\n\n【" + afterHeader
-		}
-		return mannequinCue + "\n" + strings.TrimLeft(rest, "\n")
-	}
-	return mannequinCue + "\n\n" + cleaned
+	return replaceInfluencerMotionDriverRoleSection(cleaned, mannequinCue)
 }
 
 // AdaptInfluencerMotionPromptForStyleVideo augments a planned five-section motion
