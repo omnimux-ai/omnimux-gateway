@@ -134,7 +134,7 @@ test('allows registered gateway.profile and relay/channel/task code paths withou
     const res = evaluateSpecHygiene({
       specsDir,
       rootDir: root,
-      changedFiles: new Set(['video-ok.json']),
+      changedFiles: new Set(['video-ok.json', 'muse20-ok.json']),
       ceilings: { routingBlocks: 0, privateTermsSpecs: 0, danglingRepoSources: 0, repoQuoteMismatches: 0 },
     })
     assert.equal(res.ok, true)

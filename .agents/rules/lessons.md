@@ -56,20 +56,20 @@
   - 反例：PR #204 新增 `cross-channel failover skips backoff` 在全量 `make test` 中通过，但单独运行 `go test ./controller -run TestExecuteTaskSubmissionSameChannelBackoffAndTimeoutHandling -count=1` 时因 `commonGroupCol == ""` 拼出 `WHERE  = "default"` 并在 `i18n.T` 触发 panic。
   - 正例：凡在 `controller/` 等包内查询 `abilities`/`channels`/`users` 或调用 `getChannel` 的测试，均在各自夹具内显式设置 `common.SetDatabaseTypes`、`LOG_SQL_DSN=""`、`common.IsMasterNode=false` + `model.InitLogDB()` 及 `i18n.Init()`，并执行单用例 `-count=1` 复核。
 
-- **新增用户或嵌入式接口必须同步登记 `accessTokenRouteRules` 与 `desktopEmbedAllowedRoutes`**（`seen 3` | 最近 `2026-12-28`）
+- **新增用户或嵌入式接口必须同步登记 `accessTokenRouteRules` 与 `desktopEmbedAllowedRoutes`**（`seen 1` | 最近 `2026-12-28`）
   - 为什么：仅注册 Gin 路由而漏配 `middleware/access_token_routes.go`（PAT/App/CLI 会返回 403）或 `middleware/auth.go` 的 `desktopEmbedAllowedRoutes`（桌面嵌入式端会被拒绝），在仅测 Cookie 会话的单测下不会暴露。
-  - 反例：PR #382、#422、#452 均在新增接口后因漏配访问规则或作用域而补充修复（例如 `3f5c710c8` 补齐 `GET /api/influencer/styling/quick-picks`）。
-  - 正例：新增用户侧接口时同时检查 `accessTokenRouteRules`、`desktopEmbedAllowedRoutes` 并补齐携带 access token 与桌面嵌入头的单测。
+  - 反例：PR #452 首版新增 `GET /api/influencer/styling/quick-picks` 时漏配上述两处登记，后续通过 `3f5c710c8` 补齐。
+  - 正例：新增用户侧接口时同时检查 `accessTokenRouteRules`、`desktopEmbedAllowedRoutes` 并补齐携带 access token 与桌面嵌入头的单测（管理端作用域设计可参考 PR #382/#422 在同次提交中同步更新 `accessTokenRouteRules` 的写法）。
 
 - **MySQL 跨用户事务必须按用户 ID 升序加行锁后再锁关联记录，并在入账前先认领唯一关系**（`seen 1` | 最近 `2026-12-28`）
   - 为什么：SQLite 序列化写入会掩盖并发死锁与竞态；MySQL 下若先读取互邀关系或未按固定顺序锁定多用户行，并发互邀会触发死锁或重复发放额度。
   - 反例：PR #461 互邀返利首版在加账前未先完成唯一认领，且互邀校验查询早于升序用户锁（后由 `2c181f88a`、`3cfae6057` 连续修复）。
   - 正例：跨用户写事务先按用户 ID 升序调用 `lockForUpdate(tx)`，再锁定并检查关联互邀记录，最后先写唯一认领记录再执行钱包入账，并注明 MySQL/PostgreSQL 是否已实测。
 
-- **任务插件前置连接失败须映射可重试 503，固定分辨率故障切换 SKU 须在插件与 Go 适配器双处登记并保留分辨率用量字段**（`seen 2` | 最近 `2026-12-28`）
+- **任务插件前置连接失败须映射可重试 503，固定分辨率故障切换 SKU 须在插件与 Go 适配器双处登记并保留分辨率用量字段**（`seen 1` | 最近 `2026-12-28`）
   - 为什么：直连 DNS/建连失败若未返回规范 503 错误包，重试层不会触发换线；仅改 JS 插件或仅改 Go 适配器会让固定分辨率备线 SKU 丢失校验或映射，而 `extractUsage` 若漏回传 `resolution` 会导致分档计费错档。
-  - 反例：PR #442、#444、#453 在接入固定分辨率故障切换 SKU 与前置失败重试时多次补修错误包校验、双端登记与 `resolution` 用量回传。
-  - 正例：新增固定分辨率备线 SKU 时同步更新 `plugins/tasks/sora/plugin.js` 与 `relay/channel/task/jsplugin/adaptor.go`，在 `extractUsage` 保留 `{ seconds, resolution }` 并附前置 503 换线回归测试。
+  - 反例：PR #442 修复了前置 DNS 503 换线与 `extractUsage` 中 `resolution` 用量回传（PR #444/#453 为同 PR 双端登记固定分辨率备线 SKU 的常规接入，且 #444 扩展了前置 503 匹配文本）。
+  - 正例：新增固定分辨率备线 SKU 时同步更新 `plugins/tasks/sora/plugin.js` 与 `relay/channel/task/jsplugin/adaptor.go`，在 `extractUsage` 保留 `{ seconds, resolution }` 或 `{ units: 1, resolution }`，并对照 `relay/relay_task.go` 的 `isDeterministicUpstreamPreDispatchRejection` 补齐前置 503 换线回归测试。
 
 ### 审查、入队与收尾
 

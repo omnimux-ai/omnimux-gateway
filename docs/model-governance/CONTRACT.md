@@ -333,7 +333,7 @@ make model-contract-check
   见 `pkg/jsplugin/routing.go`）与 `volc_mediakit_video`（视频高清修复 `video_upscale` 协议模板）；新增模板必须在 `modelcontracts` 内注册并同步扩展门禁白名单。
 - `gateway.operations` 必须与本仓实际执行代码一致（`relay/channel/task/apimart/video_contract.go`
   的 `operationAllowed`、`relay/channel/task/fal/media_inputs.go` 的实际分支、
-  `plugins/tasks/autodl` 的 shapes 映射，或 `pkg/jsplugin/routing.go` 的 `openai_video`
+  `plugins/tasks/autodl` 的 shapes 映射、`plugins/tasks/sora/plugin.js` 解码器，或 `pkg/jsplugin/routing.go` 的 `openai_video`
   host protocol），并在 `sources[]` 中用 `repo:` 引文留证；`source_claim` 只是摘要，
   不能替代 `sources[]`。
 - `gateway.mode_kinds` 的键必须出现在 `gateway.operations` 中。视频 `video_multi_ref` 使用
