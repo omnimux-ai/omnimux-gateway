@@ -10,6 +10,7 @@ Authoritative details remain in root `AGENTS.md` (which may truncate past 24 KB)
 - Keep primary checkout on `main` clean. Always create a worktree via `./scripts/ops/worktree.sh new <task> [base] [--type feat|fix|chore|docs|refactor]` before editing tracked files.
 - Never bypass `scripts/ops/guard-worktree.mjs` (blocks primary tracked writes, branch switch, `commit`, non-`ff-only` `merge`, and pushes to `upstream`/`main`), `scripts/ops/guard-public-boundary.mjs` (blocks write/stage leaks and forbidden filenames), or `scripts/ops/guard-ui-design.mjs`.
 - Close out merged worktrees only with `./scripts/ops/worktree.sh ship <task> --pr <num>`. Use `./scripts/ops/worktree.sh rescue-primary` if unexpected dirty changes block primary `main` sync.
+- Frontend changes MUST pass the `#surfaces-fork` HTML demo gate before editing product UI and follow `.agents/rules/ui-copy-minimalism.md` for copy admission.
 
 ## 3. Model Capability Contract DoD
 - Always read `docs/model-governance/CONTRACT.md` before adding, updating, or reviewing a model spec or adaptor.

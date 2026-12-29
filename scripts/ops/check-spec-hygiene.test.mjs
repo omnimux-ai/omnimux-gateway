@@ -118,14 +118,23 @@ test('allows registered gateway.profile and relay/channel/task code paths withou
         gateway: { profile: 'apimart_video', operations: ['text_to_video'] },
         sources: [{ claim: 'contract', url: 'repo:relay/channel/task/apimart/video_contract.go', quote: 'operationAllowed' }],
       },
+      'muse20-ok.json': {
+        model_id: 'muse20-ok',
+        family: 'video',
+        gateway: { profile: 'muse20_openai_video', operations: ['text_to_video'] },
+        sources: [{ claim: 'contract', url: 'repo:plugins/tasks/sora/plugin.js', quote: 'decodeMuse20OpenAIVideo' }],
+      },
     },
-    { 'relay/channel/task/apimart/video_contract.go': 'func operationAllowed() bool { return true }\n' },
+    {
+      'relay/channel/task/apimart/video_contract.go': 'func operationAllowed() bool { return true }\n',
+      'plugins/tasks/sora/plugin.js': 'function decodeMuse20OpenAIVideo() {}\n',
+    },
   )
   try {
     const res = evaluateSpecHygiene({
       specsDir,
       rootDir: root,
-      changedFiles: new Set(['video-ok.json']),
+      changedFiles: new Set(['video-ok.json', 'muse20-ok.json']),
       ceilings: { routingBlocks: 0, privateTermsSpecs: 0, danglingRepoSources: 0, repoQuoteMismatches: 0 },
     })
     assert.equal(res.ok, true)
