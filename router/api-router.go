@@ -79,7 +79,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/influencer/v1/explore/search/hot", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreSearchHot)
 		apiRouter.POST("/influencer/v1/explore/search/queries", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), anonymousRequestBodyLimit, controller.PostInfluencerExploreSearchQuery)
 		influencerExploreAdmin := apiRouter.Group("/influencer/admin/explore")
-		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.CriticalRateLimit())
+		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.InfluencerExploreAdminRateLimit())
 		{
 			influencerExploreAdmin.PUT("/:surface", controller.AdminPutInfluencerExplore)
 			influencerExploreAdmin.POST("/:surface/publish-link", controller.AdminPublishInfluencerExploreFromLink)
