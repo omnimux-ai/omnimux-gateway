@@ -359,15 +359,17 @@ function buildImageControls(
   controls.push(
     segmented('quality', 'Quality', IMAGE_QUALITIES, 'medium', qualityOptions)
   )
-  controls.push(
-    segmented(
-      'background',
-      'Background',
-      ['opaque', 'transparent'],
-      'opaque',
-      backgroundOptions
+  if (backgroundOptions && backgroundOptions.length > 0) {
+    controls.push(
+      segmented(
+        'background',
+        'Background',
+        ['opaque', 'transparent'],
+        'opaque',
+        backgroundOptions
+      )
     )
-  )
+  }
   controls.push(
     chips(
       'output_format',

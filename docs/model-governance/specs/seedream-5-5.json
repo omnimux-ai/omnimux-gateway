@@ -45,7 +45,7 @@
     "参考图/编辑/分层计费二期",
     "提示词字符上限未公布（上游以 token 计）"
   ],
-  "notes": "Seedream 5.5 通过异步图像任务接口提供文生图服务（POST /v1/images/generations → GET /v1/tasks/{id}）。单一公开 ID，size 档 1K/1.5K/2K。已知限制：quality/seed/background 由模板默认提供，运行时未逐项校验；size 仅 1K/1.5K/2K，n 固定 1。",
+  "notes": "Seedream 5.5 通过异步图像任务接口提供文生图服务（POST /v1/images/generations → GET /v1/tasks/{id}）。单一公开 ID，size 档 1K/1.5K/2K。已知限制：quality 固定为 medium 且运行时未校验；size 仅 1K/1.5K/2K，n 固定 1。",
   "parameters": [
     {
       "name": "n",

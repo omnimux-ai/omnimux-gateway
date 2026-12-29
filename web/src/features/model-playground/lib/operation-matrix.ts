@@ -72,10 +72,11 @@ export function operationsFor(model: PricingModel): PlaygroundOperation[] {
       imageOps.push(operation.id)
       imageContractOps.push(operation)
     }
-    if (imageOps.length <= 1) return []
+    if (imageOps.length === 0) return []
     const hasCustomImageOp = imageOps.some(
       (id) => id !== 'text_to_image' && id !== 'image_to_image'
     )
+    if (imageOps.length === 1) return hasCustomImageOp ? imageOps : []
     const firstParams = JSON.stringify(imageContractOps[0]?.parameters ?? [])
     const hasDivergentParams = imageContractOps.some(
       (op) => JSON.stringify(op.parameters ?? []) !== firstParams

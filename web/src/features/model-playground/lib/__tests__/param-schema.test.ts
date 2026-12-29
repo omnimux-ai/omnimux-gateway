@@ -21,6 +21,7 @@ import { describe, expect, test } from 'vitest'
 import type { BillingUsageSchema, PricingModel } from '@/features/pricing/types'
 
 import {
+  buildOperationSchema,
   buildParamSchema,
   defaultParams,
   resolveModality,
@@ -175,6 +176,76 @@ describe('buildParamSchema', () => {
     for (const control of schema.controls) {
       expect(params[control.key]).toEqual(control.defaultValue)
     }
+  })
+
+  test('omits background from fallback image controls unless billing_usage_schema declares it', () => {
+    const withoutBg = buildParamSchema(model({ tags: 'Image Generation' }))
+    expect(withoutBg.controls.some((c) => c.key === 'background')).toBe(false)
+    expect('background' in defaultParams(withoutBg)).toBe(false)
+
+    const withBg = buildParamSchema(
+      model({
+        tags: 'Image Generation',
+        billing_usage_schema: {
+          background: {
+            enum: ['opaque', 'transparent'],
+          },
+        },
+      })
+    )
+    const bgControl = withBg.controls.find((c) => c.key === 'background')
+    expect(bgControl?.options?.map((o) => o.value)).toEqual([
+      'opaque',
+      'transparent',
+    ])
+    expect(bgControl?.defaultValue).toBe('opaque')
+  })
+
+  test('renders single-operation image_upscale with only declared input and locked n', () => {
+    const upscaleModel = model({
+      model_name: 'volc-image-upscale',
+      tags: 'Image Generation',
+      contract: {
+        model_id: 'volc-image-upscale',
+        family: 'image',
+        operations: [
+          {
+            id: 'image_upscale',
+            executable: true,
+            inputs: [
+              {
+                slot: 'reference_image',
+                type: 'image',
+                role: 'reference',
+                required: true,
+                min: 1,
+                max: 1,
+                allowedMimes: ['image/jpeg', 'image/png', 'image/bmp'],
+                maxSizeMb: 5,
+              },
+            ],
+            parameters: [
+              {
+                name: 'n',
+                type: 'integer',
+                minimum: 1,
+                maximum: 1,
+                default: 1,
+                fixed: 1,
+              },
+            ],
+            output: { type: 'image', formats: ['jpeg', 'png', 'bmp'] },
+          },
+        ],
+      },
+    })
+
+    const schema = buildOperationSchema(upscaleModel, 'image_upscale')
+    const keys = schema.controls.map((c) => c.key)
+    expect(keys).toEqual(['reference_image', 'n'])
+    const count = schema.controls.find((c) => c.key === 'n')
+    expect(count?.defaultValue).toBe('1')
+    expect(count?.lockedReasonKey).toBe('Locked by the service contract')
   })
 })
 
