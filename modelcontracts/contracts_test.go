@@ -1885,3 +1885,34 @@ func TestImagePlatformParametersDoNotInjectBackground(t *testing.T) {
 	slices.Sort(withBackground)
 	assert.Equal(t, []string{"nano-banana-3.image_to_image", "nano-banana-3.text_to_image"}, withBackground)
 }
+
+func TestVolcImageUpscalePublishesImageUpscaleOperation(t *testing.T) {
+	c, ok := For("volc-image-upscale")
+	require.True(t, ok, "volc-image-upscale contract must be published")
+	assert.Equal(t, ExecutionStatusLive, c.ExecutionStatus)
+	assert.Equal(t, lineRestrictedBasis, c.Basis)
+	assert.Equal(t, []string{"image_upscale"}, c.OperationIDs)
+	assert.Equal(t, []Endpoint{
+		{Name: "images_edits", Method: "POST", Path: "/v1/images/edits"},
+	}, c.Endpoints)
+
+	require.Len(t, c.Operations, 1)
+	op := c.Operations[0]
+	assert.Equal(t, "image_upscale", op.ID)
+	assert.True(t, op.Executable)
+	assert.Equal(t, []string{"jpeg", "png", "bmp"}, op.Output.Formats)
+
+	require.Len(t, op.Inputs, 1)
+	assert.Equal(t, "reference_image", op.Inputs[0].Slot)
+	assert.True(t, op.Inputs[0].Required)
+	require.NotNil(t, op.Inputs[0].Min)
+	require.NotNil(t, op.Inputs[0].Max)
+	require.NotNil(t, op.Inputs[0].MaxSizeMb)
+	assert.Equal(t, 1, *op.Inputs[0].Min)
+	assert.Equal(t, 1, *op.Inputs[0].Max)
+	assert.Equal(t, float64(5), *op.Inputs[0].MaxSizeMb)
+
+	require.Len(t, op.Parameters, 1)
+	assert.Equal(t, "n", op.Parameters[0].Name)
+	assert.EqualValues(t, 1, op.Parameters[0].Fixed)
+}

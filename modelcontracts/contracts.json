@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "f86c101e646d4dcd",
+  "version": "4affbeb44da45ac2",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -19727,25 +19727,22 @@
       "model_id": "volc-image-upscale",
       "display_name": "Volc Image Upscale",
       "schemaVersion": "2.0",
-      "contractVersion": "b782f5d321154c2e",
+      "contractVersion": "eae676a29abc1512",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "documented",
+      "basis": "line_restricted",
+      "service_notes": "当前公开线路仅接受 application/json 提交至 POST /v1/images/edits，传入单张公网图片 URL（image 字符串，宽 50–2128 px、高 50–4064 px，≤ 5 MiB，支持 JPG/JPEG/PNG/BMP），固定执行 2 倍超分（lens_vida_nnsr）且单次仅输出 1 张（n 省略或固定为 1）。不支持 multipart/form-data 上传、提示词、多图输入、resolution/output_format 覆写、req_key 覆写及 n\u003e1。",
       "operation_ids": [
-        "image_to_image"
+        "image_upscale"
       ],
       "operations": [
         {
-          "id": "image_to_image",
+          "id": "image_upscale",
           "executable": true,
           "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            },
             {
               "slot": "reference_image",
               "type": "image",
@@ -19763,41 +19760,15 @@
           ],
           "parameters": [
             {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
               "name": "n",
               "type": "integer",
               "minimum": 1,
-              "maximum": 4,
-              "step": 1,
+              "maximum": 1,
               "default": 1,
+              "fixed": 1,
               "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布数量上限"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
+                "kind": "official_docs",
+                "note": "网关校验强制 volc-image-upscale 单次仅放大 1 张图片（n=1）"
               }
             }
           ],
