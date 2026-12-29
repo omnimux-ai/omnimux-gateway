@@ -249,6 +249,28 @@ func DeviceLoginTokenRateLimit() func(c *gin.Context) {
 	)
 }
 
+const (
+	influencerExploreAdminRateLimitNum      = 600
+	influencerExploreAdminRateLimitDuration = 20 * 60
+	influencerExploreAdminRateLimitMark     = "IEA"
+)
+
+// fork: InfluencerExploreAdminRateLimit bounds authenticated explore-admin
+// bulk curation and supply-loop routes in a dedicated per-admin-user bucket
+// so batch asset uploads and ingestion never exhaust the shared
+// CriticalRateLimit ("CT") budget protecting login and auth endpoints.
+// Must be mounted after AdminAuth().
+func InfluencerExploreAdminRateLimit() func(c *gin.Context) {
+	if !common.CriticalRateLimitEnable {
+		return defNext
+	}
+	return userRateLimitFactory(
+		influencerExploreAdminRateLimitNum,
+		influencerExploreAdminRateLimitDuration,
+		influencerExploreAdminRateLimitMark,
+	)
+}
+
 func DownloadRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(common.DownloadRateLimitNum, common.DownloadRateLimitDuration, "DW")
 }

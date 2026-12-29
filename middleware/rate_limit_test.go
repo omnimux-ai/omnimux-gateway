@@ -479,3 +479,111 @@ func TestDeviceLoginTokenRateLimitIsolatedFromCriticalBucket(t *testing.T) {
 		}
 	})
 }
+
+func TestInfluencerExploreAdminRateLimitIsolatedFromCriticalBucket(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	prevEnable := common.CriticalRateLimitEnable
+	prevNum := common.CriticalRateLimitNum
+	prevDuration := common.CriticalRateLimitDuration
+	common.CriticalRateLimitEnable = true
+	common.CriticalRateLimitNum = 20
+	common.CriticalRateLimitDuration = 20 * 60
+	t.Cleanup(func() {
+		common.CriticalRateLimitEnable = prevEnable
+		common.CriticalRateLimitNum = prevNum
+		common.CriticalRateLimitDuration = prevDuration
+	})
+
+	newRouter := func(userID int) *gin.Engine {
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		setUser := func(c *gin.Context) {
+			if rawID := c.GetHeader("X-Test-User-ID"); rawID == "101" {
+				c.Set("id", 101)
+			} else if rawID == "102" {
+				c.Set("id", 102)
+			} else if rawID == "201" {
+				c.Set("id", 201)
+			} else if userID > 0 {
+				c.Set("id", userID)
+			}
+		}
+		router.POST("/explore-admin", setUser, InfluencerExploreAdminRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.POST("/login", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		return router
+	}
+
+	post := func(router http.Handler, path, remoteAddr, userHeader string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.RemoteAddr = remoteAddr
+		if userHeader != "" {
+			req.Header.Set("X-Test-User-ID", userHeader)
+		}
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("redis mode isolates IEA per-user bucket from CT and enforces 600 per 20m", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		router := newRouter(0)
+
+		const remoteAddr = "192.0.2.88:12345"
+		const clientIP = "192.0.2.88"
+		for range influencerExploreAdminRateLimitNum {
+			assert.Equal(t, http.StatusNoContent, post(router, "/explore-admin", remoteAddr, "101").Code)
+		}
+		limited := post(router, "/explore-admin", remoteAddr, "101")
+		assert.Equal(t, http.StatusTooManyRequests, limited.Code)
+		assert.Equal(t, "1200", limited.Header().Get("Retry-After"))
+		assert.Equal(t, http.StatusNoContent, post(router, "/explore-admin", remoteAddr, "102").Code)
+		assert.Equal(t, http.StatusNoContent, post(router, "/login", remoteAddr, "").Code)
+
+		ieaKey := redisUserRateLimitKey(influencerExploreAdminRateLimitMark, 101)
+		ieaCount, err := redisServer.Get(ieaKey)
+		require.NoError(t, err)
+		assert.Equal(t, "601", ieaCount)
+		assert.Equal(t, 1200*time.Second, redisServer.TTL(ieaKey))
+
+		ctCount, err := redisServer.Get(redisIPRateLimitKey("CT", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "1", ctCount)
+	})
+
+	t.Run("in-memory mode isolates IEA per-user bucket from CT and enforces 600 per 20m", func(t *testing.T) {
+		prevRedis := common.RedisEnabled
+		common.RedisEnabled = false
+		t.Cleanup(func() { common.RedisEnabled = prevRedis })
+
+		router := newRouter(0)
+		const remoteAddr = "198.51.100.88:12345"
+		for range influencerExploreAdminRateLimitNum {
+			assert.Equal(t, http.StatusNoContent, post(router, "/explore-admin", remoteAddr, "201").Code)
+		}
+		limited := post(router, "/explore-admin", remoteAddr, "201")
+		assert.Equal(t, http.StatusTooManyRequests, limited.Code)
+		assert.Equal(t, "1200", limited.Header().Get("Retry-After"))
+		assert.Equal(t, http.StatusNoContent, post(router, "/login", remoteAddr, "").Code)
+	})
+
+	t.Run("missing authenticated user fails closed with 401", func(t *testing.T) {
+		useRateLimitMiniRedis(t)
+		router := newRouter(0)
+		assert.Equal(t, http.StatusUnauthorized, post(router, "/explore-admin", "203.0.113.88:12345", "").Code)
+	})
+
+	t.Run("disabled mode bypasses IEA limiter", func(t *testing.T) {
+		prevRedis := common.RedisEnabled
+		common.RedisEnabled = false
+		common.CriticalRateLimitEnable = false
+		t.Cleanup(func() {
+			common.RedisEnabled = prevRedis
+			common.CriticalRateLimitEnable = true
+		})
+
+		router := newRouter(0)
+		for range influencerExploreAdminRateLimitNum + 5 {
+			assert.Equal(t, http.StatusNoContent, post(router, "/explore-admin", "203.0.113.89:12345", "101").Code)
+		}
+	})
+}
