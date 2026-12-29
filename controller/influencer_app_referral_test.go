@@ -165,7 +165,7 @@ func TestInfluencerAppReferralEndpointsAndAdminLifecycle(t *testing.T) {
 	assert.Equal(t, float64(50), meResp.Data.Campaign.InviteeRewardCredits)
 	assert.Equal(t, 3, meResp.Data.Campaign.MaxRewardsPerInviter)
 	assert.Equal(t, 3, meResp.Data.Stats.RemainingQuotaCount)
-	assert.Contains(t, meResp.Data.ShareTokenText, "50 星钻")
+	assert.Equal(t, "一张照片，就能复刻爆款视频，填码领 50 星钻免费体验。星镜拍邀请码："+meResp.Data.MyCode, meResp.Data.ShareTokenText)
 
 	// Invitee binds code.
 	bindBody, _ := json.Marshal(map[string]any{
