@@ -501,11 +501,8 @@ func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
-	phoneMasked, emailIdentityMasked, wechatOpenBound, googleBound, appleBound := model.UserAuthIdentitySummary(user.Id)
+	phoneMasked, wechatOpenBound, googleBound, appleBound := model.UserAuthIdentitySummary(user.Id)
 	emailMasked := model.MaskEmailDisplay(user.Email)
-	if emailMasked == "" {
-		emailMasked = emailIdentityMasked
-	}
 	effectiveGoogleBound := googleBound || (user.OidcId != "" && isGoogleOIDCConfigured())
 	return map[string]any{
 		"id":                user.Id,

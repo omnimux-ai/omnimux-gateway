@@ -894,6 +894,36 @@ func TestEmailAuthLifecycleRateLimitsLockoutAndLinking(t *testing.T) {
 	}, nil)
 	assert.Equal(t, http.StatusConflict, verifyDup.Code)
 
+	// Stale email identity left behind after users.email change must not grant access to old owner.
+	staleUser := createDesktopEmbedTestUser(t, db, "staleowner", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", staleUser.Id).Update("email", "newaddr@example.com").Error)
+	require.NoError(t, model.BindUserAuthIdentityWithTx(db, staleUser.Id, model.AuthIdentityProviderEmail, "oldaddr@example.com", "email"))
+	service.ResetEmailRateLimitState()
+	sendStale := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "oldaddr@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	require.NoError(t, common.Unmarshal(sendStale.Body.Bytes(), &sendBody))
+	verifyStale := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "oldaddr@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, verifyStale.Code)
+	var staleLogin struct {
+		Data struct {
+			User struct {
+				ID int `json:"id"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(verifyStale.Body.Bytes(), &staleLogin))
+	assert.NotEqual(t, staleUser.Id, staleLogin.Data.User.ID)
+
+	// MaskEmailDisplay masks local parts containing '*' unconditionally (first 2 runes kept).
+	assert.Equal(t, "a****@example.com", model.MaskEmailDisplay("a*b@example.com"))
+
 	// MFA-enabled user receives MFA challenge instead of access_token.
 	require.NoError(t, db.Create(&model.TwoFA{UserId: loginBody.Data.User.ID, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}).Error)
 	service.ResetEmailRateLimitState()
@@ -1029,6 +1059,27 @@ func TestGoogleAuthJWKSValidationLinkingAndMFA(t *testing.T) {
 		{"wrong nonce", signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-bad3", "x@example.com", true, hashedNonce, time.Now().Add(time.Hour)), "wrong"},
 		{"expired", signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-bad4", "x@example.com", true, hashedNonce, time.Now().Add(-5*time.Minute)), rawNonce},
 	}
+	// Multi-audience token without an allowed azp must be rejected per OIDC Core 1.0 §3.1.3.7.
+	multiAudClaims := jwt.MapClaims{
+		"iss":            "https://accounts.google.com",
+		"aud":            []string{"ios-client.apps.googleusercontent.com", "other-client.apps.googleusercontent.com"},
+		"azp":            "other-client.apps.googleusercontent.com",
+		"sub":            "google-sub-bad-azp",
+		"email":          "azp@example.com",
+		"email_verified": true,
+		"nonce":          hashedNonce,
+		"exp":            time.Now().Add(time.Hour).Unix(),
+		"iat":            time.Now().Unix(),
+	}
+	multiAudTok := jwt.NewWithClaims(jwt.SigningMethodRS256, multiAudClaims)
+	multiAudTok.Header["kid"] = kid
+	multiAudSigned, signErr := multiAudTok.SignedString(rsaKey)
+	require.NoError(t, signErr)
+	badCases = append(badCases, struct {
+		name     string
+		tok      string
+		rawNonce string
+	}{"disallowed multi-aud azp", multiAudSigned, rawNonce})
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := postMobileJSON(router, "/api/user/auth/google", map[string]string{

@@ -86,7 +86,7 @@ func isGoogleOIDCConfigured() bool {
 	if err != nil {
 		return false
 	}
-	return parsed.Hostname() == "accounts.google.com"
+	return parsed.Scheme == "https" && parsed.Hostname() == "accounts.google.com"
 }
 
 func emailDisplayNameFallback(email string) string {
@@ -207,6 +207,8 @@ func handleAuthIdentityResolveError(c *gin.Context, err error) {
 		common.ApiErrorT(c, "New user registration has been disabled by administrator")
 	case errors.Is(err, model.ErrEmailAmbiguous):
 		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Multiple accounts share this email address, please sign in with another method"))
+	case errors.Is(err, model.ErrEmailAlreadyTaken), errors.Is(err, model.ErrAuthIdentityAlreadyBound):
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("This account is already linked to another sign-in method"))
 	default:
 		writeSecurityOperationError(c, err)
 	}
@@ -682,11 +684,7 @@ func SendEmailAuthCode(c *gin.Context) {
 	if !verifyTurnstileTokenForMobileAuth(c, req.TurnstileToken, cfg.EmailTurnstileRequired) {
 		return
 	}
-	intent := strings.TrimSpace(req.Intent)
-	if intent != model.AuthFlowIntentBind {
-		intent = model.AuthFlowIntentLogin
-	}
-	challengeToken, expiresIn, err := service.SendEmailOTP(c.Request.Context(), req.Email, intent, c.ClientIP())
+	challengeToken, expiresIn, err := service.SendEmailOTP(c.Request.Context(), req.Email, model.AuthFlowIntentLogin, c.ClientIP())
 	if err != nil {
 		handleEmailAuthError(c, err)
 		return

@@ -134,9 +134,6 @@ func MaskEmailDisplay(raw string) string {
 	if !ok || local == "" || domain == "" {
 		return ""
 	}
-	if strings.Contains(local, "*") {
-		return normalized
-	}
 	runes := []rune(local)
 	visible := string(runes[:1])
 	if len(runes) > 2 {
@@ -146,20 +143,18 @@ func MaskEmailDisplay(raw string) string {
 }
 
 // UserAuthIdentitySummary returns non-secret binding status for GetSelf / login DTOs.
-func UserAuthIdentitySummary(userId int) (phoneMasked string, emailMasked string, wechatOpenBound bool, googleBound bool, appleBound bool) {
+func UserAuthIdentitySummary(userId int) (phoneMasked string, wechatOpenBound bool, googleBound bool, appleBound bool) {
 	if userId <= 0 || DB == nil {
-		return "", "", false, false, false
+		return "", false, false, false
 	}
 	rows, err := GetUserAuthIdentitiesByUserId(userId)
 	if err != nil {
-		return "", "", false, false, false
+		return "", false, false, false
 	}
 	for _, row := range rows {
 		switch row.Provider {
 		case AuthIdentityProviderPhone:
 			phoneMasked = MaskPhoneE164(row.Subject)
-		case AuthIdentityProviderEmail:
-			emailMasked = MaskEmailDisplay(row.Subject)
 		case AuthIdentityProviderWeChatUnionID:
 			wechatOpenBound = true
 		case AuthIdentityProviderGoogle:
@@ -168,7 +163,7 @@ func UserAuthIdentitySummary(userId int) (phoneMasked string, emailMasked string
 			appleBound = true
 		}
 	}
-	return phoneMasked, emailMasked, wechatOpenBound, googleBound, appleBound
+	return phoneMasked, wechatOpenBound, googleBound, appleBound
 }
 
 // BindUserAuthIdentityWithTx atomically binds one verified provider subject to userId.
@@ -395,10 +390,13 @@ func bindIdentityToExistingUser(user *User, provider, subject, meta string, mayb
 				return oidcErr
 			}
 			if !used {
-				if err := tx.Model(&User{}).Where("id = ? AND (oidc_id = '' OR oidc_id IS NULL)", user.Id).Update("oidc_id", maybeSetOidcID).Error; err != nil {
-					return err
+				res := tx.Model(&User{}).Where("id = ? AND (oidc_id = '' OR oidc_id IS NULL)", user.Id).Update("oidc_id", maybeSetOidcID)
+				if res.Error != nil {
+					return res.Error
 				}
-				user.OidcId = maybeSetOidcID
+				if res.RowsAffected == 1 {
+					user.OidcId = maybeSetOidcID
+				}
 			}
 		}
 		return nil
@@ -431,9 +429,13 @@ func FindOrCreateUserByEmailIdentity(email, defaultDisplayName, meta string, onS
 
 	user, err := GetUserByAuthIdentity(AuthIdentityProviderEmail, email)
 	if err == nil {
-		return user, false, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		// Re-verify authoritative users.email so a stale email identity row left
+		// by an earlier change/clear can never grant sign-in access to a former owner.
+		if NormalizeEmail(user.Email) == email {
+			return user, false, nil
+		}
+		_ = DB.Where("user_id = ? AND provider = ? AND subject = ?", user.Id, AuthIdentityProviderEmail, email).Delete(&UserAuthIdentity{}).Error
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, err
 	}
 
@@ -468,6 +470,11 @@ func FindOrCreateUserByEmailIdentity(email, defaultDisplayName, meta string, onS
 		}
 		var raceUser *User
 		txErr := DB.Transaction(func(tx *gorm.DB) error {
+			// Acquire the normalized email ownership lock before the first
+			// consistent read so MySQL REPEATABLE READ cannot hide concurrent signups.
+			if err := lockNormalizedEmail(tx, email); err != nil {
+				return err
+			}
 			existingInTx, txEmailErr := getUniqueUserByEmailWithTx(tx, email)
 			if txEmailErr == nil {
 				raceUser = existingInTx
@@ -507,14 +514,22 @@ func FindOrCreateUserByEmailIdentity(email, defaultDisplayName, meta string, onS
 			}
 			return nil
 		})
-		if errors.Is(txErr, errAuthIdentitySignupRace) {
-			winner, lookupErr := GetUserByAuthIdentity(AuthIdentityProviderEmail, email)
-			if lookupErr == nil {
+		if errors.Is(txErr, errAuthIdentitySignupRace) || errors.Is(txErr, ErrEmailAlreadyTaken) {
+			if winner, lookupErr := GetUserByAuthIdentity(AuthIdentityProviderEmail, email); lookupErr == nil && NormalizeEmail(winner.Email) == email {
 				return winner, false, nil
 			}
 			if raceUser != nil {
 				bound, bindErr := bindIdentityToExistingUser(raceUser, AuthIdentityProviderEmail, email, meta, "")
 				return bound, false, bindErr
+			}
+			if existing, existingErr := GetUniqueUserByEmail(email); existingErr == nil {
+				bound, bindErr := bindIdentityToExistingUser(existing, AuthIdentityProviderEmail, email, meta, "")
+				return bound, false, bindErr
+			} else if errors.Is(existingErr, ErrEmailAmbiguous) {
+				return nil, false, ErrEmailAmbiguous
+			} else if errors.Is(txErr, ErrEmailAlreadyTaken) && errors.Is(existingErr, ErrEmailNotFound) {
+				// Soft-deleted user holds the email per Unscoped emailQuery in InsertWithTx.
+				return nil, false, ErrAuthIdentityDeleted
 			}
 			continue
 		}
@@ -603,6 +618,10 @@ func FindOrCreateUserByGoogleIdentity(subject, verifiedEmail, defaultDisplayName
 		var raceUser *User
 		txErr := DB.Transaction(func(tx *gorm.DB) error {
 			if email != "" {
+				// Lock normalized email before first read for MySQL REPEATABLE READ safety.
+				if err := lockNormalizedEmail(tx, email); err != nil {
+					return err
+				}
 				existingInTx, txEmailErr := getUniqueUserByEmailWithTx(tx, email)
 				if txEmailErr == nil {
 					raceUser = existingInTx
@@ -653,15 +672,19 @@ func FindOrCreateUserByGoogleIdentity(subject, verifiedEmail, defaultDisplayName
 			}
 			return nil
 		})
-		if errors.Is(txErr, errAuthIdentitySignupRace) {
+		if errors.Is(txErr, errAuthIdentitySignupRace) || errors.Is(txErr, ErrEmailAlreadyTaken) {
 			winner, lookupErr := GetUserByAuthIdentity(AuthIdentityProviderGoogle, subject)
 			if lookupErr == nil {
 				return winner, false, nil
 			}
 			if linkOidcID {
-				if existingByOidc, oidcErr := getUniqueUserByOidcID(subject); oidcErr == nil {
+				existingByOidc, oidcErr := getUniqueUserByOidcID(subject)
+				if oidcErr == nil {
 					bound, bindErr := bindIdentityToExistingUser(existingByOidc, AuthIdentityProviderGoogle, subject, meta, "")
 					return bound, false, bindErr
+				}
+				if !errors.Is(oidcErr, gorm.ErrRecordNotFound) {
+					return nil, false, oidcErr
 				}
 			}
 			if raceUser != nil {
@@ -671,6 +694,20 @@ func FindOrCreateUserByGoogleIdentity(subject, verifiedEmail, defaultDisplayName
 				}
 				bound, bindErr := bindIdentityToExistingUser(raceUser, AuthIdentityProviderGoogle, subject, meta, maybeOidc)
 				return bound, false, bindErr
+			}
+			if email != "" {
+				if existing, existingErr := GetUniqueUserByEmail(email); existingErr == nil {
+					maybeOidc := ""
+					if linkOidcID {
+						maybeOidc = subject
+					}
+					bound, bindErr := bindIdentityToExistingUser(existing, AuthIdentityProviderGoogle, subject, meta, maybeOidc)
+					return bound, false, bindErr
+				} else if errors.Is(existingErr, ErrEmailAmbiguous) {
+					return nil, false, ErrEmailAmbiguous
+				} else if errors.Is(txErr, ErrEmailAlreadyTaken) && errors.Is(existingErr, ErrEmailNotFound) {
+					return nil, false, ErrAuthIdentityDeleted
+				}
 			}
 			continue
 		}

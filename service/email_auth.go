@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html"
@@ -33,6 +35,7 @@ var (
 
 type emailChallengePayload struct {
 	Email       string `json:"email"`
+	Salt        string `json:"salt"`
 	CodeHash    string `json:"code_hash"`
 	Attempts    int    `json:"attempts"`
 	MaxAttempts int    `json:"max_attempts"`
@@ -68,8 +71,19 @@ func ResetEmailRateLimitState() {
 	emailMemLimitMu.Unlock()
 }
 
-func emailOTPHash(code string) string {
-	return common.GenerateHMACWithKey([]byte("email-otp-v1:"+common.SessionSecret), strings.TrimSpace(code))
+func emailOTPHash(email, salt, code string) string {
+	return common.GenerateHMACWithKey(
+		[]byte("email-otp-v1:"+common.SessionSecret),
+		email+":"+salt+":"+strings.TrimSpace(code),
+	)
+}
+
+func generateEmailChallengeSalt() (string, error) {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf[:]), nil
 }
 
 func allowEmailWindow(ctx context.Context, key string, limit int, window time.Duration) (bool, error) {
@@ -105,16 +119,13 @@ func allowEmailWindow(ctx context.Context, key string, limit int, window time.Du
 }
 
 func checkEmailRateLimits(ctx context.Context, email, clientIP string) error {
-	emailKey := common.GenerateHMACWithKey([]byte("email-rl-v1:"+common.SessionSecret), email)
-	checks := []struct {
+	var checks []struct {
 		key    string
 		limit  int
 		window time.Duration
-	}{
-		{key: "eml:cd:" + emailKey, limit: 1, window: emailCooldownSeconds * time.Second},
-		{key: "eml:eh:" + emailKey, limit: emailHourlyLimit, window: time.Hour},
-		{key: "eml:ed:" + emailKey, limit: emailDailyLimit, window: 24 * time.Hour},
 	}
+	// Check per-IP limit before per-email buckets so a throttled IP cannot
+	// exhaust a target mailbox's cooldown, hourly, or daily allowance.
 	if strings.TrimSpace(clientIP) != "" {
 		ipKey := common.GenerateHMACWithKey([]byte("email-ip-v1:"+common.SessionSecret), clientIP)
 		checks = append(checks, struct {
@@ -123,6 +134,24 @@ func checkEmailRateLimits(ctx context.Context, email, clientIP string) error {
 			window time.Duration
 		}{key: "eml:ip:" + ipKey, limit: emailIPHourlyLimit, window: time.Hour})
 	}
+	emailKey := common.GenerateHMACWithKey([]byte("email-rl-v1:"+common.SessionSecret), email)
+	checks = append(checks,
+		struct {
+			key    string
+			limit  int
+			window time.Duration
+		}{key: "eml:cd:" + emailKey, limit: 1, window: emailCooldownSeconds * time.Second},
+		struct {
+			key    string
+			limit  int
+			window time.Duration
+		}{key: "eml:eh:" + emailKey, limit: emailHourlyLimit, window: time.Hour},
+		struct {
+			key    string
+			limit  int
+			window time.Duration
+		}{key: "eml:ed:" + emailKey, limit: emailDailyLimit, window: 24 * time.Hour},
+	)
 	for _, item := range checks {
 		allowed, err := allowEmailWindow(ctx, item.key, item.limit, item.window)
 		if err != nil || !allowed {
@@ -160,13 +189,18 @@ func SendEmailOTP(ctx context.Context, rawEmail, intent, clientIP string) (chall
 	if err != nil {
 		return "", 0, err
 	}
+	salt, err := generateEmailChallengeSalt()
+	if err != nil {
+		return "", 0, err
+	}
 	ttlSeconds := cfg.EmailOTPTTLSeconds
 	if ttlSeconds < 60 || ttlSeconds > 900 {
 		ttlSeconds = 300
 	}
 	payloadBytes, err := common.Marshal(emailChallengePayload{
 		Email:       email,
-		CodeHash:    emailOTPHash(code),
+		Salt:        salt,
+		CodeHash:    emailOTPHash(email, salt, code),
 		Attempts:    0,
 		MaxAttempts: emailOTPMaxAttempts,
 	})
@@ -222,7 +256,6 @@ func VerifyEmailOTP(rawEmail, challengeToken, code, intent string) (string, erro
 		return "", ErrEmailOTPInvalid
 	}
 
-	candidateHash := emailOTPHash(trimmedCode)
 	err = model.UpdateAuthFlowLocked(
 		challengeToken,
 		model.AuthFlowMatch{Purpose: model.AuthFlowPurposeEmailOTP},
@@ -242,6 +275,7 @@ func VerifyEmailOTP(rawEmail, challengeToken, code, intent string) (string, erro
 			if payload.Attempts >= maxAttempts || subtle.ConstantTimeCompare([]byte(payload.Email), []byte(email)) != 1 {
 				return nil, ErrEmailOTPInvalid
 			}
+			candidateHash := emailOTPHash(email, payload.Salt, trimmedCode)
 			if subtle.ConstantTimeCompare([]byte(payload.CodeHash), []byte(candidateHash)) != 1 {
 				payload.Attempts++
 				updatedBytes, err := common.Marshal(payload)

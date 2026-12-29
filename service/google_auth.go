@@ -28,10 +28,11 @@ type GoogleIdentity struct {
 }
 
 type googleClaims struct {
-	Email         string `json:"email"`
-	EmailVerified any    `json:"email_verified"`
-	Name          string `json:"name"`
-	Nonce         string `json:"nonce"`
+	Email           string `json:"email"`
+	EmailVerified   any    `json:"email_verified"`
+	Name            string `json:"name"`
+	Nonce           string `json:"nonce"`
+	AuthorizedParty string `json:"azp"`
 	jwt.RegisteredClaims
 }
 
@@ -103,6 +104,13 @@ func VerifyGoogleIDToken(ctx context.Context, idToken, rawNonce string) (*Google
 	if !audienceMatched {
 		return nil, ErrGoogleTokenInvalid
 	}
+	if len(claims.Audience) > 1 {
+		azp := strings.TrimSpace(claims.AuthorizedParty)
+		if azp == "" || !slices.Contains(cfg.GoogleAllowedAudiences, azp) {
+			return nil, ErrGoogleTokenInvalid
+		}
+	}
+	// Match Apple Sign-In behavior: verify nonce when supplied by either side.
 	tokenNonce := strings.TrimSpace(claims.Nonce)
 	if tokenNonce != "" || rawNonce != "" {
 		if tokenNonce == "" || rawNonce == "" {
