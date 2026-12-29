@@ -120,6 +120,10 @@ func loginMethodFromContext(c *gin.Context) string {
 		return "wechat_open"
 	case "/api/user/auth/sms/verify":
 		return "sms"
+	case "/api/user/auth/email/verify":
+		return "email"
+	case "/api/user/auth/google":
+		return "google"
 	case "/api/user/auth/apple":
 		return "apple"
 	case "/api/oauth/telegram/login":
@@ -497,7 +501,12 @@ func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
-	phoneMasked, wechatOpenBound, appleBound := model.UserAuthIdentitySummary(user.Id)
+	phoneMasked, emailIdentityMasked, wechatOpenBound, googleBound, appleBound := model.UserAuthIdentitySummary(user.Id)
+	emailMasked := model.MaskEmailDisplay(user.Email)
+	if emailMasked == "" {
+		emailMasked = emailIdentityMasked
+	}
+	effectiveGoogleBound := googleBound || (user.OidcId != "" && isGoogleOIDCConfigured())
 	return map[string]any{
 		"id":                user.Id,
 		"username":          user.Username,
@@ -506,12 +515,14 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"role":              user.Role,
 		"status":            user.Status,
 		"email":             user.Email,
+		"email_masked":      emailMasked,
 		"phone_masked":      phoneMasked,
 		"github_id":         user.GitHubId,
 		"discord_id":        user.DiscordId,
 		"oidc_id":           user.OidcId,
 		"wechat_id":         user.WeChatId,
 		"wechat_open_bound": wechatOpenBound,
+		"google_bound":      effectiveGoogleBound,
 		"apple_bound":       appleBound,
 		"telegram_id":       user.TelegramId,
 		"group":             user.Group,
