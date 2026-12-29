@@ -309,7 +309,7 @@ make model-contract-check
 ```jsonc
 {
   "gateway": {
-    "profile": "apimart_video",          // 当前：apimart_video | fal_h3_video | fal_h3_lip_sync | autodl_h3_video | happywan_openai_video | kling45_openai_video | openai_video | volc_mediakit_video
+    "profile": "apimart_video",          // 当前：apimart_video | fal_h3_video | fal_h3_lip_sync | autodl_h3_video | happywan_openai_video | kling45_openai_video | muse20_openai_video | openai_video | volc_mediakit_video
     "operations": [                       // 网关实际可执行的操作 ID，非空、无重复
       "text_to_video", "first_frame", "first_last_frame", "video_multi_ref"
     ],
@@ -328,6 +328,7 @@ make model-contract-check
   `fal_h3_lip_sync`、`autodl_h3_video`（AutoDL task plugin，channel type 65）、
   `happywan_openai_video`（工厂 Sora 插件下的 HappyWan OpenAI 固定分辨率解码器）、
   `kling45_openai_video`（工厂 Sora 插件下的 Kling 4.5 OpenAI 固定分辨率解码器）、
+  `muse20_openai_video`（工厂 Sora 插件下的 Muse 2.0 OpenAI 固定分辨率解码器）、
   `openai_video`（task plugin host protocol，`POST /v1/videos` + `GET /v1/videos/:task_id`，
   见 `pkg/jsplugin/routing.go`）与 `volc_mediakit_video`（视频高清修复 `video_upscale` 协议模板）；新增模板必须在 `modelcontracts` 内注册并同步扩展门禁白名单。
 - `gateway.operations` 必须与本仓实际执行代码一致（`relay/channel/task/apimart/video_contract.go`
@@ -343,7 +344,7 @@ make model-contract-check
   生成契约公开 `gateway_protocol: "video_generations"` 与 `requires_video_capabilities: true`（已有档案保留各自默认 `gateway_protocol`，仅显式 `request_model` 档案触发目录门禁）。已有档案沿用原发布字段。
 - 操作 ID 使用网关统一词表（视频类 `text_to_video`、`first_frame`、`end_frame`、
   `first_last_frame`、`video_multi_ref`、`video_edit`、`video_extend`、`document_to_video`、
-  `webpage_to_video`；图像类 `text_to_image`、`image_to_image`、`multi_reference`；文本类 `chat`、`judgment`（非聊天流式的结构化判定）；
+  `webpage_to_video`；图像类 `text_to_image`、`image_to_image`、`multi_reference`、`image_upscale`；文本类 `chat`、`judgment`（非聊天流式的结构化判定）；
   音频类 `speech_to_text`、`text_to_speech`、`voice_clone`、`text_to_music`、`sound_effect_generation` 等）。spec 的
   `operations` 与 `gateway.operations` 允许不一致——前者是厂商口径，后者是本网关实际可执行的较窄
   集合。
