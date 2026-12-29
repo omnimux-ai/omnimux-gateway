@@ -28,7 +28,7 @@ func buildAppReferralShareURL(baseURL, code string) string {
 }
 
 func buildAppReferralShareTokenText(code string, rewardCredits float64) string {
-	return fmt.Sprintf("星镜拍邀请码 %s 一起定制出镜形象，完成首张定妆双方各得 %.0f 星钻", code, rewardCredits)
+	return fmt.Sprintf("一张照片，就能复刻爆款视频，填码领 %.0f 星钻免费体验。星镜拍邀请码：%s", rewardCredits, code)
 }
 
 func maskReferralDisplayName(user *model.User) string {
