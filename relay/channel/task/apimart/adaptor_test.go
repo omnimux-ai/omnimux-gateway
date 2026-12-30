@@ -980,6 +980,490 @@ func TestParseTaskResult_EvoLinkFlatShape(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://cdn.evolink.ai/video2.mp4", info.Url)
 
+	// Completed with flat object result_data (output + usage) and top-level wall-clock duration.
+	objectCases := []struct {
+		name      string
+		task      *model.Task
+		body      string
+		wantURL   string
+		wantFacts map[string]any
+	}{
+		{
+			name: "wan30 object result_data with top-level results and elapsed duration",
+			body: `{
+				"id":"task_ev_wan_1","status":"completed","progress":100,"duration":53,
+				"results":["https://cdn.example.com/wan.mp4"],
+				"result_data":{
+					"model":"wan3.0-video",
+					"output":{"task_status":"SUCCEEDED","video_url":"https://cdn.example.com/wan.mp4"},
+					"usage":{"SR":480,"duration":4,"input_video_duration":0,"output_video_duration":4}
+				},
+				"usage":{"cost":{"credits":1,"usd":0.01}}
+			}`,
+			wantURL:   "https://cdn.example.com/wan.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "object result_data bare duration ignored in favor of result_data.usage.duration",
+			body: `{
+				"id":"task_ev_wan_rd_dur_1","status":"completed",
+				"result_data":{
+					"duration":53,
+					"seconds":53,
+					"output":{"video_url":"https://cdn.example.com/wan-rd1.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/wan-rd1.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "object result_data bare duration ignored when usage absent",
+			body: `{
+				"id":"task_ev_wan_rd_dur_2","status":"completed",
+				"result_data":{
+					"duration":53,
+					"output":{"video_url":"https://cdn.example.com/wan-rd2.mp4"}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/wan-rd2.mp4",
+		},
+		{
+			name: "non-empty result without media checks result_data.output.images",
+			body: `{
+				"id":"task_ev_coexist_img","status":"completed",
+				"result":{"task_status":"SUCCEEDED"},
+				"result_data":{
+					"output":{"images":[{"url":"https://cdn.example.com/coexist.png"}]}
+				},
+				"usage":{"duration":4}
+			}`,
+			wantURL: "https://cdn.example.com/coexist.png",
+		},
+		{
+			name: "non-empty result without media or duration reads result_data.usage.duration",
+			body: `{
+				"id":"task_ev_coexist_vid","status":"completed",
+				"result":{"task_status":"SUCCEEDED"},
+				"results":["https://cdn.example.com/coexist.mp4"],
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/coexist.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/coexist.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "null outer video_url does not mask result_data.output.images",
+			body: `{
+				"id":"task_ev_null_vid","status":"completed",
+				"result_data":{
+					"video_url":null,
+					"output":{"images":[{"url":"https://cdn.example.com/null-vid.png"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/null-vid.png",
+		},
+		{
+			name: "empty outer images array does not mask result_data.output.video_url",
+			body: `{
+				"id":"task_ev_empty_img","status":"completed",
+				"result_data":{
+					"images":[],
+					"output":{"video_url":"https://cdn.example.com/empty-img.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/empty-img.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "outer generic url does not preempt output.video_url",
+			body: `{
+				"id":"task_ev_generic_url","status":"completed",
+				"result_data":{
+					"url":"https://status.example.com/task/1",
+					"output":{"video_url":"https://cdn.example.com/preferred.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/preferred.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "object result_data output.music omits video seconds",
+			body: `{
+				"id":"task_ev_music","status":"completed",
+				"result_data":{
+					"output":{"music":[{"audio_url":"https://cdn.example.com/track.mp3"}]},
+					"usage":{"duration":12}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/track.mp3",
+		},
+		{
+			name: "object result_data output.image_urls omits video seconds",
+			body: `{
+				"id":"task_ev_img_urls","status":"completed",
+				"result_data":{
+					"output":{"image_urls":["https://cdn.example.com/urls.png"]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/urls.png",
+		},
+		{
+			name: "non-nil wan-3.0 task with object result_data extracts usage.duration",
+			task: &model.Task{Properties: model.Properties{OriginModelName: "wan-3.0"}},
+			body: `{
+				"id":"task_ev_wan_nonnil","status":"completed","duration":53,
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/wan-nonnil.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/wan-nonnil.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "non-nil happywan task with object result_data extracts usage.duration",
+			task: &model.Task{Properties: model.Properties{OriginModelName: "happywan"}},
+			body: `{
+				"id":"task_ev_hw_nonnil","status":"completed","duration":53,
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/hw-nonnil.mp4"},
+					"usage":{"duration":6}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/hw-nonnil.mp4",
+			wantFacts: map[string]any{"seconds": float64(6)},
+		},
+		{
+			name: "object result_data output.video_url without top-level results",
+			body: `{
+				"id":"task_ev_wan_2","status":"completed","duration":43,
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/wan2.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/wan2.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "object result_data without usage still ignores top-level elapsed duration",
+			body: `{
+				"id":"task_ev_wan_3","status":"completed","duration":53,
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/wan3.mp4"}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/wan3.mp4",
+		},
+		{
+			name: "object result_data output.images omits video seconds",
+			body: `{
+				"id":"task_ev_img_1","status":"completed","duration":12,
+				"result_data":{
+					"output":{"images":[{"url":"https://cdn.example.com/img.png"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/img.png",
+		},
+		{
+			name: "object result_data on image task omits video seconds",
+			task: &model.Task{Action: "image_gen"},
+			body: `{
+				"id":"task_ev_img_2","status":"completed",
+				"result_data":{
+					"output":{"url":"https://cdn.example.com/img2.png"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/img2.png",
+		},
+		{
+			name:    "null result_data leaves top-level results usable",
+			body:    `{"id":"task_ev_null","status":"completed","results":["https://cdn.example.com/null.mp4"],"result_data":null}`,
+			wantURL: "https://cdn.example.com/null.mp4",
+		},
+		{
+			name:    "scalar result_data does not fail unmarshal",
+			body:    `{"id":"task_ev_scalar","status":"completed","results":["https://cdn.example.com/scalar.mp4"],"result_data":"pending"}`,
+			wantURL: "https://cdn.example.com/scalar.mp4",
+		},
+		{
+			name: "result generic url with result_data.output.images omits video seconds",
+			body: `{
+				"id":"task_ev_coexist_url_img","status":"completed",
+				"result":{"url":"https://status.example.com/task/1"},
+				"result_data":{
+					"output":{"images":[{"url":"https://cdn.example.com/a.png"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://status.example.com/task/1",
+		},
+		{
+			name: "result generic url with result_data.output.music omits video seconds",
+			body: `{
+				"id":"task_ev_coexist_url_music","status":"completed",
+				"result":{"url":"https://status.example.com/task/2"},
+				"result_data":{
+					"output":{"music":[{"audio_url":"https://cdn.example.com/a.mp3"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://status.example.com/task/2",
+		},
+		{
+			name: "result video_url does not pull result_data.usage when result_data holds images",
+			body: `{
+				"id":"task_ev_coexist_vid_img","status":"completed",
+				"result":{"video_url":"https://cdn.example.com/v.mp4"},
+				"result_data":{
+					"output":{"images":[{"url":"https://cdn.example.com/a.png"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/v.mp4",
+		},
+		{
+			name: "empty videos[0].url placeholder does not mask result_data.output.images",
+			body: `{
+				"id":"task_ev_empty_vid_url","status":"completed",
+				"result_data":{
+					"videos":[{"url":""}],
+					"output":{"images":[{"url":"https://cdn.example.com/a.png"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/a.png",
+		},
+		{
+			name: "null video.url placeholder does not mask result_data.output.images",
+			body: `{
+				"id":"task_ev_null_vid_obj","status":"completed",
+				"result_data":{
+					"video":{"url":null},
+					"output":{"images":[{"url":"https://cdn.example.com/b.png"}]},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/b.png",
+		},
+		{
+			name: "empty images[0].url placeholder does not mask result_data.output.video_url",
+			body: `{
+				"id":"task_ev_empty_img_url","status":"completed",
+				"result_data":{
+					"images":[{"url":""}],
+					"output":{"video_url":"https://cdn.example.com/v.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/v.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "magi-2-5 video-input reads object result_data.usage.cost.usd",
+			task: &model.Task{
+				Properties: model.Properties{OriginModelName: "magi-2-5"},
+				PrivateData: model.TaskPrivateData{
+					BillingContext: &model.TaskBillingContext{
+						OriginModelName: "magi-2-5",
+						TieredSnapshot: &billingexpr.BillingSnapshot{
+							UsageFacts: map[string]any{"input_media": "with_input"},
+						},
+					},
+				},
+			},
+			body: `{
+				"id":"task_ev_magi_rd","status":"completed",
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/magi.mp4"},
+					"usage":{"cost":{"usd":0.25}}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/magi.mp4",
+			wantFacts: map[string]any{"stage": "settled", "credits": float64(0.25)},
+		},
+		{
+			name: "magi-2-5 video-input ignores result_data.usage when result.video_url coexists",
+			task: &model.Task{
+				Properties: model.Properties{OriginModelName: "magi-2-5"},
+				PrivateData: model.TaskPrivateData{
+					BillingContext: &model.TaskBillingContext{
+						OriginModelName: "magi-2-5",
+						TieredSnapshot: &billingexpr.BillingSnapshot{
+							UsageFacts: map[string]any{"input_media": "with_input"},
+						},
+					},
+				},
+			},
+			body: `{
+				"id":"task_ev_magi_coexist","status":"completed",
+				"result":{"video_url":"https://cdn.example.com/magi-main.mp4"},
+				"result_data":{
+					"output":{"images":[{"url":"https://cdn.example.com/a.png"}]},
+					"usage":{"cost":{"usd":0.25}}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/magi-main.mp4",
+		},
+		{
+			name: "happywan video-input output-only object result_data fails closed",
+			task: &model.Task{
+				Properties: model.Properties{OriginModelName: "happywan"},
+				PrivateData: model.TaskPrivateData{
+					BillingContext: &model.TaskBillingContext{
+						OriginModelName: "happywan",
+						OtherRatios:     map[string]float64{"seconds": 50},
+					},
+				},
+			},
+			body: `{
+				"id":"task_ev_hw_out_only","status":"completed",
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/hw-out.mp4"},
+					"usage":{"duration":5}
+				}
+			}`,
+			wantURL: "https://cdn.example.com/hw-out.mp4",
+		},
+		{
+			name: "happywan video-input sums input and output durations from object result_data.usage",
+			task: &model.Task{
+				Properties: model.Properties{OriginModelName: "happywan"},
+				PrivateData: model.TaskPrivateData{
+					BillingContext: &model.TaskBillingContext{
+						OriginModelName: "happywan",
+						OtherRatios:     map[string]float64{"seconds": 50},
+					},
+				},
+			},
+			body: `{
+				"id":"task_ev_hw_sum","status":"completed",
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/hw-sum.mp4"},
+					"usage":{"input_video_duration":8,"output_video_duration":5}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/hw-sum.mp4",
+			wantFacts: map[string]any{"seconds": float64(13)},
+		},
+		{
+			name: "result empty placeholders with generic url still detect result_data.output.images",
+			body: `{
+				"id":"task_ev_empty_meta_img","status":"completed",
+				"result":{"url":"https://status.example.com/1","videos":[],"video_url":"","video":{},"usage":{},"duration":""},
+				"result_data":{
+					"output":{"images":[{"url":"https://cdn.example.com/a.png"}]},
+					"usage":{"duration":4}
+				},
+				"usage":{"duration":4}
+			}`,
+			wantURL: "https://status.example.com/1",
+		},
+		{
+			name: "result empty placeholders fall back to result_data video_url and usage.duration",
+			body: `{
+				"id":"task_ev_empty_meta_vid","status":"completed",
+				"result":{"video_url":"","videos":[],"usage":{}},
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/fallback.mp4"},
+					"usage":{"duration":4}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/fallback.mp4",
+			wantFacts: map[string]any{"seconds": float64(4)},
+		},
+		{
+			name: "magi-2-5 video-input empty placeholders in result fall back to result_data.usage.cost.usd",
+			task: &model.Task{
+				Properties: model.Properties{OriginModelName: "magi-2-5"},
+				PrivateData: model.TaskPrivateData{
+					BillingContext: &model.TaskBillingContext{
+						OriginModelName: "magi-2-5",
+						TieredSnapshot: &billingexpr.BillingSnapshot{
+							UsageFacts: map[string]any{"input_media": "with_input"},
+						},
+					},
+				},
+			},
+			body: `{
+				"id":"task_ev_magi_empty_meta","status":"completed",
+				"result":{"video_url":"","usage":{}},
+				"result_data":{
+					"output":{"video_url":"https://cdn.example.com/magi-fallback.mp4"},
+					"usage":{"cost":{"usd":0.25}}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/magi-fallback.mp4",
+			wantFacts: map[string]any{"stage": "settled", "credits": float64(0.25)},
+		},
+		{
+			name: "happywan non-video-input strips bare outer result_data.duration",
+			task: &model.Task{Properties: model.Properties{OriginModelName: "happywan"}},
+			body: `{
+				"id":"task_ev_hw_strip_dur","status":"completed",
+				"result_data":{
+					"duration":53,
+					"output":{"video_url":"https://cdn.example.com/hw-strip.mp4"},
+					"usage":{"duration":6}
+				}
+			}`,
+			wantURL:   "https://cdn.example.com/hw-strip.mp4",
+			wantFacts: map[string]any{"seconds": float64(6)},
+		},
+	}
+	for _, tc := range objectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, parseErr := a.ParseTaskResult(tc.task, nil, []byte(tc.body))
+			require.NoError(t, parseErr)
+			assert.Equal(t, string(model.TaskStatusSuccess), got.Status)
+			assert.Equal(t, tc.wantURL, got.Url)
+			assert.Equal(t, tc.wantURL, got.RemoteUrl)
+			if tc.wantFacts == nil {
+				assert.Nil(t, got.UsageFacts)
+			} else {
+				assert.Equal(t, tc.wantFacts, got.UsageFacts)
+			}
+		})
+	}
+
+	// Completion settlement check on wan-3.0 tiered snapshot with object result_data facts.
+	wanBody := []byte(`{
+		"id":"task_ev_wan_settle","status":"completed","duration":53,
+		"results":["https://cdn.example.com/wan-settle.mp4"],
+		"result_data":{
+			"model":"wan3.0-video",
+			"output":{"task_status":"SUCCEEDED","video_url":"https://cdn.example.com/wan-settle.mp4"},
+			"usage":{"SR":480,"duration":4,"input_video_duration":0,"output_video_duration":4}
+		}
+	}`)
+	wanTask := &model.Task{Properties: model.Properties{OriginModelName: "wan-3.0"}}
+	wanInfo, err := a.ParseTaskResult(wanTask, nil, wanBody)
+	require.NoError(t, err)
+	wanExpr := `u("resolution") == "480P" ? u("seconds") * 0.044118 : u("seconds") * 0.088235`
+	wanSnap := &billingexpr.BillingSnapshot{
+		BillingMode:      "tiered_expr",
+		ModelName:        "wan-3.0",
+		ExprString:       wanExpr,
+		ExprHash:         billingexpr.ExprHashString(wanExpr),
+		GroupRatio:       1,
+		QuotaPerUnit:     500000,
+		TaskUsageBilling: true,
+		UsageFacts:       map[string]any{"resolution": "480P", "seconds": float64(15)},
+	}
+	wanRes, wanMerged, err := service.EvaluateTaskCompletionUsage(wanSnap, wanInfo.UsageFacts)
+	require.NoError(t, err)
+	assert.Equal(t, common.QuotaRound(4*0.044118*500000), wanRes.ActualQuotaAfterGroup)
+	assert.Equal(t, map[string]any{"resolution": "480P", "seconds": float64(4)}, wanMerged)
+
 	// Processing with flat numeric and string numeric progress.
 	for _, body := range []string{
 		`{"id":"task_ev_3","status":"processing","progress":65}`,
