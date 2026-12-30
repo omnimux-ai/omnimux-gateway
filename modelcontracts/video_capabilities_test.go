@@ -1195,3 +1195,62 @@ func TestSeedanceMetadataOpenAIVideoProfile(t *testing.T) {
 		})
 	}
 }
+
+func TestSeedance26Flash480pAnd25FlashNoVideoRefFence(t *testing.T) {
+	doc := fmt.Sprintf(`{"models":{
+		"seedance-2-6-flash":[
+			{"channel_id":501,"channel_type":%d,"profile":%q,"upstream_model":"fixture-s26f-480p","base_url":"https://provider-a.example","evidence":"e","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]},
+			{"channel_id":502,"channel_type":%d,"profile":%q,"upstream_model":"fixture-s26f-meta-480p","base_url":"https://provider-b.example","evidence":"e","operations":[
+				{"id":"text_to_video","parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["480p"],"fixed":"480p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		],
+		"seedance-2-5-flash":[
+			{"channel_id":503,"channel_type":%d,"profile":%q,"upstream_model":"fixture-s25f-720p-novid","base_url":"https://provider-c.example","evidence":"e","operations":[
+				{"id":"video_multi_ref",
+				 "inputs":[
+					{"slot":"prompt"},
+					{"slot":"reference_images","required":false,"min":0,"max":10},
+					{"slot":"reference_audios","min":0,"max":5}
+				 ],
+				 "parameters":[{"name":"duration","type":"integer","minimum":4,"maximum":30},{"name":"resolution","type":"enum","enum":["720p"],"fixed":"720p"},{"name":"aspect_ratio","type":"enum","enum":["16:9","9:16"]}]}
+			]}
+		]
+	}}`,
+		constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI,
+		constant.ChannelTypeOpenAI, VideoProfileSeedanceMetadataOpenAI,
+		constant.ChannelTypeOpenAI, VideoProfileSeedanceOpenAI,
+	)
+
+	rules, err := ReadVideoCapabilities(strings.NewReader(doc))
+	require.NoError(t, err)
+
+	for _, chID := range []int{501, 502} {
+		assert.True(t, rules.Accepts("seedance-2-6-flash", chID, VideoRequest{
+			Operation:  "text_to_video",
+			Protocol:   VideoProtocolOpenAI,
+			Slots:      map[string]int{"prompt": 1},
+			Parameters: map[string]any{"duration": 4, "resolution": "480p", "aspect_ratio": "16:9"},
+		}), "channel %d must accept 480p", chID)
+		assert.False(t, rules.Accepts("seedance-2-6-flash", chID, VideoRequest{
+			Operation:  "text_to_video",
+			Protocol:   VideoProtocolOpenAI,
+			Slots:      map[string]int{"prompt": 1},
+			Parameters: map[string]any{"duration": 4, "resolution": "720p", "aspect_ratio": "16:9"},
+		}), "channel %d must reject 720p", chID)
+	}
+
+	assert.True(t, rules.Accepts("seedance-2-5-flash", 503, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 1, "reference_audios": 1},
+		Parameters: map[string]any{"duration": 5, "resolution": "720p", "aspect_ratio": "16:9"},
+	}), "channel 503 must accept image and audio references without reference_videos")
+	assert.False(t, rules.Accepts("seedance-2-5-flash", 503, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolOpenAI,
+		Slots:      map[string]int{"prompt": 1, "reference_videos": 1},
+		Parameters: map[string]any{"duration": 5, "resolution": "720p", "aspect_ratio": "16:9"},
+	}), "channel 503 must reject reference_videos when omitted from channel rule")
+}

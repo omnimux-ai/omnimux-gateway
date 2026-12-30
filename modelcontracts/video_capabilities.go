@@ -751,7 +751,7 @@ func validateSeedanceOpenAIVideoOperation(operation *Operation, modelID, profile
 		inputLimits["reference_images"] = 10
 		inputLimits["reference_videos"] = 5
 		inputLimits["reference_audios"] = 5
-		allowedRes = []string{"720p", "1080p"}
+		allowedRes = []string{"480p", "720p", "1080p"}
 	}
 	if profile == VideoProfileSeedanceMetadataOpenAI {
 		inputLimits["reference_images"] = 10
