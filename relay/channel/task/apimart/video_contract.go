@@ -1578,15 +1578,6 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 		if len(media.videos) > 0 || len(media.audios) > 0 || frameCount > 0 {
 			return fmt.Errorf("Grok 1.5 generation only accepts image_urls references")
 		}
-	case "omnihuman-2-0":
-		// Format, URL scheme, and unsupported fields are validated by normalizeOmniHuman20GatewayFields.
-		callbackURL, hasCallback, err := optionalString(out, "callback_url")
-		if err != nil {
-			return err
-		}
-		if hasCallback && (!isHTTPURL(callbackURL, true) || len(callbackURL) > 2048) {
-			return fmt.Errorf("callback_url must be a public HTTPS URL of at most 2048 characters")
-		}
 	case "muse-video-2-0":
 		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 || referenceCount+frameCount > 10 {
 			return fmt.Errorf("muse-video-2-0 accepts at most 10 total media attachments (videos <= 5, audios <= 5)")

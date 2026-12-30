@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "c269e5b6264b620e",
+  "version": "7a96609ca49ddd8f",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -13612,7 +13612,7 @@
       "model_id": "omnihuman-2-0",
       "display_name": "OmniHuman 2.0",
       "schemaVersion": "2.0",
-      "contractVersion": "5102cb50e97a0089",
+      "contractVersion": "2ddd036ba3d1c0dc",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -13640,18 +13640,7 @@
               "type": "image",
               "required": true,
               "min": 1,
-              "max": 1,
-              "allowedMimes": [
-                "jpg",
-                "jpeg",
-                "png",
-                "webp",
-                "bmp",
-                "tiff",
-                "gif",
-                "heic",
-                "heif"
-              ]
+              "max": 1
             },
             {
               "slot": "reference_audio",
@@ -13698,18 +13687,7 @@
       "audio_supported": true,
       "reference_images": {
         "min": 1,
-        "max": 1,
-        "formats": [
-          "jpg",
-          "jpeg",
-          "png",
-          "webp",
-          "bmp",
-          "tiff",
-          "gif",
-          "heic",
-          "heif"
-        ]
+        "max": 1
       },
       "reference_audios": {
         "min": 1,

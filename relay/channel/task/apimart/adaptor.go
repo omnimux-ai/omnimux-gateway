@@ -107,6 +107,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	// Validate video contract, tier billing policy, and duration inputs using the
 	// same estimator as EstimateBillingValidated so both stages agree fail-closed.
 	if kind == kindVideo {
+		effectiveModel := modelName
 		if a.managedVideo {
 			requestModel := modelcontracts.ActiveVideoCapabilities().NativeRequestModel(modelName)
 			normalized, _, err := normalizeManagedVideoRequest(requestModel, raw)
@@ -114,22 +115,34 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 			}
 			raw = normalized
+			if requestModel != "" {
+				effectiveModel = requestModel
+			}
 		} else if isPhaseOneVideoModel(modelName) {
 			normalized, err := validatePhaseOneVideoRequest(modelName, raw)
 			if err != nil {
 				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 			}
 			raw = normalized
+		} else if isOmniHuman20Request(info, effectiveModel) {
+			normalized, err := validatePhaseOneVideoRequest("omnihuman-2-0", raw)
+			if err != nil {
+				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+			}
+			raw = normalized
+			effectiveModel = "omnihuman-2-0"
 		}
-		if canonical, ok := canonicalPhaseOneVideoModel(modelName); ok && canonical == "omnihuman-2-0" {
+		if isOmniHuman20Request(info, effectiveModel) {
 			if _, err := ensureOmniHumanAudioProbed(c, raw); err != nil {
 				if errors.Is(err, service.ErrInfluencerVideoBusy) || errors.Is(err, service.ErrInfluencerVideoUnavailable) {
-					return service.TaskErrorWrapperLocal(err, "service_unavailable", http.StatusServiceUnavailable)
+					taskErr := service.TaskErrorWrapperLocal(err, "service_unavailable", http.StatusServiceUnavailable)
+					taskErr.NoRetry = true
+					return taskErr
 				}
 				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 			}
 		}
-		_, autoDuration, err := estimateVideoBillingForRequest(c, info, modelName, raw)
+		_, autoDuration, err := estimateVideoBillingForRequest(c, info, effectiveModel, raw)
 		if err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 		}
@@ -177,6 +190,22 @@ func ensureOmniHumanAudioProbed(c *gin.Context, raw map[string]any) (float64, er
 	return seconds, nil
 }
 
+func isOmniHuman20Request(info *relaycommon.RelayInfo, candidateModel string) bool {
+	if canonical, ok := canonicalPhaseOneVideoModel(candidateModel); ok && canonical == "omnihuman-2-0" {
+		return true
+	}
+	if info == nil {
+		return false
+	}
+	if canonical, ok := canonicalPhaseOneVideoModel(info.OriginModelName); ok && canonical == "omnihuman-2-0" {
+		return true
+	}
+	if canonical, ok := canonicalPhaseOneVideoModel(info.GetUpstreamModelName()); ok && canonical == "omnihuman-2-0" {
+		return true
+	}
+	return false
+}
+
 func estimateVideoBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, originModel string, body map[string]any) (map[string]float64, bool, error) {
 	policy := ""
 	if info != nil && info.ChannelMeta != nil {
@@ -188,7 +217,7 @@ func estimateVideoBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo,
 		rateModel = upstream
 	}
 	var probedAudioSec float64
-	if canonical, ok := canonicalPhaseOneVideoModel(origin); ok && canonical == "omnihuman-2-0" {
+	if isOmniHuman20Request(info, origin) {
 		if c != nil {
 			if cachedVal, exists := c.Get(contextKeyOmniHumanAudioSeconds); exists {
 				audios := stringSliceValue(body["audio_urls"])
@@ -403,7 +432,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		} else if isMuse20UpstreamOrOrigin(info.OriginModelName, upstream) {
 			normalizeMuse20APIMartRequestBody(out, operation)
 		} else if isOmniHuman20UpstreamOrOrigin(info.OriginModelName, upstream) {
-			normalizeOmniHuman20RequestBody(out)
+			normalizeOmniHuman20RequestBody(out, upstream)
 		}
 		// fork: Omni-Flash-Ext 的按次价只覆盖 ≤1080P 档，超档（4K / 超时长）在入口拒绝，避免上游计费高于售价。
 		if isOmniFlashExtModel(upstream) || isOmniFlashExtModel(info.OriginModelName) {
@@ -411,7 +440,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 				return nil, err
 			}
 		}
-		if !a.managedVideo && !isPhaseOneVideoModel(info.OriginModelName) {
+		if !a.managedVideo && !isPhaseOneVideoModel(info.OriginModelName) && !isOmniHuman20UpstreamOrOrigin(info.OriginModelName, upstream) {
 			if prompt, _ := out["prompt"].(string); strings.TrimSpace(prompt) == "" {
 				return nil, fmt.Errorf("prompt is required for video generation")
 			}
@@ -640,7 +669,7 @@ func isOmniHuman20UpstreamOrOrigin(origin, upstream string) bool {
 	return false
 }
 
-func normalizeOmniHuman20RequestBody(body map[string]any) {
+func normalizeOmniHuman20RequestBody(body map[string]any, upstream string) {
 	audios := stringSliceValue(body["audio_urls"])
 	images := stringSliceValue(body["image_urls"])
 	prompt := strings.TrimSpace(asString(body["prompt"]))
@@ -648,7 +677,11 @@ func normalizeOmniHuman20RequestBody(body map[string]any) {
 	for k := range body {
 		delete(body, k)
 	}
-	body["model"] = "omnihuman-2.0"
+	targetModel := strings.TrimSpace(upstream)
+	if targetModel == "" {
+		targetModel = "omnihuman-2.0"
+	}
+	body["model"] = targetModel
 	if len(images) == 1 {
 		body["image_urls"] = []string{images[0]}
 	}
@@ -680,13 +713,13 @@ func isOmniHuman20Task(task *model.Task) bool {
 	return false
 }
 
-func extractOmniHumanActualSeconds(result, dataUsage, flatUsage map[string]any) (float64, bool) {
+func extractOmniHumanActualSeconds(result, dataUsage, dataDirect, flatUsage, flatDirect map[string]any) (float64, bool) {
 	var resultUsage map[string]any
 	if result != nil {
 		resultUsage, _ = result["usage"].(map[string]any)
 	}
-	// Never read bare top-level envelope duration: upstream returns wall-clock processing time there.
-	if sec, ok := extractActualVideoDuration(result, dataUsage, nil, flatUsage, nil); ok && sec > 0 && sec <= omniHumanMaxBilledSeconds {
+	// envelopeDurationKeys excludes bare top-level duration/seconds (wall-clock processing time).
+	if sec, ok := extractActualVideoDuration(result, dataUsage, dataDirect, flatUsage, flatDirect); ok && sec > 0 && sec <= omniHumanMaxBilledSeconds {
 		return math.Ceil(sec*10-1e-9) / 10, true
 	}
 	for _, usageMap := range []map[string]any{dataUsage, resultUsage, flatUsage} {
@@ -1258,7 +1291,7 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 				"output_video_duration": envelope.OutputVideoDuration,
 			}
 			if isOmniHuman20Task(task) {
-				if sec, ok := extractOmniHumanActualSeconds(resultMap, dataUsage, envelope.Usage); ok {
+				if sec, ok := extractOmniHumanActualSeconds(resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect); ok {
 					info.UsageFacts = map[string]any{"seconds": sec}
 				}
 			} else if isMagi25Task(task) {

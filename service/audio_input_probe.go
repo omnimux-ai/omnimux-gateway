@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,7 +70,7 @@ func ProbeAudioInputURL(ctx context.Context, rawURL string, maxBytes int64, minS
 		return 0, fmt.Errorf("audio_url returned status %d", resp.StatusCode)
 	}
 	if resp.ContentLength > maxBytes {
-		return 0, fmt.Errorf("input audio exceeds %d MiB limit", maxBytes>>20)
+		return 0, fmt.Errorf("input audio exceeds %s limit", formatAudioByteLimit(maxBytes))
 	}
 
 	tempFile, err := os.CreateTemp("", "audio-input-probe-*")
@@ -91,7 +92,7 @@ func ProbeAudioInputURL(ctx context.Context, rawURL string, maxBytes int64, minS
 		return 0, errors.New("input audio is empty")
 	}
 	if written > maxBytes {
-		return 0, fmt.Errorf("input audio exceeds %d MiB limit", maxBytes>>20)
+		return 0, fmt.Errorf("input audio exceeds %s limit", formatAudioByteLimit(maxBytes))
 	}
 
 	duration, err := ProbeAudioInputFile(ctx, tempPath, maxBytes)
@@ -134,14 +135,81 @@ func ProbeAudioInputFile(parent context.Context, path string, maxBytes int64) (f
 		return 0, ErrInfluencerVideoUnavailable
 	}
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxBytes {
-		return 0, fmt.Errorf("input audio file is invalid or exceeds %d MiB limit", maxBytes>>20)
+		return 0, fmt.Errorf("input audio file is invalid or exceeds %s limit", formatAudioByteLimit(maxBytes))
 	}
 
 	raw, err := runAudioInputFFProbe(ctx, path)
 	if err != nil {
 		return 0, err
 	}
-	return audioDurationFromFFProbe(raw)
+	headerDuration, err := audioDurationFromFFProbe(raw)
+	if err != nil {
+		return 0, err
+	}
+	packetDuration, err := runAudioInputPacketDurationSum(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	// Guard against spoofed Xing/VBRI headers or mixed-bitrate MP3 files by taking
+	// the conservative maximum of container, stream, and packet-summed duration.
+	return max(headerDuration, packetDuration), nil
+}
+
+func formatAudioByteLimit(maxBytes int64) string {
+	if maxBytes >= 1<<20 && maxBytes%(1<<20) == 0 {
+		return fmt.Sprintf("%d MiB", maxBytes>>20)
+	}
+	return fmt.Sprintf("%d bytes", maxBytes)
+}
+
+func runAudioInputPacketDurationSum(ctx context.Context, path string) (float64, error) {
+	tool, err := exec.LookPath("ffprobe")
+	if err != nil {
+		return 0, ErrInfluencerVideoUnavailable
+	}
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	args := []string{
+		"-v", "error",
+		"-threads", "1",
+		"-max_alloc", "16777216",
+		"-protocol_whitelist", "file",
+		"-format_whitelist", audioInputProbeFormatWhitelist,
+		"-select_streams", "a:0",
+		"-show_entries", "packet=duration_time",
+		"-of", "csv=p=0",
+		"file:" + filepath.Clean(path),
+	}
+	command := exec.CommandContext(probeCtx, tool, args...)
+	stdout := &influencerVideoProbeBuffer{limit: influencerVideoProbeOutputBytes, cancel: cancel}
+	stderr := &influencerVideoProbeBuffer{limit: 16 * 1024, cancel: cancel}
+	command.WaitDelay = 2 * time.Second
+	command.Stdout, command.Stderr = stdout, stderr
+	runErr := command.Run()
+	if stdout.exceeded || stderr.exceeded {
+		return 0, ErrInfluencerVideoOutputLimit
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if runErr != nil {
+		return 0, errors.New("input audio must be a valid MP3 or WAV file")
+	}
+
+	var total float64
+	for line := range strings.SplitSeq(string(stdout.Bytes()), "\n") {
+		trimmed := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), ","))
+		if trimmed == "" || trimmed == "N/A" {
+			continue
+		}
+		dur, parseErr := strconv.ParseFloat(trimmed, 64)
+		if parseErr != nil || math.IsNaN(dur) || math.IsInf(dur, 0) || dur < 0 {
+			continue
+		}
+		total += dur
+	}
+	return total, nil
 }
 
 func runAudioInputFFProbe(ctx context.Context, path string) (audioInputFFProbeOutput, error) {
@@ -215,14 +283,11 @@ func audioDurationFromFFProbe(raw audioInputFFProbeOutput) (float64, error) {
 		return 0, errors.New("input media contains no audio stream")
 	}
 
-	duration := 0.0
+	duration := max(audioDuration, 0.0)
 	if raw.Format.Duration != "" {
 		if parsed, err := influencerVideoFiniteNumber(raw.Format.Duration); err == nil && parsed > 0 {
-			duration = parsed
+			duration = max(duration, parsed)
 		}
-	}
-	if duration <= 0 {
-		duration = audioDuration
 	}
 	if duration <= 0 || math.IsNaN(duration) || math.IsInf(duration, 0) {
 		return 0, errors.New("input audio duration could not be determined")

@@ -52,17 +52,6 @@
   "reference_images": {
     "min": 1,
     "max": 1,
-    "formats": [
-      "jpg",
-      "jpeg",
-      "png",
-      "webp",
-      "bmp",
-      "tiff",
-      "gif",
-      "heic",
-      "heif"
-    ],
     "source_claim": "网关执行档案：video_contract.go 限定恰好 1 张人像图片"
   },
   "reference_audios": {
@@ -80,7 +69,7 @@
   "audio_supported": true,
   "parameters": [],
   "unknowns": [
-    "输入人像图片的单文件字节上限、像素范围与宽高比上限：网关侧未对远程图片做前置字节下载限制，仅校验公开 HTTPS URL。",
+    "输入人像图片的单文件字节上限、格式白名单、像素范围与宽高比上限：网关侧未对远程图片做前置字节下载与格式校验，仅校验公开 HTTPS URL。",
     "输出视频分辨率、帧率与音频采样率：输出规格随输入人像画幅与音频自适应，未提供可切换参数。",
     "提示词长度上限：网关侧未对可选提示词施加硬字符上限。",
     "厂商官方独立 API 规格页：当前依据以网关运行时校验与实测边界为准。"

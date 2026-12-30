@@ -68,6 +68,25 @@ func TestAudioInputProbeFileAndURL(t *testing.T) {
 		assert.InDelta(t, 4.57, dur, 0.15)
 	})
 
+	t.Run("mixed-bitrate mp3 uses conservative packet-summed duration", func(t *testing.T) {
+		// First frame 320kbps (1044 bytes) makes naive header estimation underestimate
+		// duration vs 200 following 32kbps frames (104 bytes each); total 201 frames ~= 5.25s.
+		hi := make([]byte, 1044)
+		hi[0], hi[1], hi[2], hi[3] = 0xFF, 0xFB, 0xE0, 0x00
+		lo := make([]byte, 104)
+		lo[0], lo[1], lo[2], lo[3] = 0xFF, 0xFB, 0x10, 0x00
+		mp3Data := make([]byte, 0, len(hi)+len(lo)*200)
+		mp3Data = append(mp3Data, hi...)
+		for range 200 {
+			mp3Data = append(mp3Data, lo...)
+		}
+		path := filepath.Join(t.TempDir(), "mixed.mp3")
+		require.NoError(t, os.WriteFile(path, mp3Data, 0o600))
+		dur, err := ProbeAudioInputFile(context.Background(), path, OmniHumanMaxAudioBytes)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, dur, 5.1)
+	})
+
 	t.Run("non-audio bytes rejected", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "bad.wav")
 		require.NoError(t, os.WriteFile(path, []byte("not an audio file"), 0o600))
@@ -135,7 +154,7 @@ func TestAudioInputProbeFileAndURL(t *testing.T) {
 				return http.DefaultTransport.RoundTrip(clone)
 			}),
 		})
-		require.ErrorContains(t, err, "exceeds")
+		require.ErrorContains(t, err, "exceeds 1024 bytes limit")
 
 		_, err = ProbeAudioInputURL(ctx, "https://example.test/redirect-http", OmniHumanMaxAudioBytes, 4, 300, &http.Client{
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -146,6 +165,11 @@ func TestAudioInputProbeFileAndURL(t *testing.T) {
 			}),
 		})
 		require.ErrorContains(t, err, "non-https")
+
+		redirectPriv := buildVideoUpscaleHTTPClient(context.Background(), &http.Client{})
+		privReq, reqErr := http.NewRequest(http.MethodGet, "https://127.0.0.1/private.mp3", nil)
+		require.NoError(t, reqErr)
+		require.ErrorContains(t, redirectPriv.CheckRedirect(privReq, []*http.Request{privReq}), "private IP address not allowed")
 	})
 
 	t.Run("ssrf blocks non-https, localhost, and private ip without bypassing", func(t *testing.T) {

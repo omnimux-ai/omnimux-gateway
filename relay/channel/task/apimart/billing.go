@@ -177,7 +177,8 @@ func estimateVideoBillingWithPolicyAndAudio(policy, modelName, rateModel string,
 	}
 
 	canonical, hasCanonical := canonicalPhaseOneVideoModel(modelName)
-	if hasCanonical && canonical == "omnihuman-2-0" {
+	rateCanonical, hasRateCanonical := canonicalPhaseOneVideoModel(rateModel)
+	if (hasCanonical && canonical == "omnihuman-2-0") || (hasRateCanonical && rateCanonical == "omnihuman-2-0") {
 		reserveSec, err := omniHumanReserveSeconds(probedAudioSec)
 		if err != nil {
 			return nil, false, err
