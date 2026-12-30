@@ -34,6 +34,7 @@ For commercial licensing, please contact support@quantumnous.com
  *   - EvoLink: evolink-prompt-library/data/community-feed-zh.jsonl
  *   - Loomi:   loomi-prompt-library/data/items.jsonl
  *   - Skillry: Github/awesome-opus5-5-videos/data/videos.json
+ *   - Muse:    muse-video-2-prompt-library/data/items.jsonl
  *
  * Poster aspect ratios are looked up per media URL:
  *   - Topview/EvoLink: checked-in `scripts/data/poster-ratios.json`
@@ -86,6 +87,14 @@ export const SKILLRY_VIDEOS_FILE =
   path.join(DATASETS_ROOT, 'Github/awesome-opus5-5-videos/data/videos.json')
 
 /**
+ * Multi-source Muse Video 2 JSONL feed (strict verbatim prompts).
+ * Read-only; overridable via `MUSE_VIDEO_2_ITEMS_FILE` for tests.
+ */
+export const MUSE_VIDEO_2_ITEMS_FILE =
+  process.env.MUSE_VIDEO_2_ITEMS_FILE ||
+  path.join(DATASETS_ROOT, 'muse-video-2-prompt-library/data/items.jsonl')
+
+/**
  * Checked-in URL -> `"<width> / <height>"` map of the poster pixel size, read
  * once per run. The value is the RAW pixel pair (e.g. `"9 / 16"`), never the
  * reduced display ratio, so the masonry adopts the media's own aspect ratio.
@@ -121,6 +130,11 @@ export const MODEL_SECTIONS = [
     label: 'Seedance 2.0',
     topview: 'seedance-2.0',
     evolink: 'seedance-2-0',
+  },
+  {
+    key: 'muse-video-2',
+    label: 'Muse Video 2',
+    muse: true,
   },
   {
     key: 'wan-3.0',
@@ -771,4 +785,137 @@ export function attachAspectRatios(byKey, ratios) {
     total += missing
   }
   return { total, missingByKey }
+}
+
+/**
+ * Shape one normalized `muse-video-2-prompt-library/data/items.jsonl` row into
+ * a catalog `PromptItem` for a `muse` section.
+ */
+export function fromMuse(raw, section, limits = CATALOG_LIMITS) {
+  const slug = String(raw.slug || raw.id || 'item')
+  const id = `muse:${section.key}:${slug}`
+  const sourceUrl = isHttpUrl(raw.sourceUrl) ? raw.sourceUrl : ''
+  const posterUrl = isHttpUrl(raw.posterUrl) ? raw.posterUrl : ''
+  const videoUrl = isHttpUrl(raw.videoUrl) ? raw.videoUrl : ''
+  const category = String(raw.category || 'showcase')
+  const derivedFields = []
+  let authorName = truncate(raw.authorName, 60)
+  if (!authorName) {
+    const handle = deriveXHandle(sourceUrl)
+    if (handle) {
+      authorName = handle
+      derivedFields.push('authorName')
+    } else {
+      authorName = 'Unknown'
+    }
+  }
+  let publishedAt = String(raw.publishedAt || '').slice(0, 19)
+  if (!publishedAt) {
+    const derived = derivePublishedAt(sourceUrl)
+    if (derived) {
+      publishedAt = derived
+      derivedFields.push('publishedAt')
+    }
+  }
+
+  return {
+    id,
+    slug,
+    modelKey: section.key,
+    modelLabel: section.modelLabel || section.label,
+    mediaType: 'video',
+    title: truncate(raw.title || raw.titleEn || slug, limits.title),
+    titleEn: truncate(raw.titleEn || raw.title || slug, limits.title),
+    description: truncate(
+      raw.description || raw.descriptionEn || '',
+      limits.description
+    ),
+    descriptionEn: truncate(
+      raw.descriptionEn || raw.description || '',
+      limits.description
+    ),
+    prompt: shapeBody(raw.prompt, limits.prompt),
+    category,
+    useCases: [],
+    styles: category ? [category] : [],
+    tags: shapeList(raw.tags, limits.tags),
+    previewImageUrl: posterUrl,
+    previewVideoUrl: videoUrl,
+    posterUrl,
+    aspectRatio: '',
+    authorName,
+    sourcePlatform: 'muse',
+    sourceUrl,
+    publishedAt,
+    viewCount: 0,
+    originalViewCount: 0,
+    demoUrl: '',
+    derivedFields,
+  }
+}
+
+/**
+ * Read the aggregated Muse Video 2 JSONL feed for sections flagged
+ * `muse: true` in `MODEL_SECTIONS`. Returns empty safely if the external
+ * dataset file is absent unless `required: true` is passed.
+ */
+export async function collectMuse(options = {}) {
+  const {
+    file = MUSE_VIDEO_2_ITEMS_FILE,
+    limits = CATALOG_LIMITS,
+    required = false,
+  } = options
+  const wanted = new Map(
+    MODEL_SECTIONS.filter((section) => section.muse === true).map(
+      (section) => [section.key, { section, items: [], seen: new Set() }]
+    )
+  )
+  const dropped = emptyDrops()
+
+  let content = ''
+  try {
+    content = await fs.readFile(file, 'utf8')
+  } catch (error) {
+    if (!required && (error?.code === 'ENOENT' || error?.code === 'ENOTFOUND')) {
+      return { wanted, scanned: 0, modelled: 0, dropped }
+    }
+    throw error
+  }
+
+  let scanned = 0
+  for (const line of content.split('\n')) {
+    if (!line.trim()) continue
+    scanned += 1
+    let raw
+    try {
+      raw = JSON.parse(line)
+    } catch {
+      dropped.unparsable += 1
+      continue
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      dropped.unparsable += 1
+      continue
+    }
+    for (const bucket of wanted.values()) {
+      const item = fromMuse(raw, bucket.section, limits)
+      if (!readableRequirement(item)) {
+        dropped.prompt += 1
+        continue
+      }
+      if (!item.posterUrl) {
+        dropped.media += 1
+        continue
+      }
+      if (bucket.seen.has(item.slug)) {
+        dropped.duplicate += 1
+        continue
+      }
+      bucket.seen.add(item.slug)
+      bucket.items.push(item)
+    }
+  }
+
+  for (const bucket of wanted.values()) delete bucket.seen
+  return { wanted, scanned, modelled: scanned, dropped }
 }

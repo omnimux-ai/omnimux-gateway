@@ -283,6 +283,44 @@ func inspirationModelMetaTitle(zone inspirationCatalogZone) string {
 
 var inspirationCategoryDisplayEN = map[string]string{
 	"30s-stories-one-take":             "30s one-take story",
+	"animation-stylized":               "Stylized animation",
+	"asmr":                             "ASMR",
+	"boyfriend-pov":                    "POV showcase",
+	"camera-physics":                   "Camera physics",
+	"cinematic-narrative":              "Cinematic narrative",
+	"continue-extension":               "Video extension",
+	"dance":                            "Dance",
+	"dialogue-audio":                   "Dialogue & audio",
+	"documentary-landscape":            "Documentary landscape",
+	"drama":                            "Drama",
+	"ecommerce-ad":                     "E-commerce ad",
+	"experiment":                       "Experiment",
+	"fantasy-animation":                "Fantasy animation",
+	"fashion-portrait":                 "Fashion portrait",
+	"game":                             "Game",
+	"interview":                        "Interview",
+	"long-form":                        "Long-form",
+	"multi-shot-reference":             "Multi-shot reference",
+	"muse-video-2-showcase":            "Official showcase",
+	"music":                            "Music",
+	"mv":                               "Music video",
+	"one-liners":                       "One-liner",
+	"one-take":                         "One-take",
+	"period-historical":                "Period & historical",
+	"product":                          "Product showcase",
+	"r2v":                              "Multi-reference",
+	"selfie-vlog":                      "Selfie vlog",
+	"short-drama":                      "Short drama",
+	"showcase":                         "Showcase",
+	"social":                           "Social video",
+	"transitions":                      "Transitions",
+	"ugc":                              "UGC",
+	"v2v-edit":                         "Video editing",
+	"动作-武打":                            "Martial arts action",
+	"对话-音效":                            "Dialogue & audio",
+	"其他案例":                             "Other showcases",
+	"角色-一致性":                           "Character consistency",
+	"电影-剧情":                            "Cinematic drama",
 	"30s-one-shot":                     "30s one-shot",
 	"2d-animation":                     "2D animation",
 	"3d":                               "3D",
@@ -447,6 +485,7 @@ var inspirationCategoryDisplayEN = map[string]string{
 var inspirationAcronymMap = map[string]string{
 	"ai": "AI", "3d": "3D", "2d": "2D", "ugc": "UGC", "vfx": "VFX",
 	"ui": "UI", "pov": "POV", "fpv": "FPV", "ip": "IP", "pdp": "PDP",
+	"mv": "MV", "r2v": "R2V", "asmr": "ASMR",
 }
 
 func foldInspirationCategoryKey(raw string) string {
@@ -560,6 +599,8 @@ func inspirationZonePricingTarget(zone inspirationCatalogZone) inspirationPricin
 		return inspirationPricingTarget{ContractID: "seedance-2-5", PricingID: "seedance-2-5", Label: "Seedance 2.5"}
 	case "seedance-2.0":
 		return inspirationPricingTarget{ContractID: "seedance-2-0", PricingID: "seedance-2-0", Label: "Seedance 2.0"}
+	case "muse-video-2", "muse-video-2.0", "muse-video-2-0":
+		return inspirationPricingTarget{ContractID: "muse-video-2-0", PricingID: "muse-video-2-0", Label: "Muse Video 2.0"}
 	case "wan-3.0":
 		return inspirationPricingTarget{ContractID: "wan-3.0", PricingID: "wan-3.0", Label: "Wan 3.0"}
 	case "gpt-image-2":
@@ -585,7 +626,7 @@ func inspirationZoneBlogGuides(zone inspirationCatalogZone) []inspirationGuideLi
 			{URL: "/blog/seedance-2-5-prompting-timestamps-and-camera-guide", Label: "Seedance 2.5 Prompting, Timestamps & Camera Guide"},
 			{URL: "/blog/tiktok-shop-product-video-9-shot-framework", Label: "TikTok Shop 9-Shot Product Video Framework"},
 		}
-	case "wan-3.0", "grok-imagine", "claude-opus-5.5":
+	case "wan-3.0", "grok-imagine", "claude-opus-5.5", "muse-video-2", "muse-video-2.0", "muse-video-2-0":
 		return []inspirationGuideLink{
 			{URL: "/blog/tiktok-shop-product-video-9-shot-framework", Label: "TikTok Shop 9-Shot Product Video Framework"},
 			{URL: "/blog/ai-video-upscaler-and-pre-publish-enhancement", Label: "AI Video Enhancement & Pre-Publish Pipeline"},

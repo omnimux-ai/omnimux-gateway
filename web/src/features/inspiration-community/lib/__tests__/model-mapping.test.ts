@@ -34,6 +34,19 @@ describe('resolveInspirationPlaygroundModelId', () => {
     expect(resolveInspirationPlaygroundModelId('wan-3-0')).toBe('wan-3.0')
   })
 
+  test('resolves Muse Video 2 aliases to muse-video-2-0', () => {
+    expect(resolveInspirationPlaygroundModelId('muse')).toBe('muse-video-2-0')
+    expect(resolveInspirationPlaygroundModelId('muse-video-2')).toBe(
+      'muse-video-2-0'
+    )
+    expect(resolveInspirationPlaygroundModelId('muse-video-2.0')).toBe(
+      'muse-video-2-0'
+    )
+    expect(resolveInspirationPlaygroundModelId('muse-video-2-0')).toBe(
+      'muse-video-2-0'
+    )
+  })
+
   test('resolves GPT Image 2 and 2.5 to gpt-image-2.5', () => {
     expect(resolveInspirationPlaygroundModelId('gpt-image-2')).toBe('gpt-image-2.5')
     expect(resolveInspirationPlaygroundModelId('gpt-image-2.5')).toBe('gpt-image-2.5')

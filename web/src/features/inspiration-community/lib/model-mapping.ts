@@ -23,6 +23,7 @@ For commercial licensing, please contact support@quantumnous.com
  * Supported inspiration model tabs:
  * - Seedance 2.5    -> seedance-2-5
  * - Seedance 2.0    -> seedance-2-0
+ * - Muse Video 2    -> muse-video-2-0
  * - Wan 3.0         -> wan-3.0
  * - GPT Image 2     -> gpt-image-2.5
  * - GPT Image 2.5   -> gpt-image-2.5
@@ -49,6 +50,12 @@ export function resolveInspirationPlaygroundModelId(
     case 'seedance-2.0':
     case 'seedance-2-0':
       return 'seedance-2-0'
+
+    case 'muse':
+    case 'muse-video-2':
+    case 'muse-video-2.0':
+    case 'muse-video-2-0':
+      return 'muse-video-2-0'
 
     case 'wan-3.0':
     case 'wan-3-0':
