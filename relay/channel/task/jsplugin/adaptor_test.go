@@ -4258,6 +4258,8 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 	}{
 		{"kling-v4.5-j-480p", "480p", false},
 		{"kling-v4.5-j-1080p", "1080p", false},
+		{"kling-4.5-480P", "480p", false},
+		{"kling-4.5-1080P", "1080p", false},
 		{"kling-4.5", "480p", true},
 		{"kling-4.5", "1080p", true},
 	} {
@@ -4275,6 +4277,7 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 			adaptor := New(plugin)
 			adaptor.Init(info)
 			assert.True(t, adaptor.isUnpinnedSeedanceFlashRequest(info))
+			assert.True(t, adaptor.isUnpinnedSeedanceFlashRequest(&relaycommon.RelayInfo{OriginModelName: tc.upstream}))
 
 			payload := fmt.Sprintf(`{"model":"kling-4-5","prompt":"morph","seconds":10,"resolution":"%s","aspect_ratio":"adaptive","image_with_roles":[{"url":"https://cdn.example.test/f.png","role":"first_frame"},{"url":"https://cdn.example.test/l.png","role":"last_frame"}]}`, tc.res)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -4307,13 +4310,25 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 	}
 
 	// Completion without seconds preserves submit quota (returns empty facts); outer duration ignored.
-	resNoSec, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
-		map[string]any{"model": "kling-4-5", "upstreamModel": "kling-4.5"},
-		map[string]any{"status": "SUCCESS"},
-		map[string]any{"model": "kling-4.5", "status": "completed", "duration": 152},
-	)
-	require.NoError(t, err)
-	assert.Empty(t, resNoSec)
+	for _, upstream := range []string{"kling-4.5", "kling-4.5-480P", "kling-4.5-1080P"} {
+		resNoSec, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
+			map[string]any{"model": "kling-4-5", "upstreamModel": upstream},
+			map[string]any{"status": "SUCCESS"},
+			map[string]any{"model": upstream, "status": "completed", "duration": 215},
+		)
+		require.NoError(t, err)
+		assert.Empty(t, resNoSec)
+	}
+
+	// Mismatched resolution against fixed-resolution SKU is rejected.
+	_, err = plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+		"model":         "kling-4-5",
+		"upstreamModel": "kling-4.5-480P",
+		"baseUrl":       "https://upstream.example.invalid",
+		"apiKey":        "k",
+		"requestBody":   map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "1080p"},
+	})
+	require.ErrorContains(t, err, "does not match 480p route")
 
 	// Decoder stores input_reference/last_frame for capability filtering and rejects invalid shapes.
 	decoded, err := decode(map[string]any{
