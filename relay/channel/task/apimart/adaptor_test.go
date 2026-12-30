@@ -1,6 +1,7 @@
 package apimart
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -2030,5 +2031,173 @@ func TestMuse20APIMartRequestNormalization(t *testing.T) {
 		assert.Equal(t, "muse-video-2-ext", sent["model"])
 		assert.Equal(t, false, sent["generate_audio"])
 		assert.NotContains(t, sent, "aspect_ratio")
+	})
+}
+
+func TestOmniHuman20AdaptorFlowAndSettlement(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	origProbe := probeOmniHumanAudioDuration
+	t.Cleanup(func() { probeOmniHumanAudioDuration = origProbe })
+
+	probeCalls := 0
+	probeOmniHumanAudioDuration = func(_ context.Context, rawURL string) (float64, error) {
+		probeCalls++
+		assert.Equal(t, "https://cdn.example.com/speech.mp3", rawURL)
+		return 4.656, nil
+	}
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	payload := `{"model":"omnihuman-2-0","operation":"digital_human","images":["https://cdn.example.com/portrait.webp"],"audios":["https://cdn.example.com/speech.mp3"],"prompt":"  natural gestures  ","callback_url":"https://example.com/cb"}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(payload))
+	c.Request.Header.Set("Content-Type", "application/json")
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "omnihuman-2-0",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			IsModelMapped:     true,
+			UpstreamModelName: "omnihuman-2.0",
+		},
+		TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+	}
+
+	a := &TaskAdaptor{}
+	require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+	assert.True(t, info.AutoDurationBilling)
+	assert.Equal(t, 1, probeCalls)
+
+	facts, err := a.ExtractUsageFactsValidated(c, info)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(6)}, facts)
+	assert.Equal(t, 1, probeCalls, "audio must only be probed once per request")
+	assert.True(t, info.AutoDurationBilling)
+
+	reader, err := a.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var sent map[string]any
+	require.NoError(t, common.DecodeJson(reader, &sent))
+	assert.Equal(t, map[string]any{
+		"model":        "omnihuman-2.0",
+		"image_urls":   []any{"https://cdn.example.com/portrait.webp"},
+		"audio_url":    "https://cdn.example.com/speech.mp3",
+		"prompt":       "natural gestures",
+		"callback_url": "https://example.com/cb",
+	}, sent)
+
+	expr := `tier("base", u("seconds") * 0.11)`
+	snap := &billingexpr.BillingSnapshot{
+		BillingMode:      "tiered_expr",
+		ModelName:        "omnihuman-2-0",
+		ExprString:       expr,
+		ExprHash:         billingexpr.ExprHashString(expr),
+		GroupRatio:       1,
+		QuotaPerUnit:     500000,
+		TaskUsageBilling: true,
+		UsageFacts:       facts,
+	}
+	pre, err := billingexpr.ComputeTieredQuotaWithRequest(snap, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: facts})
+	require.NoError(t, err)
+	assert.Equal(t, 330000, pre.ActualQuotaAfterGroup)
+
+	task := &model.Task{
+		TaskID: "oh20_1",
+		Status: model.TaskStatusSuccess,
+		Quota:  pre.ActualQuotaAfterGroup,
+		Properties: model.Properties{
+			OriginModelName:   "omnihuman-2-0",
+			UpstreamModelName: "omnihuman-2.0",
+		},
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OriginModelName:     "omnihuman-2-0",
+				GroupRatio:          1,
+				AutoDurationBilling: true,
+				TieredSnapshot:      snap,
+			},
+		},
+	}
+	parsed, err := a.ParseTaskResult(task, nil, []byte(`{
+		"id":"oh20_1","status":"completed","duration":143,
+		"results":["https://cdn.example.com/out.mp4"],
+		"usage":{"credits_used":25.5}
+	}`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 5.1}, parsed.UsageFacts)
+
+	settled, _, err := service.EvaluateTaskCompletionUsage(snap, parsed.UsageFacts)
+	require.NoError(t, err)
+	assert.Equal(t, 280500, settled.ActualQuotaAfterGroup)
+
+	t.Run("explicit video_duration takes precedence and rounds up to 0.1s", func(t *testing.T) {
+		sec, ok := extractOmniHumanActualSeconds(map[string]any{"video_duration": 5.024}, nil, nil, map[string]any{"credits_used": 99}, nil)
+		assert.True(t, ok)
+		assert.Equal(t, 5.1, sec)
+	})
+
+	t.Run("envelope video_duration supported while bare duration ignored", func(t *testing.T) {
+		sec, ok := extractOmniHumanActualSeconds(nil, nil, map[string]any{"video_duration": 4.82}, nil, nil)
+		assert.True(t, ok)
+		assert.Equal(t, 4.9, sec)
+	})
+
+	t.Run("oversized or missing credits returns false", func(t *testing.T) {
+		_, ok := extractOmniHumanActualSeconds(nil, nil, nil, map[string]any{"credits_used": 1600}, nil)
+		assert.False(t, ok)
+		_, ok = extractOmniHumanActualSeconds(nil, nil, nil, nil, nil)
+		assert.False(t, ok)
+	})
+
+	t.Run("aliased origin mapped to omnihuman-2.0 still probes and reserves", func(t *testing.T) {
+		aliasCalls := 0
+		probeOmniHumanAudioDuration = func(_ context.Context, rawURL string) (float64, error) {
+			aliasCalls++
+			return 4.656, nil
+		}
+		cAlias, _ := gin.CreateTestContext(httptest.NewRecorder())
+		cAlias.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(`{"model":"custom-avatar-alias","image_urls":["https://cdn.example.com/portrait.webp"],"audio_url":"https://cdn.example.com/speech.mp3"}`))
+		cAlias.Request.Header.Set("Content-Type", "application/json")
+		aliasInfo := &relaycommon.RelayInfo{
+			OriginModelName: "custom-avatar-alias",
+			ChannelMeta: &relaycommon.ChannelMeta{
+				IsModelMapped:     true,
+				UpstreamModelName: "omnihuman-2.0",
+			},
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+		}
+		require.Nil(t, a.ValidateRequestAndSetAction(cAlias, aliasInfo))
+		assert.Equal(t, 1, aliasCalls)
+		assert.True(t, aliasInfo.AutoDurationBilling)
+		aliasRatios, err := a.EstimateBillingValidated(cAlias, aliasInfo)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]float64{"seconds": float64(6)}, aliasRatios)
+		aliasFacts, err := a.ExtractUsageFactsValidated(cAlias, aliasInfo)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"seconds": float64(6)}, aliasFacts)
+		assert.Equal(t, 1, aliasCalls)
+		aliasReader, err := a.BuildRequestBody(cAlias, aliasInfo)
+		require.NoError(t, err)
+		var aliasSent map[string]any
+		require.NoError(t, common.DecodeJson(aliasReader, &aliasSent))
+		assert.Equal(t, map[string]any{
+			"model":      "omnihuman-2.0",
+			"image_urls": []any{"https://cdn.example.com/portrait.webp"},
+			"audio_url":  "https://cdn.example.com/speech.mp3",
+		}, aliasSent)
+	})
+
+	t.Run("transient probe busy maps to HTTP 503 with NoRetry", func(t *testing.T) {
+		probeOmniHumanAudioDuration = func(_ context.Context, _ string) (float64, error) {
+			return 0, service.ErrInfluencerVideoBusy
+		}
+		cBusy, _ := gin.CreateTestContext(httptest.NewRecorder())
+		cBusy.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(`{"model":"omnihuman-2-0","image_urls":["https://cdn.example.com/portrait.webp"],"audio_url":"https://cdn.example.com/speech.mp3"}`))
+		cBusy.Request.Header.Set("Content-Type", "application/json")
+		taskErr := a.ValidateRequestAndSetAction(cBusy, &relaycommon.RelayInfo{
+			OriginModelName: "omnihuman-2-0",
+			ChannelMeta:     &relaycommon.ChannelMeta{},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		})
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusServiceUnavailable, taskErr.StatusCode)
+		assert.Equal(t, "service_unavailable", taskErr.Code)
+		assert.True(t, taskErr.NoRetry)
 	})
 }

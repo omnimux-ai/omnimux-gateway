@@ -177,6 +177,7 @@ func TestSmokeTestTaskExprForNativeTaskModels(t *testing.T) {
 	}{
 		{"magi-2", `u("seconds") * 0.11`},
 		{"magi-2-5", `u("input_media") == "with_input" ? (u("stage") == "settled" ? tier("video_ref_settled", u("credits") * 1.5) : tier("video_ref_hold", 2.25 + u("seconds") * 0.12)) : tier("base", u("seconds") * 0.12)`},
+		{"omnihuman-2-0", `tier("base", u("seconds") * 0.11)`},
 		{"seedance-2-5", `u("seconds") * 0.096`},
 		{"seedance-2-0", `(u("resolution") == "720p" ? 0.142 : 0.066) * u("seconds")`},
 		{"wan-3.0", `(u("resolution") == "1080P" ? 0.16 : 0.08) * u("seconds")`},

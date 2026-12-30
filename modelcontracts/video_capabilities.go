@@ -41,6 +41,7 @@ const (
 	muse20VideoRequestModel            = "muse-video-2-0"
 	magi2VideoRequestModel             = "magi-2"
 	magi25VideoRequestModel            = "magi-2-5"
+	omnihuman20VideoRequestModel       = "omnihuman-2-0"
 	minimaxH3VideoModel                = "minimax-h3-video"
 )
 
@@ -59,7 +60,8 @@ func isAPIMartManagedRequestModel(modelID string) bool {
 		modelID == kling45VideoRequestModel ||
 		modelID == muse20VideoRequestModel ||
 		modelID == magi2VideoRequestModel ||
-		modelID == magi25VideoRequestModel
+		modelID == magi25VideoRequestModel ||
+		modelID == omnihuman20VideoRequestModel
 }
 
 func supportsAutoDurationNativeModel(modelID string) bool {
@@ -1527,6 +1529,12 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 				"resolution":   {"1080p"},
 			}
 			minDuration, maxDuration = 4, 30
+		case omnihuman20VideoRequestModel:
+			inputLimits = map[string]int{
+				"reference_image": 1,
+				"reference_audio": 1,
+			}
+			enums = map[string][]string{}
 		case seedance20VideoRequestModel:
 			inputLimits = map[string]int{
 				"first_frame": 1, "last_frame": 1, "reference_images": 9,
@@ -1634,7 +1642,7 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			operation.ModeKind = "image_reference"
 		}
 	}
-	if native && !managedNative {
+	if native && !managedNative && operation.ID != operationDigitalHuman {
 		duration := slices.IndexFunc(operation.Parameters, func(parameter Parameter) bool {
 			return parameter.Name == "duration"
 		})

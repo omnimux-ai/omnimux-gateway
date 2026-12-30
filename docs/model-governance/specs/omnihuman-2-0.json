@@ -1,0 +1,90 @@
+{
+  "model_id": "omnihuman-2-0",
+  "display_name": "OmniHuman 2.0",
+  "family": "video",
+  "vendor": "ByteDance",
+  "vendor_model_id": "omnihuman-2.0",
+  "capability": "数字人口播视频生成（单张人像图 + 4–300 秒音频驱动口型与肢体动作，可选提示词控制场景与镜头）",
+  "operations": [
+    "digital_human"
+  ],
+  "gateway": {
+    "profile": "apimart_video",
+    "operations": [
+      "digital_human"
+    ],
+    "mode_kinds": {
+      "digital_human": "digital_human"
+    },
+    "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 omnihuman-2-0 允许 digital_human"
+  },
+  "status": "partial",
+  "basis": "line_restricted",
+  "service_notes": "上传 1 张清晰正脸人像图片与 1 段 4–300 秒 MP3/WAV 音频（不超过 15 MiB）生成口播数字人视频，支持可选提示词描述场景、动作或镜头；成片时长跟随输入音频，输出分辨率与画幅随人像素材自适应，不支持 duration / resolution / aspect_ratio / mask_url 等参数。",
+  "checked_at": "2026-12-30",
+  "sources": [
+    {
+      "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 omnihuman-2-0 允许 digital_human",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "\t\t\"omnihuman-2-0\": {\n\t\t\topDigitalHuman: true,\n\t\t},",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 对 omnihuman-2-0 限定恰好 1 张人像图片与 1 段驱动音频",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "\tcase opDigitalHuman:\n\t\tif frameCount > 0 || len(media.videos) > 0 || media.hasFile || media.hasLink {\n\t\t\treturn fmt.Errorf(\"digital_human accepts only 1 portrait image and 1 audio clip\")\n\t\t}\n\t\tif referenceImageCount != 1 {\n\t\t\treturn fmt.Errorf(\"omnihuman-2-0 accepts exactly 1 portrait image, got %d\", referenceImageCount)\n\t\t}\n\t\tif len(media.audios) != 1 {\n\t\t\treturn fmt.Errorf(\"omnihuman-2-0 accepts exactly 1 audio URL, got %d\", len(media.audios))\n\t\t}",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：audio_input_probe.go 限定输入音频上限 15 MiB、时长 4–300 秒且仅允许 MP3/WAV",
+      "url": "repo:service/audio_input_probe.go",
+      "quote": "\t// OmniHumanMaxAudioBytes caps remote audio downloads at 15 MiB.\n\tOmniHumanMaxAudioBytes int64 = 15 * 1024 * 1024\n\t// OmniHumanMinAudioSeconds is the minimum accepted driving audio length.\n\tOmniHumanMinAudioSeconds float64 = 4\n\t// OmniHumanMaxAudioSeconds is the maximum accepted driving audio length.\n\tOmniHumanMaxAudioSeconds float64 = 300\n\n\taudioInputProbeFormatWhitelist = \"mp3,wav\"",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 拒绝 omnihuman-2-0 不支持的 duration/resolution/aspect_ratio/mask_url 等字段",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "\tfor _, unsupported := range []string{\n\t\t\"duration\", \"seconds\", \"resolution\", \"quality\", \"aspect_ratio\", \"size\",\n\t\t\"mask_url\", \"subject_check\", \"auto_mask\", \"pe_fast_mode\", \"model_params\",",
+      "retrieved_at": "2026-12-30"
+    }
+  ],
+  "notes": "公开 ID 为 omnihuman-2-0（兼容别名 omnihuman-2.0）。仅支持 digital_human 操作（1 张人像图片 + 1 段 4–300 秒 MP3/WAV 音频，提示词可选），网关在提交前实测远程音频时长并按向上取整秒数加 1 秒预扣，任务完成后按实际成片秒数（向上取整至 0.1 秒）结算并自动退还差额。不接受 OmniHuman 1.5 的 mask_url / subject_check / auto_mask / pe_fast_mode / audio_urls 等遗留参数。当前无独立厂商公开 API 文档页引文，限制依据以本仓运行时契约与实测边界为准。",
+  "reference_images": {
+    "min": 1,
+    "max": 1,
+    "source_claim": "网关执行档案：video_contract.go 限定恰好 1 张人像图片"
+  },
+  "reference_audios": {
+    "min": 1,
+    "max": 1,
+    "formats": [
+      "mp3",
+      "wav"
+    ],
+    "max_bytes_each": 15728640,
+    "min_seconds_each": 4,
+    "max_seconds_each": 300,
+    "source_claim": "网关执行档案：audio_input_probe.go 限定输入音频上限 15 MiB、时长 4–300 秒且仅允许 MP3/WAV"
+  },
+  "audio_supported": true,
+  "parameters": [],
+  "unknowns": [
+    "输入人像图片的单文件字节上限、格式白名单、像素范围与宽高比上限：网关侧未对远程图片做前置字节下载与格式校验，仅校验公开 HTTPS URL。",
+    "输出视频分辨率、帧率与音频采样率：输出规格随输入人像画幅与音频自适应，未提供可切换参数。",
+    "提示词长度上限：网关侧未对可选提示词施加硬字符上限。",
+    "厂商官方独立 API 规格页：当前依据以网关运行时校验与实测边界为准。"
+  ],
+  "billing": {
+    "unit": "per_second",
+    "unit_label": {
+      "zh": "每秒",
+      "en": "per second"
+    },
+    "pricing_basis": "duration_seconds",
+    "unit_price_usd": 0.11,
+    "notes": {
+      "zh": "按生成视频的实际时长计费（向上取整至 0.1 秒），现行基准单价 0.11 USD/秒。提交时按测得的音频时长向上取整并额外预扣 1 秒缓冲，任务完成后按实际成片时长多退少补，任务失败全额退款。实际费用受分组和会员倍率影响，以平台提交前报价为准。",
+      "en": "Billed by actual generated video duration (rounded up to the nearest 0.1 second) at 0.11 USD/s. At submission, the platform pre-authorizes ceil(audio duration) + 1 second and reconciles against actual output duration on completion, refunding any unused balance. Failed tasks are fully refunded. Final charges include group and membership multipliers."
+    }
+  }
+}

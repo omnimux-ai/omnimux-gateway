@@ -707,6 +707,66 @@ func TestPhaseOneVideoContracts_Magi2AndSeedance25FlashBoundaries(t *testing.T) 
 	}))
 	require.ErrorContains(t, err, "resolution")
 
+	// OmniHuman 2.0 accepts direct API and playground aliases and rejects unsupported fields.
+	ohNorm, err := validatePhaseOneVideoRequest("omnihuman-2-0", map[string]any{
+		"image_urls": []any{"https://cdn.example.com/portrait.webp"},
+		"audio_url":  "https://cdn.example.com/speech.mp3",
+		"prompt":     "  natural gestures  ",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opDigitalHuman, ohNorm["operation"])
+	assert.Equal(t, []string{"https://cdn.example.com/portrait.webp"}, ohNorm["image_urls"])
+	assert.Equal(t, []string{"https://cdn.example.com/speech.mp3"}, ohNorm["audio_urls"])
+	assert.Equal(t, "natural gestures", ohNorm["prompt"])
+
+	ohPG, err := validatePhaseOneVideoRequest("omnihuman-2.0", map[string]any{
+		"operation": opDigitalHuman,
+		"images":    []any{"https://cdn.example.com/portrait.jpg"},
+		"audios":    []any{"https://cdn.example.com/speech.wav"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opDigitalHuman, ohPG["operation"])
+	assert.Equal(t, []string{"https://cdn.example.com/portrait.jpg"}, ohPG["image_urls"])
+	assert.Equal(t, []string{"https://cdn.example.com/speech.wav"}, ohPG["audio_urls"])
+
+	ohSingleAlias, err := validatePhaseOneVideoRequest("omnihuman-2-0", map[string]any{
+		"image":     "https://cdn.example.com/portrait.png",
+		"audio_url": "https://cdn.example.com/speech.mp3",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://cdn.example.com/portrait.png"}, ohSingleAlias["image_urls"])
+
+	intent, err := VideoRoutingRequest("omnihuman-2-0", map[string]any{
+		"images": []any{"https://cdn.example.com/portrait.jpg"},
+		"audios": []any{"https://cdn.example.com/speech.mp3"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, opDigitalHuman, intent.Operation)
+	assert.Equal(t, map[string]int{"reference_image": 1, "reference_audio": 1}, intent.Slots)
+	assert.Empty(t, intent.Parameters)
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"missing audio", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}}, "audio_url is required"},
+		{"two images", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpg"}, "audio_url": "https://cdn.example.com/a.mp3"}, "exactly 1 image"},
+		{"mask_url rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "https://cdn.example.com/a.mp3", "mask_url": "https://cdn.example.com/m.png"}, "mask_url"},
+		{"duration rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "https://cdn.example.com/a.mp3", "duration": 5}, "duration"},
+		{"resolution rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "https://cdn.example.com/a.mp3", "resolution": "720p"}, "resolution"},
+		{"aspect_ratio rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "https://cdn.example.com/a.mp3", "aspect_ratio": "16:9"}, "aspect_ratio"},
+		{"model_params rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "https://cdn.example.com/a.mp3", "model_params": map[string]any{}}, "model_params"},
+		{"audio_urls rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_urls": []any{"https://cdn.example.com/a.mp3"}}, "audio_urls is not supported by omnihuman-2-0"},
+		{"http audio rejected", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "http://cdn.example.com/a.mp3"}, "HTTPS"},
+		{"conflicting audio aliases", map[string]any{"image_urls": []any{"https://cdn.example.com/a.jpg"}, "audio_url": "https://cdn.example.com/a.mp3", "audios": []any{"https://cdn.example.com/b.mp3"}}, "only one"},
+	} {
+		t.Run("omnihuman-2-0 "+tc.name, func(t *testing.T) {
+			_, err := validatePhaseOneVideoRequest("omnihuman-2-0", tc.body)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
 	// OpenAI-style WxH pixel sizes normalize to resolution + aspect ratio for seedance-2-5-flash.
 	normalized, err := validatePhaseOneVideoRequest("seedance-2-5-flash", request(opTextToVideo, map[string]any{
 		"prompt": "city", "size": "854x480", "duration": 5,
@@ -729,6 +789,7 @@ func TestPublishedExecutableOperationsMatchAPIMartContract(t *testing.T) {
 		"seedance-2-5-flash":     {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"magi-2":                 {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
 		"magi-2-5":               {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
+		"omnihuman-2-0":          {opDigitalHuman},
 		"wan-3.0":                {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opDocumentToVideo, opWebpageToVideo},
 		"happywan":               {opTextToVideo, opFirstFrame, opEndFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"minimax-h3":             {opTextToVideo, opFirstFrame, opEndFrame, opFirstLastFrame, opVideoMultiRef},

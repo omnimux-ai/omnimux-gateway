@@ -246,6 +246,9 @@ var apimartVideoOperations = map[string][]string{
 	muse20VideoRequestModel: {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 	},
+	omnihuman20VideoRequestModel: {
+		operationDigitalHuman,
+	},
 }
 
 // falH3VideoOperations mirrors the three branches of validateMediaOperation in
@@ -620,6 +623,13 @@ var videoOperationInputs = map[string]func(spec specFile) []Input{
 			{Slot: "url", Type: "url", Required: true},
 		}
 	},
+	operationDigitalHuman: func(spec specFile) []Input {
+		return []Input{
+			{Slot: "prompt", Type: "text", Required: false},
+			fixedReferenceInput("reference_image", "image", spec.ReferenceImages),
+			fixedReferenceInput("reference_audio", "audio", spec.ReferenceAudios),
+		}
+	},
 }
 
 // buildVideoOperation expands one allowed apimart or fal video operation.
@@ -629,6 +639,16 @@ func buildVideoOperation(spec specFile, operationID string) (Operation, []string
 		return Operation{}, nil, false
 	}
 	inputs := inputBuilder(spec)
+	if operationID == operationDigitalHuman {
+		return Operation{
+			ID:         operationID,
+			ModeKind:   operationDigitalHuman,
+			Executable: true,
+			Inputs:     inputs,
+			Parameters: []Parameter{},
+			Output:     OperationOutput{Type: "video", Formats: canonical(spec.OutputFormats)},
+		}, nil, true
+	}
 	parameters, unknown := videoParameters(spec, operationID)
 	if operationID == operationVideoMultiRef && len(inputs) == 1 {
 		unknown = append(unknown, "inputs.reference_media")
@@ -1270,6 +1290,7 @@ func fixedReferenceInput(slot, slotType string, limits *MediaLimits) Input {
 	if limits != nil {
 		input.AllowedMimes = canonical(limits.Formats)
 		input.MaxSizeMb = megabytes(limits.MaxBytesEach)
+		input.MinDurationSec = limits.MinSecondsEach
 		input.MaxDurationSec = limits.MaxSecondsEach
 	}
 	return input
