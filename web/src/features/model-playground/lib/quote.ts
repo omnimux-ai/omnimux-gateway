@@ -126,7 +126,11 @@ function hasVideoReferenceMedia(
 ): boolean {
   const candidateKeys = new Set<string>(VIDEO_MEDIA_PARAM_KEYS)
   for (const control of schema.controls) {
-    if (control.kind === 'media' && control.mediaType === 'video') {
+    if (
+      control.kind === 'media' &&
+      typeof control.accept === 'string' &&
+      control.accept.toLowerCase().includes('video/')
+    ) {
       candidateKeys.add(control.key)
     }
   }

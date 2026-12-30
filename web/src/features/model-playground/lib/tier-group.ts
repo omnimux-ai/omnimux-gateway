@@ -66,12 +66,12 @@ type TierSubject = Pick<PricingModel, 'model_name' | 'enable_groups'>
 export function provisionedTierGroups(
   model: TierSubject
 ): Record<string, string> | undefined {
-  const canonicalName =
-    model.model_name === 'seedance-2.5-flash'
-      ? 'seedance-2-5-flash'
-      : model.model_name === 'seedance-2.6-flash'
-        ? 'seedance-2-6-flash'
-        : model.model_name
+  let canonicalName = model.model_name
+  if (model.model_name === 'seedance-2.5-flash') {
+    canonicalName = 'seedance-2-5-flash'
+  } else if (model.model_name === 'seedance-2.6-flash') {
+    canonicalName = 'seedance-2-6-flash'
+  }
   const declared = TIER_GROUPS[canonicalName]
   if (!declared) return undefined
 
