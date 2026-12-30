@@ -75,7 +75,7 @@ func BuildMultiViewPromptForTier(tier string, sel Selection, brief string) strin
 		return BuildMultiViewPrompt(sel, brief)
 	}
 	prompt := "Generate a single 16:9 8-panel 360-degree character turnaround sheet of the exact same character from the reference image on a plain seamless neutral grey backdrop, separated by thin white dividing lines, no text, labels, or logos: " + animalIdentity(tier) + " Retain the reference breed and all unspecified reference traits.\n\n"
-	prompt += multiViewLayout[strings.Index(multiViewLayout, "LAYOUT:"):]
+	prompt += animalMultiViewLayout
 	if character := animalDescription(tier, sel, false); character != "" {
 		prompt += "\n\nCHARACTER (must match reference image exactly in every panel):\n" + character
 	}

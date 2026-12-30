@@ -17,11 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { Frame, Plus, X } from 'lucide-react'
-import type { ReactNode, RefObject } from 'react'
+import { ChevronDown, Frame, Plus, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
@@ -29,11 +34,13 @@ import { cn } from '@/lib/utils'
 import type { StylingState } from '../hooks/use-styling'
 import { categoryIconSpec } from '../lib/category-icon-keys'
 import {
+  DEFAULT_VISIBLE_STYLING_VIEW_MODES,
   MAX_STYLING_PROMPT_LENGTH,
   resolveQuickPickTitle,
   resolveStylingViewMode,
   resolveStylingViewModes,
   STYLING_ASPECT_RATIOS,
+  STYLING_VIEW_MODE_TOOLTIPS,
   visibleStylingOptions,
 } from '../lib/styling'
 import type {
@@ -50,6 +57,7 @@ import { MediaSlot } from './media-slot'
 import { OptionCard, OptionCardThumbnail } from './option-card'
 import { PanelCard } from './panel-card'
 import type { StylingPickerTarget } from './styling-reference-picker'
+import { ViewModePreview } from './view-mode-preview'
 
 interface Props {
   taxonomy?: StylingTaxonomy
@@ -131,6 +139,50 @@ export function StylingPanel(props: Props) {
     props.state.viewMode,
     props.taxonomy
   )
+  const primaryViewModes = viewModes.slice(0, DEFAULT_VISIBLE_STYLING_VIEW_MODES)
+  const overflowViewModes = viewModes.slice(DEFAULT_VISIBLE_STYLING_VIEW_MODES)
+  const activeIsOverflow = overflowViewModes.some(
+    (item) => item.id === props.state.viewMode
+  )
+  const [viewModesExpanded, setViewModesExpanded] = useState(activeIsOverflow)
+
+  useEffect(() => {
+    if (activeIsOverflow) {
+      setViewModesExpanded(true)
+    }
+  }, [activeIsOverflow])
+
+  const renderViewModeCard = (item: (typeof viewModes)[number]) => {
+    const active = props.state.viewMode === item.id
+    const hasFixedRatio = item.allowedAspectRatios.length === 1
+    const tooltipKey = STYLING_VIEW_MODE_TOOLTIPS[item.id]
+    return (
+      <button
+        key={item.id}
+        type='button'
+        disabled={props.disabled}
+        aria-pressed={active}
+        title={tooltipKey ? t(tooltipKey) : undefined}
+        onClick={() => props.onViewModeChange(item.id)}
+        className={cn(
+          'inf-view-card',
+          active && 'inf-view-card-active'
+        )}
+      >
+        <span className='inf-view-thumb'>
+          <ViewModePreview mode={item.id} />
+        </span>
+        <span className='inf-view-meta'>
+          <span className='inf-view-name'>{t(item.labelKey)}</span>
+          {hasFixedRatio ? (
+            <span className='inf-view-ratio' aria-hidden='true'>
+              {item.defaultAspectRatio}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    )
+  }
 
   const orderedCategories = [...(props.taxonomy?.categories ?? [])].sort(
     (a, b) => {
@@ -393,7 +445,7 @@ export function StylingPanel(props: Props) {
             <span className='text-muted-foreground text-[11px] font-medium'>
               {t('Aspect ratio')}
             </span>
-            <div className='grid grid-cols-4 gap-1.5'>
+            <div className='grid grid-cols-3 gap-1.5'>
               {aspectRatios.map((ratio) => {
                 const active = props.state.aspectRatio === ratio
                 const allowed =
@@ -428,27 +480,44 @@ export function StylingPanel(props: Props) {
             <span className='text-muted-foreground text-[11px] font-medium'>
               {t('View mode')}
             </span>
-            <div className='grid grid-cols-6 gap-1.5'>
-              {viewModes.map((item, idx) => {
-                const active = props.state.viewMode === item.id
-                return (
-                  <button
-                    key={item.id}
+            <Collapsible
+              open={viewModesExpanded}
+              onOpenChange={setViewModesExpanded}
+              className='flex flex-col gap-2'
+            >
+              <div className='inf-view-grid'>
+                {primaryViewModes.map(renderViewModeCard)}
+              </div>
+              {overflowViewModes.length > 0 ? (
+                <>
+                  <CollapsibleContent>
+                    <div className='inf-view-grid'>
+                      {overflowViewModes.map(renderViewModeCard)}
+                    </div>
+                  </CollapsibleContent>
+                  <CollapsibleTrigger
                     type='button'
+                    className='inf-view-expand'
                     disabled={props.disabled}
-                    aria-pressed={active}
-                    onClick={() => props.onViewModeChange(item.id)}
-                    className={cn(
-                      'inf-styling-chip justify-center',
-                      idx < 3 ? 'col-span-2' : 'col-span-3',
-                      active && 'inf-styling-chip-active'
-                    )}
                   >
-                    {t(item.labelKey)}
-                  </button>
-                )
-              })}
-            </div>
+                    <span>
+                      {viewModesExpanded
+                        ? t('Show less')
+                        : t('More layouts ({{count}})', {
+                            count: overflowViewModes.length,
+                          })}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        'size-3.5 transition-transform duration-150',
+                        viewModesExpanded && 'rotate-180'
+                      )}
+                      aria-hidden='true'
+                    />
+                  </CollapsibleTrigger>
+                </>
+              ) : null}
+            </Collapsible>
           </div>
 
           <div className='flex flex-col gap-2'>

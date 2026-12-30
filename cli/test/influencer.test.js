@@ -1375,6 +1375,26 @@ test("influencer process: character design flow uploads slotted refs and task li
   const badVideo = await fx.run(["influencer", "video", "create", "--model", "x", "--image", front, "--video", "https://files.example.test/v.mp4", "--yes"]);
   assert.equal(badVideo.code, 3);
 
+  // New character card view modes accept their fixed ratios and reject mismatches offline.
+  const okSixView = await fx.run([
+    "influencer", "character", "create",
+    "--model", "gpt-image-2.6", "--view-mode", "multiview_6", "--aspect-ratio", "3:2",
+    "--prompt", "six view test", "--request-id", "char-design-six-01", "--dry-run",
+  ]);
+  assert.equal(okSixView.code, 0, okSixView.stderr);
+  const okClassic = await fx.run([
+    "influencer", "character", "create",
+    "--model", "nano-banana-3", "--view-mode", "classic_sheet", "--aspect-ratio", "4:3",
+    "--prompt", "classic sheet test", "--request-id", "char-design-cls-01", "--dry-run",
+  ]);
+  assert.equal(okClassic.code, 0, okClassic.stderr);
+  const badSixRatio = await fx.run([
+    "influencer", "character", "create",
+    "--model", "gpt-image-2.6", "--view-mode", "multiview_6", "--aspect-ratio", "16:9",
+    "--prompt", "bad ratio", "--request-id", "char-design-six-02", "--dry-run",
+  ]);
+  assert.equal(badSixRatio.code, 3);
+
   for (const kind of ["styling", "image_upscale", "video_upscale"]) {
     const listRes = await fx.run(["influencer", "task", "list", "--kind", kind]);
     assert.equal(listRes.code, 0, listRes.stderr);

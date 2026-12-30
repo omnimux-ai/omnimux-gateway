@@ -169,9 +169,10 @@ func tierLead(tier string) string {
 // mirrored by PROMPT_TAIL in the workbench preview.
 const promptTail = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
-- LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
-- CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
+- LEFT HALF: front-facing chest-up close-up looking at the camera (full head).
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with generous empty white headroom above the neck base and clean margin below the shoes, preserving natural selected proportions.
+- FULL-BODY RULE: ` + headlessFullBodyRule + `
+- CONSISTENCY: both views depict the exact same single character with identical skin tone, selected proportions, and outfit (facial identity and hairstyle shown in the left close-up only; right full-body view remains headless).`
 
 const normalHumanPromptTail = promptTail + "\n- TEXTURE: " + defaultHumanRealismTexture + "."
 
@@ -227,10 +228,24 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 	return referenceInstruction + prompt + humanPromptTail(tier)
 }
 
-// multiViewLayout is the fixed 8-panel turnaround-sheet layout without camera
-// or rendering-style boilerplate.
+// multiViewLayout is the fixed human 8-panel turnaround-sheet layout with
+// consistent headless full-body panels and no camera or rendering boilerplate.
 const multiViewLayout = `Generate a single 16:9 8-panel 360-degree character turnaround sheet of the exact same character from the reference image on a plain seamless neutral grey backdrop, separated by thin white dividing lines, no text, labels, or logos.
 LAYOUT: two rows on one wide 16:9 image.
+Top row (5 full-body standing panels at identical scale along one continuous clockwise turnaround, ALL HEADLESS):
+1. Front view (HEADLESS)
+2. Three-quarter front view (45 degrees left, HEADLESS)
+3. Side profile view (strict left-facing 90-degree silhouette, HEADLESS)
+4. Three-quarter back view (135 degrees, distinct from panel 3 and never repeating the same side profile, HEADLESS)
+5. Back view (facing directly away, HEADLESS)
+FULL-BODY RULE: ` + headlessFullBodyRule + `
+Bottom row (3 chest-up close-up portraits):
+6. Front headshot, eyes gently closed, serene closed-lip smile
+7. Three-quarter headshot, thoughtful gaze
+8. Front headshot, calm direct gaze`
+
+// animalMultiViewLayout preserves full animal heads across all 8 panels.
+const animalMultiViewLayout = `LAYOUT: two rows on one wide 16:9 image.
 Top row (5 full-body standing panels at identical scale along one continuous clockwise turnaround):
 1. Front view
 2. Three-quarter front view (45 degrees left)
@@ -267,7 +282,7 @@ func BuildMultiViewPrompt(sel Selection, brief string) string {
 	b.WriteString(multiViewLayout)
 	b.WriteString("\n\nCHARACTER (must match reference image exactly in every panel):\n")
 	b.WriteString(character)
-	b.WriteString("\n\nCONSISTENCY: keep identical face, body proportions, hairstyle, and outfit across every panel; no text or logos.")
+	b.WriteString("\n\nCONSISTENCY: keep identical facial identity and hairstyle across all head-shot panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels; no text, panel labels, or logos.")
 	return b.String()
 }
 

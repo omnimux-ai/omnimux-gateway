@@ -13,6 +13,7 @@ import { createAppQueryClient } from '@/lib/query-client'
 
 import { HistoryPreviewDialog } from '../components/history-preview-dialog'
 import { MediaSlot } from '../components/media-slot'
+import { StylingPanel } from '../components/styling-panel'
 import { StylingReferencePicker } from '../components/styling-reference-picker'
 import { StylingSettingsSummary } from '../components/styling-settings-summary'
 import { InfluencerWorkbench } from '../index'
@@ -83,7 +84,7 @@ const TAXONOMY_RESPONSE = {
     },
     styling: {
       version: 1,
-      aspect_ratios: ['3:4', '9:16', '1:1', '16:9'],
+      aspect_ratios: ['3:4', '9:16', '1:1', '16:9', '3:2', '4:3'],
       framings: [
         { id: 'closeup', label_en: 'Close-up' },
         { id: 'half_body', label_en: 'Half body' },
@@ -436,8 +437,39 @@ describe('Influencer Image Styling sub-mode', () => {
     expect(screen.queryByText('Keep original')).not.toBeInTheDocument()
     expect(screen.queryByText('Ref first')).not.toBeInTheDocument()
 
-    // View mode switching locks compatible aspect ratios and restores single ratio
+    // View mode shows 6 visual cards by default, collapses 4 behind More layouts (4),
+    // locks compatible ratios, and restores the previous single ratio.
     await user.click(screen.getByRole('button', { name: '9:16' }))
+    const expandLayoutsBtn = screen.getByRole('button', {
+      name: 'More layouts (4)',
+    })
+    expect(expandLayoutsBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('button', { name: '3-view' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '4-expressions' })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '6-view' }))
+    expect(screen.getByRole('button', { name: '3:2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '3:4' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '16:9' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Classic sheet' }))
+    expect(screen.getByRole('button', { name: '4:3' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '3:2' })).toBeDisabled()
+
+    await user.click(expandLayoutsBtn)
+    expect(
+      screen.getByRole('button', { name: 'Show less' })
+    ).toHaveAttribute('aria-expanded', 'true')
     await user.click(screen.getByRole('button', { name: '3-view' }))
     expect(screen.getByRole('button', { name: '16:9' })).toHaveAttribute(
       'aria-pressed',
@@ -1577,6 +1609,64 @@ describe('Influencer Image Styling sub-mode', () => {
         value: origMatchMedia,
       })
     }
+  })
+
+  it('auto-expands overflow view modes when an overflow layout is active', async () => {
+    const baseState = {
+      subjectImages: [],
+      references: {},
+      pinnedReferences: {},
+      randomizedRefSlots: {},
+      selection: {},
+      locks: {},
+      openGroups: [],
+      viewMode: 'portrait' as const,
+      lastSingleAspectRatio: '3:4' as const,
+      aspectRatio: '3:4' as const,
+      promptOpen: false,
+      userPrompt: '',
+      preferredModel: '',
+    }
+    const commonProps = {
+      locks: {},
+      assetsRef: { current: null },
+      onOpenPicker: vi.fn(),
+      onUploadSubjectFiles: vi.fn(),
+      onClearSubjects: vi.fn(),
+      onActivatePinnedReference: vi.fn(),
+      onClearReference: vi.fn(),
+      onToggleGroup: vi.fn(),
+      onPickOption: vi.fn(),
+      onViewModeChange: vi.fn(),
+      onAspectRatioChange: vi.fn(),
+      onPromptOpenChange: vi.fn(),
+      onUserPromptChange: vi.fn(),
+    }
+
+    const { rerender } = render(
+      <StylingPanel {...commonProps} state={baseState} />
+    )
+    expect(
+      screen.getByRole('button', { name: 'More layouts (4)' })
+    ).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('button', { name: '8-view' })
+    ).not.toBeInTheDocument()
+
+    rerender(
+      <StylingPanel
+        {...commonProps}
+        state={{ ...baseState, viewMode: 'multiview_8', aspectRatio: '16:9' }}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '8-view' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
   })
 
   it('renders 8 dynamic quick-pick cards with permanent More templates, promotes external pins to slot 1, and shows shimmer before load', async () => {

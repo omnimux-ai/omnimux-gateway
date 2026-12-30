@@ -11,8 +11,8 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	tax := StylingTaxonomy()
 	require.NotNil(t, tax)
 	assert.NotEmpty(t, StylingETag())
-	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9"}, tax.AspectRatios)
-	assert.Len(t, tax.ViewModes, 5)
+	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9", "3:2", "4:3"}, tax.AspectRatios)
+	assert.Len(t, tax.ViewModes, 10)
 	assert.Len(t, tax.Framings, 3)
 	assert.Len(t, tax.Categories, 12)
 	assert.NotNil(t, StylingCategoryByID("hair_colour"))
@@ -31,10 +31,30 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	}
 	assert.False(t, ValidStylingAspectRatio("7:5"))
 	assert.True(t, ValidStylingViewMode("turnaround_3"))
+	assert.True(t, ValidStylingViewMode("multiview_6"))
+	assert.True(t, ValidStylingViewMode("outfit_sheet"))
+	assert.True(t, ValidStylingViewMode("grey_studio_4"))
+	assert.True(t, ValidStylingViewMode("white_grid_6"))
+	assert.True(t, ValidStylingViewMode("classic_sheet"))
 	assert.False(t, ValidStylingViewMode("panoramic"))
 	assert.Equal(t, StylingExtendedAspectRatios, StylingViewModeAllowedRatios(IdentityViewModePortrait))
+	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9", "3:2", "4:3"}, IdentityViewModeAllowedRatios(IdentityViewModePortrait))
 	assert.Equal(t, []string{"16:9"}, StylingViewModeAllowedRatios("turnaround_3"))
+	assert.Equal(t, []string{"3:2"}, StylingViewModeAllowedRatios("multiview_6"))
+	assert.Equal(t, []string{"3:2"}, StylingViewModeAllowedRatios("outfit_sheet"))
+	assert.Equal(t, []string{"3:2"}, StylingViewModeAllowedRatios("grey_studio_4"))
+	assert.Equal(t, []string{"16:9"}, StylingViewModeAllowedRatios("white_grid_6"))
+	assert.Equal(t, []string{"4:3"}, StylingViewModeAllowedRatios("classic_sheet"))
 	assert.Equal(t, "1:1", StylingViewModeDefaultRatio("expression_4"))
+	assert.Equal(t, "3:2", StylingViewModeDefaultRatio("multiview_6"))
+	assert.Equal(t, "4:3", StylingViewModeDefaultRatio("classic_sheet"))
+	assert.Equal(t, "2K", IdentityViewModeDefaultResolution(IdentityViewModeMultiView6))
+	assert.Equal(t, "2K", IdentityViewModeDefaultResolution(IdentityViewModeOutfitSheet))
+	assert.Equal(t, "2K", IdentityViewModeDefaultResolution(IdentityViewModeGreyStudio4))
+	assert.Equal(t, "2K", IdentityViewModeDefaultResolution(IdentityViewModeWhiteGrid6))
+	assert.Equal(t, "2K", IdentityViewModeDefaultResolution(IdentityViewModeClassicSheet))
+	assert.Equal(t, "1K", IdentityViewModeDefaultResolution(IdentityViewModePortrait))
+	assert.Equal(t, "1K", IdentityViewModeDefaultResolution(IdentityViewModeDualSheet))
 	assert.True(t, ValidStylingFraming("half_body"))
 	assert.False(t, ValidStylingFraming("aerial"))
 
@@ -208,7 +228,8 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "16:9",
 	})
 	assert.Contains(t, turnaroundPrompt, "16:9 3-view full-body turnaround sheet")
-	assert.Contains(t, turnaroundPrompt, "do not turn head toward camera")
+	assert.Contains(t, turnaroundPrompt, "HEADLESS")
+	assert.Contains(t, turnaroundPrompt, headlessFullBodyRule)
 	assert.Contains(t, turnaroundPrompt, "- Consistency: keep the exact same subject")
 
 	expressionPrompt := BuildStylingPrompt(StylingPromptInput{
@@ -218,14 +239,16 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 	})
 	assert.Contains(t, expressionPrompt, "1:1 2x2 chest-up expression grid")
 	assert.Contains(t, expressionPrompt, "- Top-left: gentle smile facing camera.")
+	assert.NotContains(t, expressionPrompt, "HEADLESS")
 
 	dualPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
 		ViewMode:     IdentityViewModeDualSheet,
 		AspectRatio:  "16:9",
 	})
-	assert.Contains(t, dualPrompt, "- Left: front chest-up close-up.")
-	assert.Contains(t, dualPrompt, "- Right: front full-body standing view (head to shoes).")
+	assert.Contains(t, dualPrompt, "- Left: front chest-up close-up (full head).")
+	assert.Contains(t, dualPrompt, "- Right: front full-body standing view from neck base to shoes (HEADLESS)")
+	assert.Contains(t, dualPrompt, headlessFullBodyRule)
 
 	multi8Prompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -233,7 +256,8 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "16:9",
 	})
 	assert.Contains(t, multi8Prompt, "8-panel 360-degree turnaround sheet")
-	assert.Contains(t, multi8Prompt, "do not turn head toward camera")
+	assert.Contains(t, multi8Prompt, "ALL HEADLESS")
+	assert.Contains(t, multi8Prompt, headlessFullBodyRule)
 
 	hairRefPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -382,7 +406,8 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 		Prompt:       "keep outfit",
 	})
 	assert.Contains(t, lockedRefs, "3-view full-body turnaround sheet")
-	assert.Contains(t, lockedRefs, "do not turn head toward camera")
+	assert.Contains(t, lockedRefs, "HEADLESS")
+	assert.Contains(t, lockedRefs, headlessFullBodyRule)
 	assert.Contains(t, lockedRefs, "- Reference mode: identity lock")
 	assert.Contains(t, lockedRefs, "- Reference image 1: front face reference.")
 	assert.Contains(t, lockedRefs, "- Reference image 2: upper-body and hairstyle reference.")
@@ -400,17 +425,65 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 		References:   []IdentityReferenceInput{{Slot: IdentityRefSlotFront}},
 		IdentityLock: false,
 	})
-	assert.Contains(t, inspiration, "- Left: front chest-up close-up.")
-	assert.Contains(t, inspiration, "- Right: front full-body standing view (head to shoes).")
+	assert.Contains(t, inspiration, "- Left: front chest-up close-up (full head).")
+	assert.Contains(t, inspiration, "- Right: front full-body standing view from neck base to shoes (HEADLESS)")
 	assert.Contains(t, inspiration, "- Reference mode: style inspiration only")
 	assert.Contains(t, inspiration, "- Style tier: extreme caricature, exaggerated proportions.")
 
 	expr4 := BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: IdentityViewModeExpression4})
 	assert.Contains(t, expr4, "1:1 2x2 chest-up expression grid")
+	assert.NotContains(t, expr4, "HEADLESS")
 
 	mv8 := BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: IdentityViewModeMultiView8})
 	assert.Contains(t, mv8, "8-panel 360-degree turnaround sheet")
-	assert.Contains(t, mv8, "do not turn head toward camera")
+	assert.Contains(t, mv8, "ALL HEADLESS")
+	assert.Contains(t, mv8, headlessFullBodyRule)
+
+	headlessCases := []struct {
+		mode string
+		want string
+	}{
+		{IdentityViewModeMultiView6, "3:2 6-panel character reference sheet"},
+		{IdentityViewModeOutfitSheet, "3:2 outfit reference sheet"},
+		{IdentityViewModeGreyStudio4, "3:2 4-panel studio casting sheet"},
+		{IdentityViewModeWhiteGrid6, "16:9 6-panel vertical character sheet"},
+		{IdentityViewModeClassicSheet, "4:3 classic 3-column character sheet"},
+		{IdentityViewModeDualSheet, "2 side-by-side views"},
+		{IdentityViewModeTurnaround3, "3-view full-body turnaround sheet"},
+		{IdentityViewModeMultiView8, "8-panel 360-degree turnaround sheet"},
+	}
+	for _, tc := range headlessCases {
+		p := BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: tc.mode})
+		sp := BuildStylingPrompt(StylingPromptInput{SubjectCount: 1, ViewMode: tc.mode})
+		for _, candidate := range []string{p, sp} {
+			assert.Contains(t, candidate, tc.want, tc.mode)
+			assert.Contains(t, candidate, "HEADLESS", tc.mode)
+			assert.Contains(t, candidate, headlessFullBodyRule, tc.mode)
+			assert.Contains(t, candidate, "generous empty backdrop headroom", tc.mode)
+			assert.Contains(t, candidate, "never vertically stretch", tc.mode)
+			assert.Contains(t, candidate, "No on-image text or panel labels.", tc.mode)
+			assert.NotContains(t, candidate, "do not turn head toward camera", tc.mode)
+			assert.NotContains(t, candidate, "head-to-shoes", tc.mode)
+			assert.NotContains(t, candidate, "head to shoes", tc.mode)
+			assert.NotContains(t, candidate, "never cropping", tc.mode)
+			assert.NotContains(t, candidate, "skin-tone cut", tc.mode)
+			if tc.mode == IdentityViewModeTurnaround3 || tc.mode == IdentityViewModeOutfitSheet {
+				assert.NotContains(t, candidate, "close-up portrait panels", tc.mode)
+				assert.NotContains(t, candidate, "facial identity", tc.mode)
+			} else {
+				assert.Contains(t, candidate, "close-up portrait panels", tc.mode)
+				assert.Contains(t, candidate, "facial identity", tc.mode)
+			}
+		}
+		assert.Contains(t, p, "- Texture: "+defaultHumanRealismTexture+".", tc.mode)
+		assert.NotContains(t, p, "photorealistic", tc.mode)
+		assert.NotContains(t, p, "full-frame camera", tc.mode)
+		assert.NotContains(t, p, "SUBJECT IDENTITY LOCK", tc.mode)
+		assert.NotContains(t, p, "QUALITY AND CONSISTENCY", tc.mode)
+	}
+	assert.NotContains(t, BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: IdentityViewModePortrait}), "HEADLESS")
+	assert.NotContains(t, BuildStylingPrompt(StylingPromptInput{SubjectCount: 1, ViewMode: IdentityViewModePortrait}), "HEADLESS")
+	assert.NotContains(t, BuildStylingPrompt(StylingPromptInput{SubjectCount: 1, ViewMode: IdentityViewModeExpression4}), "HEADLESS")
 
 	animal := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
 		ViewMode:  IdentityViewModeDualSheet,
@@ -419,6 +492,18 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 	})
 	assert.Contains(t, animal, "- Species: an anthropomorphic bipedal cat character")
 	assert.Contains(t, animal, "- Traits: black coat fur.")
+	for _, tier := range []string{"cats", "dogs"} {
+		for _, tc := range headlessCases {
+			ap := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
+				ViewMode:  tc.mode,
+				Tier:      tier,
+				Selection: Selection{"coat_color": {"coat_black"}},
+			})
+			assert.NotContains(t, ap, "HEADLESS", tier+" "+tc.mode)
+			assert.NotContains(t, ap, "skin-tone cut", tier+" "+tc.mode)
+			assert.Contains(t, ap, "full animal head", tier+" "+tc.mode)
+		}
+	}
 
 	// Default realism texture applies to normal human tiers and identity-locked human refs, never stylized non-locked or animal tiers.
 	for _, p := range []string{portraitNoFraming, lockedRefs, expr4, mv8} {
