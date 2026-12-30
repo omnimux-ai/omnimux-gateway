@@ -26,6 +26,10 @@ import {
 } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
+import {
+  resolveModelHeading,
+  shouldHideVendorBrand,
+} from '@/lib/cn-model-compliance'
 import { getLobeIcon } from '@/lib/lobe-icon-lazy'
 
 import { parseTags } from '../lib/filters'
@@ -55,14 +59,17 @@ export function usePricingColumns(
       ),
       cell: ({ row }) => {
         const model = row.original
-        const modelIconKey = model.icon || model.vendor_icon
+        const hideBrand = shouldHideVendorBrand(model)
+        const modelIconKey = hideBrand
+          ? undefined
+          : model.icon || model.vendor_icon
         const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 14) : null
 
         return (
           <div className='flex max-w-full min-w-0 items-center gap-2'>
             {modelIcon}
             <span className='truncate font-mono text-sm font-medium'>
-              {model.model_name}
+              {resolveModelHeading(model)}
             </span>
           </div>
         )
@@ -112,7 +119,7 @@ export function usePricingColumns(
       header: t('Vendor'),
       cell: ({ row }) => {
         const model = row.original
-        if (!model.vendor_name) {
+        if (shouldHideVendorBrand(model) || !model.vendor_name) {
           return <span className='text-muted-foreground/50 text-xs'>—</span>
         }
         const vendorIcon = model.vendor_icon

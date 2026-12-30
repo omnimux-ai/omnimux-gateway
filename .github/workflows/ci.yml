@@ -190,6 +190,11 @@ jobs:
           SUPPLIER_NAME_BLOCKLIST: ${{ secrets.SUPPLIER_NAME_BLOCKLIST }}
         run: node scripts/ops/check-supplier-names.mjs
 
+      - name: Enforce CN Om model-naming compliance catalog
+        run: |
+          node scripts/ops/check-cn-model-naming.mjs
+          node --test scripts/ops/check-cn-model-naming.test.mjs
+
       - name: Enforce public repository boundaries
         run: |
           node scripts/ops/check-public-boundary.mjs

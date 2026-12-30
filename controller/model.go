@@ -261,19 +261,49 @@ func ListModels(c *gin.Context, modelType int) {
 	if len(ownerGroups) > 0 {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
 	}
+	host := ""
+	wireHeader := ""
+	wireQuery := ""
+	if c.Request != nil {
+		host = c.Request.Host
+		wireHeader = c.GetHeader("X-Omnimux-Wire-Alias")
+		wireQuery = c.Query("wire_alias")
+	}
+	wireRewrite := common.ShouldRewriteWireModelNames(host, wireHeader, wireQuery)
+	complianceActive := common.ModelComplianceActiveForHost(host)
 	userOpenAiModels := make([]dto.OpenAIModels, 0, len(userModelNames))
+	visibleModelNames := make([]string, 0, len(userModelNames))
 	for _, modelName := range userModelNames {
-		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))
+		if complianceActive && common.IsHiddenFromCNPublic(modelName) {
+			continue
+		}
+		entry := buildOpenAIModel(modelName, ownerByModel)
+		if complianceActive || wireRewrite {
+			if wireKey := common.ModelWireAlias(modelName); wireKey != "" {
+				entry.OwnedBy = ""
+				if wireRewrite {
+					entry.Id = wireKey
+				}
+			}
+		}
+		visibleModelNames = append(visibleModelNames, modelName)
+		userOpenAiModels = append(userOpenAiModels, entry)
 	}
 
 	switch modelType {
 	case constant.ChannelTypeAnthropic:
 		useranthropicModels := make([]dto.AnthropicModel, len(userOpenAiModels))
 		for i, model := range userOpenAiModels {
+			display := model.Id
+			if complianceActive {
+				if alias := common.ModelDisplayAliasForHost(host, visibleModelNames[i]); alias != "" {
+					display = alias
+				}
+			}
 			useranthropicModels[i] = dto.AnthropicModel{
 				ID:          model.Id,
 				CreatedAt:   time.Unix(int64(model.Created), 0).UTC().Format(time.RFC3339),
-				DisplayName: model.Id,
+				DisplayName: display,
 				Type:        "model",
 			}
 		}
@@ -292,9 +322,15 @@ func ListModels(c *gin.Context, modelType int) {
 	case constant.ChannelTypeGemini:
 		userGeminiModels := make([]dto.GeminiModel, len(userOpenAiModels))
 		for i, model := range userOpenAiModels {
+			display := model.Id
+			if complianceActive {
+				if alias := common.ModelDisplayAliasForHost(host, visibleModelNames[i]); alias != "" {
+					display = alias
+				}
+			}
 			userGeminiModels[i] = dto.GeminiModel{
 				Name:        model.Id,
-				DisplayName: model.Id,
+				DisplayName: display,
 			}
 		}
 		c.JSON(200, gin.H{
@@ -341,22 +377,51 @@ func EnabledListModels(c *gin.Context) {
 }
 
 func RetrieveModel(c *gin.Context, modelType int) {
-	modelId := c.Param("model")
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
+	rawModelId := c.Param("model")
+	modelId := common.ResolveModelWireAlias(rawModelId)
+	host := ""
+	wireHeader := ""
+	wireQuery := ""
+	if c.Request != nil {
+		host = c.Request.Host
+		wireHeader = c.GetHeader("X-Omnimux-Wire-Alias")
+		wireQuery = c.Query("wire_alias")
+	}
+	complianceActive := common.ModelComplianceActiveForHost(host)
+	wireRewrite := common.ShouldRewriteWireModelNames(host, wireHeader, wireQuery)
+	if aiModel, ok := openAIModelsMap[modelId]; ok && !(complianceActive && common.IsHiddenFromCNPublic(modelId)) {
+		if complianceActive || wireRewrite {
+			if wireKey := common.ModelWireAlias(modelId); wireKey != "" {
+				aiModel.OwnedBy = ""
+				if wireRewrite {
+					aiModel.Id = wireKey
+				}
+			}
+		}
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
+			display := aiModel.Id
+			if complianceActive {
+				if alias := common.ModelDisplayAliasForHost(host, modelId); alias != "" {
+					display = alias
+				}
+			}
 			c.JSON(200, dto.AnthropicModel{
 				ID:          aiModel.Id,
 				CreatedAt:   time.Unix(int64(aiModel.Created), 0).UTC().Format(time.RFC3339),
-				DisplayName: aiModel.Id,
+				DisplayName: display,
 				Type:        "model",
 			})
 		default:
 			c.JSON(200, aiModel)
 		}
 	} else {
+		shown := rawModelId
+		if complianceActive {
+			shown = common.ApplyModelDisplayAliasesForHost(host, rawModelId)
+		}
 		openAIError := types.OpenAIError{
-			Message: fmt.Sprintf("The model '%s' does not exist", modelId),
+			Message: fmt.Sprintf("The model '%s' does not exist", shown),
 			Type:    "invalid_request_error",
 			Param:   "model",
 			Code:    "model_not_found",

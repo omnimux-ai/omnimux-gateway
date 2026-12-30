@@ -57,6 +57,12 @@ import {
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
+import {
+  isCnComplianceHost,
+  resolveModelHeading,
+  resolvePublicModelId,
+  shouldHideVendorBrand,
+} from '@/lib/cn-model-compliance'
 import { getLobeIcon } from '@/lib/lobe-icon-lazy'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -625,11 +631,15 @@ export function ModelHeader(props: {
 }) {
   const { t } = useTranslation()
   const model = props.model
-  const modelIconKey = model.icon || model.vendor_icon
+  const hideBrand = shouldHideVendorBrand(model)
+  const modelIconKey = hideBrand ? undefined : model.icon || model.vendor_icon
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 20) : null
-  // `??` alone would keep an empty display name; fall back on blank too.
-  const modelHeading = model.display_name?.trim() || model.model_name
-  const description = model.description || model.vendor_description || null
+  const modelHeading = isCnComplianceHost()
+    ? resolveModelHeading(model)
+    : model.display_name?.trim() || model.model_name || ''
+  const publicModelId = resolvePublicModelId(model)
+  const description =
+    model.description || (hideBrand ? null : model.vendor_description) || null
   const capabilities = buildParamSchema(model).capabilities
   // Reuse the page's own base-price path so the hook cannot drift from the
   // pricing table below it; an empty result means we show no hook at all.
@@ -690,7 +700,7 @@ export function ModelHeader(props: {
         <span aria-hidden='true' className='text-muted-foreground/40'>
           /
         </span>
-        <span className='text-foreground/80'>{model.model_name}</span>
+        <span className='text-foreground/80'>{publicModelId}</span>
       </nav>
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex items-center gap-2.5'>
@@ -702,14 +712,14 @@ export function ModelHeader(props: {
             >
               {modelHeading}
             </h1>
-            {modelHeading !== model.model_name ? (
+            {modelHeading !== publicModelId ? (
               <p className='text-muted-foreground mt-1 font-mono text-[13px]'>
-                {model.model_name}
+                {publicModelId}
               </p>
             ) : null}
           </div>
           <CopyButton
-            value={model.model_name || ''}
+            value={publicModelId}
             className='size-6'
             iconClassName='size-3'
             tooltip={t('Copy model name')}
@@ -1859,7 +1869,7 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
         )}
       >
         <SheetHeader className='sr-only'>
-          <SheetTitle>{props.model.model_name}</SheetTitle>
+          <SheetTitle>{resolveModelHeading(props.model)}</SheetTitle>
           <SheetDescription>{t('Model details')}</SheetDescription>
         </SheetHeader>
         <div className='flex-1 overflow-y-auto px-4 pt-11 pb-5 sm:px-6 sm:pt-12 sm:pb-6'>

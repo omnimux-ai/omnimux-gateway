@@ -677,6 +677,12 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 		common.SetContextKey(c, constant.ContextKeyTokenGroup, modelRequest.Group)
 	}
 
+	// Resolve CN wire aliases (e.g. om-image-2.6-cn -> gpt-image-2.6) before
+	// token limits, routing, and billing look up canonical model metadata.
+	if modelRequest.Model != "" {
+		modelRequest.Model = common.ResolveModelWireAlias(modelRequest.Model)
+	}
+
 	return &modelRequest, shouldSelectChannel, nil
 }
 

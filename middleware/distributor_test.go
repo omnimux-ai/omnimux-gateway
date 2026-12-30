@@ -407,3 +407,26 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	assert.Equal(t, "alpha", c.GetString("task_plugin_key"), "the first bound candidate executes regardless of the earlier pin")
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
 }
+
+func TestGetModelRequestResolvesCNWireAlias(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "wire alias", input: "om-image-2.6-cn", want: "gpt-image-2.6"},
+		{name: "wire alias with group", input: "om-banana-3-cn@eco", want: "nano-banana-3@eco"},
+		{name: "domestic passthrough", input: "seedream-5-5", want: "seedream-5-5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			c.Set("resolved_task_model", tc.input)
+			req, _, err := getModelRequest(c)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, req.Model)
+		})
+	}
+}

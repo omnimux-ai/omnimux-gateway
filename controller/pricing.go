@@ -219,14 +219,29 @@ func GetPricing(c *gin.Context) {
 
 	var rows []pricingResponseRow
 	var brandPricing []model.Pricing
-	aliasesActive := common.HasModelDisplayAliases()
+	var canonicalPricing []model.Pricing
+	host := ""
+	wireHeader := ""
+	wireQuery := ""
+	if c.Request != nil {
+		host = c.Request.Host
+		wireHeader = c.GetHeader("X-Omnimux-Wire-Alias")
+		wireQuery = c.Query("wire_alias")
+	}
+	complianceActive := common.ModelComplianceActiveForHost(host)
+	wireRewrite := common.ShouldRewriteWireModelNames(host, wireHeader, wireQuery)
+	hasExplicitAlias := false
 	if pricing != nil {
 		rows = make([]pricingResponseRow, 0, len(pricing))
 		brandPricing = make([]model.Pricing, 0, len(pricing))
+		canonicalPricing = make([]model.Pricing, 0, len(pricing))
 	}
 	var fallbackRows uint64
 	videoManaged := modelcontracts.ActiveVideoCapabilities() != nil
 	for _, item := range pricing {
+		if complianceActive && common.IsHiddenFromCNPublic(item.ModelName) {
+			continue
+		}
 		entry := config.Models[item.ModelName]
 		hasOrder := entry.HasValidOrder(item.EnableGroup)
 		order := entry.GroupOrder
@@ -245,8 +260,9 @@ func GetPricing(c *gin.Context) {
 			item.EffectiveVideo = item.VideoCapabilitiesForGroups(groupRatio)
 		}
 		item.BillingQuote = item.BillingQuoteForGroups(groupRatio)
-		if aliasesActive {
-			if alias := common.ModelDisplayAlias(item.ModelName); alias != "" {
+		canonicalPricing = append(canonicalPricing, item)
+		if complianceActive {
+			if alias := common.ModelDisplayAliasForHost(host, item.ModelName); alias != "" {
 				item.DisplayName = alias
 				item.BrandID = ""
 				item.BrandName = ""
@@ -260,6 +276,50 @@ func GetPricing(c *gin.Context) {
 					contractCopy.BrandName = ""
 					item.Contract = &contractCopy
 				}
+			}
+			if wireKey := common.ModelWireAlias(item.ModelName); wireKey != "" {
+				item.WireModelName = wireKey
+				if wireRewrite {
+					item.ModelName = wireKey
+				}
+			}
+		} else if wireRewrite {
+			alias := common.EmbeddedModelDisplayAlias(item.ModelName)
+			if alias != "" {
+				item.DisplayName = alias
+			}
+			if wireKey := common.ModelWireAlias(item.ModelName); wireKey != "" {
+				item.WireModelName = wireKey
+				item.ModelName = wireKey
+				item.BrandID = ""
+				item.BrandName = ""
+				item.OwnerBy = ""
+				item.Icon = ""
+				item.VendorID = 0
+				if item.Contract != nil {
+					contractCopy := *item.Contract
+					if alias != "" {
+						contractCopy.DisplayName = alias
+					}
+					contractCopy.BrandID = ""
+					contractCopy.BrandName = ""
+					item.Contract = &contractCopy
+				}
+			}
+		} else if alias := common.ModelDisplayAlias(item.ModelName); alias != "" {
+			hasExplicitAlias = true
+			item.DisplayName = alias
+			item.BrandID = ""
+			item.BrandName = ""
+			item.OwnerBy = ""
+			item.Icon = ""
+			item.VendorID = 0
+			if item.Contract != nil {
+				contractCopy := *item.Contract
+				contractCopy.DisplayName = alias
+				contractCopy.BrandID = ""
+				contractCopy.BrandName = ""
+				item.Contract = &contractCopy
 			}
 		}
 		brandPricing = append(brandPricing, item)
@@ -275,7 +335,7 @@ func GetPricing(c *gin.Context) {
 	usableGroup, groupRatio = filterPricingGroupMaps(rows, usableGroup, groupRatio)
 
 	vendors := model.GetVendors()
-	if aliasesActive {
+	if complianceActive || wireRewrite || hasExplicitAlias {
 		referencedVendors := make(map[int]struct{}, len(rows))
 		for _, row := range rows {
 			if row.VendorID > 0 {
@@ -301,7 +361,21 @@ func GetPricing(c *gin.Context) {
 		"auto_groups":        filterPricingAutoGroups(service.GetUserAutoGroup(group), usableGroup),
 		"pricing_version":    "model-group-display-v1",
 	}
-	if defaults := filterPricingDefaults(brandPricing, modelcontracts.All().Defaults); len(defaults) > 0 {
+	if complianceActive || wireRewrite {
+		response["cn_wire_aliases_supported"] = true
+	}
+	if defaults := filterPricingDefaults(canonicalPricing, modelcontracts.All().Defaults); len(defaults) > 0 {
+		if wireRewrite {
+			rewritten := make(map[string]string, len(defaults))
+			for op, modelID := range defaults {
+				if wireKey := common.ModelWireAlias(modelID); wireKey != "" {
+					rewritten[op] = wireKey
+				} else {
+					rewritten[op] = modelID
+				}
+			}
+			defaults = rewritten
+		}
 		response["defaults"] = defaults
 	}
 	if brands := filterPricingBrands(brandPricing, modelcontracts.All().Brands); len(brands) > 0 {

@@ -43,6 +43,7 @@ type Pricing struct {
 	Id                    int                    `json:"id,omitempty"`
 	BillingPluginVariants []PricingPluginVariant `json:"billing_plugin_variants,omitempty"`
 	ModelName             string                 `json:"model_name"`
+	WireModelName         string                 `json:"wire_model_name,omitempty"`
 	DisplayName           string                 `json:"display_name,omitempty"`
 	Description           string                 `json:"description,omitempty"`
 	Icon                  string                 `json:"icon,omitempty"`

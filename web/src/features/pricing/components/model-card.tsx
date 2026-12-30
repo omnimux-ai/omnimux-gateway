@@ -23,6 +23,11 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import {
+  resolveModelHeading,
+  resolvePublicModelId,
+  shouldHideVendorBrand,
+} from '@/lib/cn-model-compliance'
 import { getLobeIcon } from '@/lib/lobe-icon-lazy'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -66,13 +71,19 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const tags = parseTags(props.model.tags)
   const groups = props.model.enable_groups || []
   const endpoints = props.model.supported_endpoint_types || []
-  const modelIconKey =
-    props.model.icon ||
-    props.model.vendor_icon ||
-    props.model.vendor_name ||
-    (props.model.vendor_id != null ? String(props.model.vendor_id) : undefined)
+  const hideBrand = shouldHideVendorBrand(props.model)
+  const modelHeading = resolveModelHeading(props.model)
+  const publicModelId = resolvePublicModelId(props.model)
+  const modelIconKey = hideBrand
+    ? undefined
+    : props.model.icon ||
+      props.model.vendor_icon ||
+      props.model.vendor_name ||
+      (props.model.vendor_id != null
+        ? String(props.model.vendor_id)
+        : undefined)
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 28) : null
-  const initial = props.model.model_name?.charAt(0).toUpperCase() || '?'
+  const initial = modelHeading.charAt(0).toUpperCase() || '?'
   const isUnconfiguredTaskUsage = isUnconfiguredTaskUsageModel(props.model)
   const billingTime = useBillingTime(props.model.billing_expr)
   const currency = useSystemConfigStore((state) => state.config.currency)
@@ -285,11 +296,11 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
         <div className='min-w-0 flex-1'>
           <h3
             className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
-            title={props.model.model_name}
+            title={modelHeading}
           >
-            {props.model.model_name}
+            {modelHeading}
           </h3>
-          {props.model.vendor_name && (
+          {!hideBrand && props.model.vendor_name && (
             <p
               className='text-muted-foreground mt-1 truncate text-xs'
               title={props.model.vendor_name}
@@ -299,7 +310,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           )}
         </div>
         <CopyButton
-          value={props.model.model_name}
+          value={publicModelId}
           tooltip={t('Copy model name')}
           className='size-7'
           iconClassName='size-3.5'
