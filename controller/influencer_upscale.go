@@ -238,7 +238,7 @@ func attachPreparedVideoUpscaleProbe(c *gin.Context, task *model.Task) {
 
 func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequest) bool {
 	req.MediaType = strings.ToLower(strings.TrimSpace(req.MediaType))
-	req.Model = strings.TrimSpace(req.Model)
+	req.Model = common.ResolveModelWireAlias(strings.TrimSpace(req.Model))
 	req.SourceTaskID = strings.TrimSpace(req.SourceTaskID)
 	req.ImageURL = strings.TrimSpace(req.ImageURL)
 	req.VideoURL = strings.TrimSpace(req.VideoURL)

@@ -103,9 +103,10 @@ export type PricingModel = {
   billing_plugin_variants?: BillingPluginVariant[]
   id: number
   model_name: string
+  /** Optional CN wire alias (e.g. om-image-2.6-cn) returned when compliance metadata is enabled. */
+  wire_model_name?: string
   /**
-   * Human-readable model name for the page heading. The pricing API does not
-   * send it yet, so the heading falls back to `model_name`.
+   * Human-readable model name for the page heading.
    */
   display_name?: string
   description?: string

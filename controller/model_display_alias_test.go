@@ -298,3 +298,129 @@ func TestInfluencerErrorAppliesModelDisplayAliases(t *testing.T) {
 	assert.False(t, payload.Success)
 	assert.Equal(t, "香蕉生图 3 accepts at most 14 input images", payload.Message)
 }
+
+func TestCNModelComplianceWireAliasesAndHostActivation(t *testing.T) {
+	restore := common.SetModelComplianceForTest(nil, []string{"cn.example.test"}, false, false)
+	t.Cleanup(restore)
+
+	// Inbound wire resolution is always active and preserves @group suffixes.
+	assert.Equal(t, "gpt-image-2.6", common.ResolveModelWireAlias("om-image-2.6-cn"))
+	assert.Equal(t, "gpt-image-2.6@eco", common.ResolveModelWireAlias("OM-IMAGE-2.6-CN@eco"))
+	assert.Equal(t, "nano-banana-3", common.ResolveModelWireAlias("om-banana-3-cn"))
+	assert.Equal(t, "gpt-image-2.6", common.ResolveModelWireAlias("gpt-image-2.6"))
+	assert.Equal(t, "seedream-5-5", common.ResolveModelWireAlias("seedream-5-5"))
+
+	// Overseas host keeps canonical display and wire names untouched.
+	assert.False(t, common.ModelComplianceActiveForHost("omnimux.ai"))
+	assert.Equal(t, "", common.ModelDisplayAliasForHost("omnimux.ai", "gpt-image-2.6"))
+	assert.False(t, common.ShouldRewriteWireModelNames("omnimux.ai", "", ""))
+
+	// CN host suffix (default omnimux.cn or extra configured host) enables Om display + wire rewrite.
+	assert.True(t, common.ModelComplianceActiveForHost("omnimux.cn"))
+	assert.True(t, common.ModelComplianceActiveForHost("api.cn.example.test:443"))
+	assert.Equal(t, "Om Image 2.6", common.ModelDisplayAliasForHost("omnimux.cn", "gpt-image-2.6"))
+	assert.Equal(t, "Om Banana 3", common.ModelDisplayAliasForHost("omnimux.cn", "nano-banana-3"))
+	assert.Equal(t, "", common.ModelDisplayAliasForHost("omnimux.cn", "seedream-5-5"))
+	assert.True(t, common.ShouldRewriteWireModelNames("omnimux.cn", "", ""))
+	assert.True(t, common.ShouldRewriteWireModelNames("omnimux.ai", "1", ""))
+
+	// Error text replacement uses embedded Om table on CN hosts.
+	assert.Equal(
+		t,
+		"Om Banana 3 rejects Om Image 2.6 input",
+		common.ApplyModelDisplayAliasesForHost("omnimux.cn", "nano-banana-3 rejects gpt-image-2.6 input"),
+	)
+
+	// influencerModelGroup resolves inbound wire alias and preserves group suffix.
+	base, group := influencerModelGroup("om-image-2.6-cn@gpt-image-2.6-eco")
+	assert.Equal(t, "gpt-image-2.6", base)
+	assert.Equal(t, "gpt-image-2.6-eco", group)
+}
+
+func TestGetPricingRewritesWireModelNamesOnCNHost(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	db := setupModelListControllerTestDB(t)
+
+	originalMemoryCacheEnabled := common.MemoryCacheEnabled
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = originalMemoryCacheEnabled
+		model.InvalidatePricingCache()
+	})
+
+	restore := common.SetModelComplianceForTest(nil, nil, false, false)
+	t.Cleanup(restore)
+
+	require.NoError(t, db.Create(&model.Vendor{Id: 77, Name: "OpenAI", Icon: "OpenAI", Status: 1}).Error)
+	require.NoError(t, db.Create(&model.Model{ModelName: "gpt-image-2.6", VendorID: 77, Icon: "OpenAI", Status: 1}).Error)
+	require.NoError(t, db.Create(&model.Channel{
+		Id:     882,
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "cn-wire-test-key",
+		Status: common.ChannelStatusEnabled,
+		Name:   "cn-wire-test-channel",
+		Group:  "default",
+	}).Error)
+	for _, modelName := range []string{"gpt-image-2.6", "seedream-5-5"} {
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "default",
+			Model:     modelName,
+			ChannelId: 882,
+			Enabled:   true,
+		}).Error)
+	}
+
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	req := httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	req.Host = "omnimux.cn"
+	ctx.Request = req
+	GetPricing(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code)
+
+	var payload struct {
+		Success                bool                                `json:"success"`
+		CNWireAliasesSupported bool                                `json:"cn_wire_aliases_supported"`
+		Vendors                []model.PricingVendor               `json:"vendors"`
+		Brands                 map[string]modelcontracts.BrandMeta `json:"brands"`
+		Data                   []struct {
+			ModelName     string `json:"model_name"`
+			WireModelName string `json:"wire_model_name"`
+			DisplayName   string `json:"display_name"`
+			VendorID      int    `json:"vendor_id"`
+			Icon          string `json:"icon"`
+			OwnerBy       string `json:"owner_by"`
+			BrandID       string `json:"brand_id"`
+			BrandName     string `json:"brand_name"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	assert.True(t, payload.Success)
+	assert.True(t, payload.CNWireAliasesSupported)
+	assert.Empty(t, payload.Vendors)
+	assert.NotContains(t, payload.Brands, "openai")
+
+	seen := map[string]struct{}{}
+	for _, row := range payload.Data {
+		seen[row.ModelName] = struct{}{}
+		if row.ModelName == "om-image-2.6-cn" {
+			assert.Equal(t, "om-image-2.6-cn", row.WireModelName)
+			assert.Equal(t, "Om Image 2.6", row.DisplayName)
+			assert.Equal(t, 0, row.VendorID)
+			assert.Equal(t, "", row.Icon)
+			assert.Equal(t, "", row.OwnerBy)
+			assert.Equal(t, "", row.BrandID)
+			assert.Equal(t, "", row.BrandName)
+		}
+		if row.ModelName == "seedream-5-5" {
+			assert.Equal(t, "", row.WireModelName)
+			assert.Equal(t, "Seedream 5.5", row.DisplayName)
+		}
+	}
+	assert.Contains(t, seen, "om-image-2.6-cn")
+	assert.NotContains(t, seen, "gpt-image-2.6")
+	assert.Contains(t, seen, "seedream-5-5")
+}

@@ -20,6 +20,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import {
+  isCnComplianceHost,
+  resolveModelHeading,
+  resolvePublicModelId,
+  shouldHideVendorBrand,
+} from '@/lib/cn-model-compliance'
 import { ModelHeader } from '../components/model-details'
 import type { PricingModel } from '../types'
 
@@ -76,5 +82,44 @@ describe('model page heading', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       /^wan-3\.0$/
     )
+  })
+
+  it('applies Om display names and om-*-cn wire IDs on CN hosts only', () => {
+    expect(isCnComplianceHost('omnimux.cn')).toBe(true)
+    expect(isCnComplianceHost('api.omnimux.cn')).toBe(true)
+    expect(isCnComplianceHost('omnimux.ai')).toBe(false)
+
+    const overseasModel = {
+      model_name: 'gpt-image-2.6',
+      vendor_name: 'OpenAI',
+      icon: 'OpenAI',
+    }
+    expect(resolveModelHeading(overseasModel, 'omnimux.ai')).toBe(
+      'gpt-image-2.6'
+    )
+    expect(resolvePublicModelId(overseasModel, 'omnimux.ai')).toBe(
+      'gpt-image-2.6'
+    )
+    expect(shouldHideVendorBrand(overseasModel, 'omnimux.ai')).toBe(false)
+
+    expect(resolveModelHeading(overseasModel, 'omnimux.cn')).toBe(
+      'Om Image 2.6'
+    )
+    expect(resolvePublicModelId(overseasModel, 'omnimux.cn')).toBe(
+      'om-image-2.6-cn'
+    )
+    expect(shouldHideVendorBrand(overseasModel, 'omnimux.cn')).toBe(true)
+
+    const domesticModel = {
+      model_name: 'seedream-5-5',
+      vendor_name: 'ByteDance',
+    }
+    expect(resolveModelHeading(domesticModel, 'omnimux.cn')).toBe(
+      'seedream-5-5'
+    )
+    expect(resolvePublicModelId(domesticModel, 'omnimux.cn')).toBe(
+      'seedream-5-5'
+    )
+    expect(shouldHideVendorBrand(domesticModel, 'omnimux.cn')).toBe(false)
   })
 })

@@ -412,10 +412,10 @@ func influencerModelGroup(raw string) (string, string) {
 	if index := strings.LastIndex(name, "@"); index > 0 && index < len(name)-1 {
 		base, group := strings.TrimSpace(name[:index]), strings.TrimSpace(name[index+1:])
 		if base != "" && group != "" {
-			return base, group
+			return common.ResolveModelWireAlias(base), group
 		}
 	}
-	return name, ""
+	return common.ResolveModelWireAlias(name), ""
 }
 
 func influencerModelGroupHasEnabledChannel(ctx context.Context, modelName, group string) bool {

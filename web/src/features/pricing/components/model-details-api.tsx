@@ -39,6 +39,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useStatus } from '@/hooks/use-status'
+import { resolvePublicModelId } from '@/lib/cn-model-compliance'
 
 import {
   buildRateLimits,
@@ -477,6 +478,8 @@ function CodeSamplesSection(props: {
     return 'https://api.example.com'
   }, [status])
 
+  const publicModelId = resolvePublicModelId(props.model)
+
   const endpoints = useMemo(() => {
     const types = props.model.supported_endpoint_types || []
     return types
@@ -484,12 +487,12 @@ function CodeSamplesSection(props: {
         const info = props.endpointMap[type] || {}
         let path = info.path || ''
         if (path && path.includes('{model}')) {
-          path = replaceModelInPath(path, props.model.model_name || '')
+          path = replaceModelInPath(path, publicModelId)
         }
         return { type, path, method: info.method || 'POST' }
       })
       .filter((e) => Boolean(e.path))
-  }, [props.model, props.endpointMap])
+  }, [props.model, props.endpointMap, publicModelId])
 
   const [endpointType, setEndpointType] = useState<string>(
     endpoints[0]?.type ?? ''
@@ -507,7 +510,7 @@ function CodeSamplesSection(props: {
   const code = buildSample(lang, activeEndpoint.type, {
     baseUrl,
     apiKeyEnv: 'NEW_API_KEY',
-    modelName: props.model.model_name || '',
+    modelName: publicModelId,
     endpointType: activeEndpoint.type,
     endpointPath: activeEndpoint.path,
     selectedGroup: props.selectedGroup,

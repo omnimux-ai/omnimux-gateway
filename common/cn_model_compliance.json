@@ -1,0 +1,424 @@
+{
+  "schema_version": 1,
+  "default_cn_host_suffixes": [
+    "omnimux.cn"
+  ],
+  "forbidden_display_terms": [
+    "openai",
+    "gpt",
+    "chatgpt",
+    "google",
+    "nano banana",
+    "nano-banana",
+    "gemini",
+    "anthropic",
+    "claude",
+    "midjourney",
+    "grok",
+    "xai",
+    "flux",
+    "suno",
+    "elevenlabs",
+    "whisper",
+    "topaz",
+    "lyria",
+    "sora",
+    "veo"
+  ],
+  "preserved_prefixes": [
+    "happywan",
+    "qwen-",
+    "wan-",
+    "bigasr-auc",
+    "doubao-",
+    "seed-",
+    "seedance-",
+    "seedasr-",
+    "seedream-",
+    "volc-",
+    "deepseek-",
+    "indextts-",
+    "kimi-",
+    "kling-",
+    "minimax-",
+    "magi-",
+    "glm-",
+    "jev",
+    "jina-",
+    "tiktok-",
+    "instagram-",
+    "youtube-",
+    "x-"
+  ],
+  "models": [
+    {
+      "canonical_id": "claude-fable-5",
+      "display_name": "Om Fable 5",
+      "wire_id": "om-fable-5-cn"
+    },
+    {
+      "canonical_id": "claude-haiku-4-5",
+      "display_name": "Om Haiku 4.5",
+      "wire_id": "om-haiku-4.5-cn"
+    },
+    {
+      "canonical_id": "claude-haiku-5-5",
+      "display_name": "Om Haiku 5.5",
+      "wire_id": "om-haiku-5.5-cn"
+    },
+    {
+      "canonical_id": "claude-opus-4-6",
+      "display_name": "Om Opus 4.6",
+      "wire_id": "om-opus-4.6-cn"
+    },
+    {
+      "canonical_id": "claude-opus-4-7",
+      "display_name": "Om Opus 4.7",
+      "wire_id": "om-opus-4.7-cn"
+    },
+    {
+      "canonical_id": "claude-opus-4-8",
+      "display_name": "Om Opus 4.8",
+      "wire_id": "om-opus-4.8-cn"
+    },
+    {
+      "canonical_id": "claude-opus-5",
+      "display_name": "Om Opus 5",
+      "wire_id": "om-opus-5-cn"
+    },
+    {
+      "canonical_id": "claude-opus-5-6",
+      "display_name": "Om Opus 5.6",
+      "wire_id": "om-opus-5.6-cn"
+    },
+    {
+      "canonical_id": "claude-sonnet-4-6",
+      "display_name": "Om Sonnet 4.6",
+      "wire_id": "om-sonnet-4.6-cn"
+    },
+    {
+      "canonical_id": "claude-sonnet-5",
+      "display_name": "Om Sonnet 5",
+      "wire_id": "om-sonnet-5-cn"
+    },
+    {
+      "canonical_id": "claude-sonnet-5-6",
+      "display_name": "Om Sonnet 5.6",
+      "wire_id": "om-sonnet-5.6-cn"
+    },
+    {
+      "canonical_id": "flux-3-max",
+      "display_name": "Om Lux 3 Max",
+      "wire_id": "om-lux-3-max-cn"
+    },
+    {
+      "canonical_id": "flux-3-video",
+      "display_name": "Om Lux 3 Video",
+      "wire_id": "om-lux-3-video-cn"
+    },
+    {
+      "canonical_id": "gemini-2.5-flash",
+      "display_name": "Om Vision 2.5 Flash",
+      "wire_id": "om-vision-2.5-flash-cn"
+    },
+    {
+      "canonical_id": "gemini-2.5-flash-lite",
+      "display_name": "Om Vision 2.5 Flash Lite",
+      "wire_id": "om-vision-2.5-flash-lite-cn"
+    },
+    {
+      "canonical_id": "gemini-2.5-pro",
+      "display_name": "Om Vision 2.5 Pro",
+      "wire_id": "om-vision-2.5-pro-cn"
+    },
+    {
+      "canonical_id": "gemini-3-flash",
+      "display_name": "Om Vision 3 Flash",
+      "wire_id": "om-vision-3-flash-cn"
+    },
+    {
+      "canonical_id": "gemini-3-flash-preview",
+      "display_name": "Om Vision 3 Flash Preview",
+      "wire_id": "om-vision-3-flash-preview-cn"
+    },
+    {
+      "canonical_id": "gemini-3-pro",
+      "display_name": "Om Vision 3 Pro",
+      "wire_id": "om-vision-3-pro-cn"
+    },
+    {
+      "canonical_id": "gemini-3-pro-preview",
+      "display_name": "Om Vision 3 Pro Preview",
+      "wire_id": "om-vision-3-pro-preview-cn"
+    },
+    {
+      "canonical_id": "gemini-3.1-flash-image",
+      "display_name": "Om Vision 3.1 Flash Image",
+      "wire_id": "om-vision-3.1-flash-image-cn"
+    },
+    {
+      "canonical_id": "gemini-3.1-flash-lite",
+      "display_name": "Om Vision 3.1 Flash Lite",
+      "wire_id": "om-vision-3.1-flash-lite-cn"
+    },
+    {
+      "canonical_id": "gemini-3.1-flash-lite-preview",
+      "display_name": "Om Vision 3.1 Flash Lite Preview",
+      "wire_id": "om-vision-3.1-flash-lite-preview-cn"
+    },
+    {
+      "canonical_id": "gemini-3.1-pro",
+      "display_name": "Om Vision 3.1 Pro",
+      "wire_id": "om-vision-3.1-pro-cn"
+    },
+    {
+      "canonical_id": "gemini-3.1-pro-preview",
+      "display_name": "Om Vision 3.1 Pro Preview",
+      "wire_id": "om-vision-3.1-pro-preview-cn"
+    },
+    {
+      "canonical_id": "gemini-3.5-flash",
+      "display_name": "Om Vision 3.5 Flash",
+      "wire_id": "om-vision-3.5-flash-cn"
+    },
+    {
+      "canonical_id": "gemini-3.6-flash",
+      "display_name": "Om Vision 3.6 Flash",
+      "wire_id": "om-vision-3.6-flash-cn"
+    },
+    {
+      "canonical_id": "gemini-3.7-flash",
+      "display_name": "Om Vision 3.7 Flash",
+      "wire_id": "om-vision-3.7-flash-cn"
+    },
+    {
+      "canonical_id": "gemini-3.8-flash",
+      "display_name": "Om Vision 3.8 Flash",
+      "wire_id": "om-vision-3.8-flash-cn"
+    },
+    {
+      "canonical_id": "gemini-4-argon",
+      "display_name": "Om Vision 4 Argon",
+      "wire_id": "om-vision-4-argon-cn",
+      "hidden_from_public": true
+    },
+    {
+      "canonical_id": "gemini-4-carbon",
+      "display_name": "Om Vision 4 Carbon",
+      "wire_id": "om-vision-4-carbon-cn",
+      "hidden_from_public": true
+    },
+    {
+      "canonical_id": "gemini-4-hydrogen",
+      "display_name": "Om Vision 4 Hydrogen",
+      "wire_id": "om-vision-4-hydrogen-cn",
+      "hidden_from_public": true
+    },
+    {
+      "canonical_id": "gemini-4-neon",
+      "display_name": "Om Vision 4 Neon",
+      "wire_id": "om-vision-4-neon-cn",
+      "hidden_from_public": true
+    },
+    {
+      "canonical_id": "gemini-helium",
+      "display_name": "Om Vision",
+      "wire_id": "om-vision-helium-cn",
+      "hidden_from_public": true
+    },
+    {
+      "canonical_id": "gemini-omni-1.1-flash-task",
+      "display_name": "Om Vision Omni 1.1 Flash Task",
+      "wire_id": "om-vision-omni-1.1-flash-task-cn"
+    },
+    {
+      "canonical_id": "gpt-5.4",
+      "display_name": "Om Text 5.4",
+      "wire_id": "om-text-5.4-cn"
+    },
+    {
+      "canonical_id": "gpt-5.5",
+      "display_name": "Om Text 5.5",
+      "wire_id": "om-text-5.5-cn"
+    },
+    {
+      "canonical_id": "gpt-5.6-luna",
+      "display_name": "Om Luna 5.6",
+      "wire_id": "om-luna-5.6-cn"
+    },
+    {
+      "canonical_id": "gpt-5.6-sol",
+      "display_name": "Om Sol 5.6",
+      "wire_id": "om-sol-5.6-cn"
+    },
+    {
+      "canonical_id": "gpt-5.6-terra",
+      "display_name": "Om Terra 5.6",
+      "wire_id": "om-terra-5.6-cn"
+    },
+    {
+      "canonical_id": "gpt-6.1-terra",
+      "display_name": "Om Terra 6.1",
+      "wire_id": "om-terra-6.1-cn"
+    },
+    {
+      "canonical_id": "gpt-6.2-sol",
+      "display_name": "Om Sol 6.2",
+      "wire_id": "om-sol-6.2-cn"
+    },
+    {
+      "canonical_id": "gpt-6.3-astra",
+      "display_name": "Om Astra 6.3",
+      "wire_id": "om-astra-6.3-cn"
+    },
+    {
+      "canonical_id": "gpt-image-2.5",
+      "display_name": "Om Image 2.5",
+      "wire_id": "om-image-2.5-cn"
+    },
+    {
+      "canonical_id": "gpt-image-2.5-flare",
+      "display_name": "Om Image 2.5 Flare",
+      "wire_id": "om-image-2.5-flare-cn"
+    },
+    {
+      "canonical_id": "gpt-image-2.5-sunburst",
+      "display_name": "Om Image 2.5 Classic",
+      "wire_id": "om-image-2.5-classic-cn"
+    },
+    {
+      "canonical_id": "gpt-image-2.6",
+      "display_name": "Om Image 2.6",
+      "wire_id": "om-image-2.6-cn"
+    },
+    {
+      "canonical_id": "grok-4.5",
+      "display_name": "Om Imagine 4.5",
+      "wire_id": "om-imagine-4.5-cn"
+    },
+    {
+      "canonical_id": "grok-4.6",
+      "display_name": "Om Imagine 4.6",
+      "wire_id": "om-imagine-4.6-cn"
+    },
+    {
+      "canonical_id": "grok-image",
+      "display_name": "Om Imagine Image",
+      "wire_id": "om-imagine-image-cn"
+    },
+    {
+      "canonical_id": "grok-imagine-video-1-5",
+      "display_name": "Om Imagine Video 1.5",
+      "wire_id": "om-imagine-video-1.5-cn"
+    },
+    {
+      "canonical_id": "grok-imagine-video-1-5-task",
+      "display_name": "Om Imagine Video 1.5 Task",
+      "wire_id": "om-imagine-video-1.5-task-cn"
+    },
+    {
+      "canonical_id": "grok-video",
+      "display_name": "Om Imagine Video",
+      "wire_id": "om-imagine-video-cn"
+    },
+    {
+      "canonical_id": "mj-niji-8",
+      "display_name": "Om Journey Niji 8",
+      "wire_id": "om-journey-niji-8-cn",
+      "aliases": [
+        "midjourney-niji-8",
+        "niji-8"
+      ]
+    },
+    {
+      "canonical_id": "mj-v7",
+      "display_name": "Om Journey V7",
+      "wire_id": "om-journey-v7-cn",
+      "aliases": [
+        "midjourney",
+        "midjourney-v7"
+      ]
+    },
+    {
+      "canonical_id": "mj-v8-1",
+      "display_name": "Om Journey V8.1",
+      "wire_id": "om-journey-v8.1-cn",
+      "aliases": [
+        "midjourney-v8.1",
+        "mj-v8.1",
+        "mj-8.1"
+      ]
+    },
+    {
+      "canonical_id": "mj-v8-2",
+      "display_name": "Om Journey V8.2",
+      "wire_id": "om-journey-v8.2-cn",
+      "aliases": [
+        "midjourney-v8.2",
+        "mj-v8.2",
+        "mj-8.2"
+      ]
+    },
+    {
+      "canonical_id": "muse-image",
+      "display_name": "Om Muse Image",
+      "wire_id": "om-muse-image-cn"
+    },
+    {
+      "canonical_id": "muse-video",
+      "display_name": "Om Muse Video",
+      "wire_id": "om-muse-video-cn"
+    },
+    {
+      "canonical_id": "muse-video-2-0",
+      "display_name": "Om Muse Video 2",
+      "wire_id": "om-muse-video-2-cn",
+      "aliases": [
+        "muse-video-2"
+      ]
+    },
+    {
+      "canonical_id": "nano-banana-2",
+      "display_name": "Om Banana 2",
+      "wire_id": "om-banana-2-cn"
+    },
+    {
+      "canonical_id": "nano-banana-2-1",
+      "display_name": "Om Banana 2.1",
+      "wire_id": "om-banana-2.1-cn",
+      "aliases": [
+        "nano-banana-2.1"
+      ]
+    },
+    {
+      "canonical_id": "nano-banana-2-lite",
+      "display_name": "Om Banana 2 Lite",
+      "wire_id": "om-banana-2-lite-cn"
+    },
+    {
+      "canonical_id": "nano-banana-3",
+      "display_name": "Om Banana 3",
+      "wire_id": "om-banana-3-cn"
+    },
+    {
+      "canonical_id": "nano-banana-pro",
+      "display_name": "Om Banana Pro",
+      "wire_id": "om-banana-pro-cn"
+    },
+    {
+      "canonical_id": "suno",
+      "display_name": "Om Sun Music",
+      "wire_id": "om-sun-cn"
+    },
+    {
+      "canonical_id": "suno-sounds",
+      "display_name": "Om Sun Sounds",
+      "wire_id": "om-sun-sounds-cn"
+    },
+    {
+      "canonical_id": "whisper-1",
+      "display_name": "Om Speech 1",
+      "wire_id": "om-speech-1-cn"
+    }
+  ]
+}
