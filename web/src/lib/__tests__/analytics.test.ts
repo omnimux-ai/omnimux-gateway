@@ -710,6 +710,8 @@ function installBeforeSendFilter(): UmamiBeforeSendFn {
   const scriptPath = resolve(process.cwd(), '../router/umami-before-send.js')
   const source = readFileSync(scriptPath, 'utf8')
   expect(source).not.toContain('</script>')
+  expect(source).not.toMatch(/['"]\/[A-Za-z0-9_./-]+['"]/)
+  expect(source).not.toMatch(/['"][A-Za-z0-9_-]+\/[A-Za-z0-9_/-]+['"]/)
   new Function(source)()
   return (window as Window & { __omnimuxUmamiBeforeSend?: UmamiBeforeSendFn })
     .__omnimuxUmamiBeforeSend as UmamiBeforeSendFn
@@ -745,6 +747,7 @@ describe('Umami beforeSend filter', () => {
       '/console/user',
       '/console/setting',
       '/setup',
+      '/errors',
       '/errors/404',
       '/forbidden',
       '/401',
@@ -921,15 +924,22 @@ describe('Umami beforeSend filter', () => {
       })
     }
 
-    expect(
-      beforeSend('event', {
+    for (const allowedReferrer of [
+      'https://github.com/omnimux-ai/omnimux-gateway?tab=readme',
+      'https://github.com/sessions-app/repo',
+      'https://github.com/login-helper/repo',
+    ]) {
+      expect(
+        beforeSend('event', {
+          url: `${window.location.origin}/`,
+          referrer: allowedReferrer,
+        }),
+        allowedReferrer
+      ).toMatchObject({
         url: `${window.location.origin}/`,
-        referrer: 'https://github.com/omnimux-ai/omnimux-gateway?tab=readme',
+        referrer: allowedReferrer.split('?')[0],
       })
-    ).toMatchObject({
-      url: `${window.location.origin}/`,
-      referrer: 'https://github.com/omnimux-ai/omnimux-gateway',
-    })
+    }
   })
 
   it('fails closed on invalid payloads', () => {

@@ -3,6 +3,7 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,6 +40,8 @@ func TestWebUmamiInjectionPreservesSingleScriptAndAttribution(t *testing.T) {
 			assert.Greater(t, umamiIdx, inlineIdx)
 		})
 	}
+	assert.Empty(t, regexp.MustCompile(`['"]/[A-Za-z0-9_./-]+['"]`).FindAllString(umamiBeforeSendScript, -1))
+	assert.Empty(t, regexp.MustCompile(`['"][A-Za-z0-9_-]+/[A-Za-z0-9_/-]+['"]`).FindAllString(umamiBeforeSendScript, -1))
 	body := string(injectWebUmami([]byte(`<head><!--umami--></head>`), "", "https://ignored.example/script.js", "example.com"))
 	assert.NotContains(t, body, "<script")
 	assert.Contains(t, body, "<!--Umami QuantumNous-->")
