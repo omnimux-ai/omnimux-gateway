@@ -33,6 +33,7 @@ var phaseOneWireModels = map[string]string{
 	"seedance-2-6":           "seedance-2-6",
 	"seedance-2-6-flash":     "seedance-2-6-flash",
 	"magi-2":                 "magi-2",
+	"magi-2-5":               "magi-2.5",
 	"wan-3.0":                "wan3.0-video",
 	"happywan":               "happywan",
 	"minimax-h3":             "MiniMax-H3",
@@ -59,6 +60,8 @@ func canonicalPhaseOneVideoModel(name string) (string, bool) {
 		return "seedance-2-6-flash", true
 	case "magi-2":
 		return "magi-2", true
+	case "magi-2-5", "magi-2.5":
+		return "magi-2-5", true
 	case "wan-3.0", "wan3.0-video":
 		return "wan-3.0", true
 	case "happywan":
@@ -158,7 +161,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "kling-4-5" && modelID != "muse-video-2-0" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "magi-2-5" && modelID != "kling-4-5" && modelID != "muse-video-2-0" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -277,7 +280,7 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 	}
 	delete(out, "seconds")
 	switch modelID {
-	case "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash", "magi-2", "wan-3.0", "happywan":
+	case "seedance-2-5-flash", "seedance-2-6", "seedance-2-6-flash", "magi-2", "magi-2-5", "wan-3.0", "happywan":
 		resVal, hasRes, err := optionalString(out, "resolution")
 		if err != nil {
 			return err
@@ -307,7 +310,7 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 			}
 		}
 		delete(out, "aspect_ratio")
-	case "magi-2":
+	case "magi-2", "magi-2-5":
 		if _, exists := out["aspect_ratio"]; !exists {
 			if value, exists := out["size"]; exists && value != nil {
 				out["aspect_ratio"] = value
@@ -655,6 +658,9 @@ func operationAllowed(modelID, operation string) bool {
 		"magi-2": {
 			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 		},
+		"magi-2-5": {
+			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
+		},
 		"wan-3.0": {
 			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 			opDocumentToVideo: true, opWebpageToVideo: true,
@@ -753,9 +759,9 @@ func normalizePhaseOneMedia(modelID string, out map[string]any) (phaseOneMedia, 
 			}
 		}
 	}
-	if modelID == "magi-2" {
+	if modelID == "magi-2" || modelID == "magi-2-5" {
 		if media.hasFile || media.hasLink {
-			return media, fmt.Errorf("file_url and link_url are not supported by magi-2")
+			return media, fmt.Errorf("file_url and link_url are not supported by %s", modelID)
 		}
 		for _, list := range []struct {
 			name  string
@@ -767,7 +773,7 @@ func normalizePhaseOneMedia(modelID string, out map[string]any) (phaseOneMedia, 
 		} {
 			for _, item := range list.items {
 				if !isHTTPURL(item, true) || len(item) > 8192 {
-					return media, fmt.Errorf("magi-2 %s entries must be public HTTPS URLs of at most 8192 characters", list.name)
+					return media, fmt.Errorf("%s %s entries must be public HTTPS URLs of at most 8192 characters", modelID, list.name)
 				}
 			}
 		}
@@ -776,7 +782,7 @@ func normalizePhaseOneMedia(modelID string, out map[string]any) (phaseOneMedia, 
 				if entry, ok := row.(map[string]any); ok {
 					item := asString(entry["url"])
 					if !isHTTPURL(item, true) || len(item) > 8192 {
-						return media, fmt.Errorf("magi-2 image_with_roles URLs must be public HTTPS URLs of at most 8192 characters")
+						return media, fmt.Errorf("%s image_with_roles URLs must be public HTTPS URLs of at most 8192 characters", modelID)
 					}
 				}
 			}
@@ -914,6 +920,7 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 		modelID == "seedance-2-6" ||
 		modelID == "seedance-2-6-flash" ||
 		(modelID == "magi-2" && operation == opTextToVideo) ||
+		modelID == "magi-2-5" ||
 		(strings.HasPrefix(modelID, "seedance-2-0") && operation == opTextToVideo) ||
 		(modelID == "wan-3.0" && operation == opTextToVideo) ||
 		(modelID == "happywan" && operation == opTextToVideo) ||
@@ -933,6 +940,10 @@ func validatePhaseOnePrompt(modelID, operation string, out map[string]any) error
 	case "magi-2":
 		if length > 15000 {
 			return fmt.Errorf("prompt exceeds 15000 Unicode characters")
+		}
+	case "magi-2-5":
+		if length > 20000 || len(prompt) > 60000 {
+			return fmt.Errorf("prompt exceeds 20000 Unicode characters or 60000 bytes for magi-2-5")
 		}
 	case "wan-3.0":
 		if length > 20000 {
@@ -1070,6 +1081,32 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 			return err
 		}
 		if err := validateEnum(out, "aspect_ratio", []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, false); err != nil {
+			return err
+		}
+		callbackURL, hasCallback, err := optionalString(out, "callback_url")
+		if err != nil {
+			return err
+		}
+		if hasCallback && (!isHTTPURL(callbackURL, true) || len(callbackURL) > 2048) {
+			return fmt.Errorf("callback_url must be a public HTTPS URL of at most 2048 characters")
+		}
+	case "magi-2-5":
+		for _, unsupported := range []string{
+			"output_format", "watermark", "return_last_frame",
+			"omni_reference_task_type", "generation_type", "tools",
+			"draft", "draft_task_id", "file_url", "link_url", "seed",
+		} {
+			if value, exists := out[unsupported]; exists && value != nil {
+				return fmt.Errorf("%s is not supported by magi-2-5", unsupported)
+			}
+		}
+		if err := validateDuration(out, 4, 30, false); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "resolution", []string{"1080p"}, true); err != nil {
+			return err
+		}
+		if err := validateEnum(out, "aspect_ratio", []string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, false); err != nil {
 			return err
 		}
 		callbackURL, hasCallback, err := optionalString(out, "callback_url")
@@ -1242,11 +1279,11 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 			return fmt.Errorf("generate_audio cannot be disabled for kling-4-5")
 		}
 	}
-	if modelID == "magi-2" {
+	if modelID == "magi-2" || modelID == "magi-2-5" {
 		audio, hasAudio := out["audio"].(bool)
 		generateAudio, hasGenerateAudio := out["generate_audio"].(bool)
 		if hasAudio && hasGenerateAudio && audio != generateAudio {
-			return fmt.Errorf("generate_audio and audio must agree for magi-2")
+			return fmt.Errorf("generate_audio and audio must agree for %s", modelID)
 		}
 	}
 	if value, exists := out["seed"]; exists && value != nil {
@@ -1366,6 +1403,10 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 	case "magi-2":
 		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 {
 			return fmt.Errorf("MAGI-2 accepts at most 10 reference images, 5 reference videos, and 5 reference audios")
+		}
+	case "magi-2-5":
+		if referenceImageCount > 50 || len(media.videos) > 10 || len(media.audios) > 10 {
+			return fmt.Errorf("MAGI-2.5 accepts at most 50 reference images, 10 reference videos, and 10 reference audios")
 		}
 	case "wan-3.0":
 		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 {

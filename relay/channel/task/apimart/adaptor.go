@@ -2,10 +2,12 @@ package apimart
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -314,8 +316,10 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			normalizeHappyWanRequestBody(out, operation)
 		} else if isEvoLinkWanUpstream(upstream) {
 			normalizeEvoLinkWanRequestBody(out)
+		} else if isEvoLinkMagi25Upstream(upstream) {
+			normalizeEvoLinkMagiRequestBody(out, operation, "magi-2.5")
 		} else if isEvoLinkMagi2Upstream(upstream) {
-			normalizeEvoLinkMagi2RequestBody(out, operation)
+			normalizeEvoLinkMagiRequestBody(out, operation, "magi-2")
 		} else if strings.EqualFold(strings.TrimSpace(upstream), "magi-2") {
 			op := operation
 			if op == "" {
@@ -410,8 +414,14 @@ func normalizeEvoLinkWanRequestBody(body map[string]any) {
 	}
 }
 
+func isEvoLinkMagi25Upstream(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(lower, "magi-2.5-") || strings.HasPrefix(lower, "magi-2-5-")
+}
+
 func isEvoLinkMagi2Upstream(name string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "magi-2-")
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(lower, "magi-2-") && !strings.HasPrefix(lower, "magi-2-5-")
 }
 
 func isEvoLinkSeedance25FlashUpstream(name string) bool {
@@ -767,17 +777,17 @@ func normalizeEvoLinkCommonVideoFields(body map[string]any) {
 	}
 }
 
-func normalizeEvoLinkMagi2RequestBody(body map[string]any, operation string) {
+func normalizeEvoLinkMagiRequestBody(body map[string]any, operation, prefix string) {
 	if operation == "" {
 		operation = inferEvoLinkOperationFromBody(body)
 	}
 	switch operation {
 	case opFirstFrame, opFirstLastFrame:
-		body["model"] = "magi-2-image-to-video"
+		body["model"] = prefix + "-image-to-video"
 	case opVideoMultiRef:
-		body["model"] = "magi-2-reference-to-video"
+		body["model"] = prefix + "-reference-to-video"
 	default:
-		body["model"] = "magi-2-text-to-video"
+		body["model"] = prefix + "-text-to-video"
 	}
 	flattenEvoLinkRoleImages(body, operation)
 	normalizeEvoLinkCommonVideoFields(body)
@@ -1059,15 +1069,30 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 				"input_video_duration":  envelope.InputVideoDuration,
 				"output_video_duration": envelope.OutputVideoDuration,
 			}
-			var sec float64
-			var ok bool
-			if isHappyWanTask(task) {
-				sec, ok = extractHappyWanActualDuration(task, resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+			if isMagi25Task(task) {
+				if isMagi25VideoInputTask(task) {
+					var resultUsage map[string]any
+					if resultMap != nil {
+						resultUsage, _ = resultMap["usage"].(map[string]any)
+					}
+					if costUSD, ok := extractUpstreamUsageCostUSD(dataUsage, resultUsage, envelope.Usage); ok {
+						info.UsageFacts = map[string]any{
+							"stage":   "settled",
+							"credits": costUSD,
+						}
+					}
+				}
 			} else {
-				sec, ok = extractActualVideoDuration(resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
-			}
-			if ok {
-				info.UsageFacts = map[string]any{"seconds": sec}
+				var sec float64
+				var ok bool
+				if isHappyWanTask(task) {
+					sec, ok = extractHappyWanActualDuration(task, resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+				} else {
+					sec, ok = extractActualVideoDuration(resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+				}
+				if ok {
+					info.UsageFacts = map[string]any{"seconds": sec}
+				}
 			}
 		}
 	case "failed", "error", "failure", "cancelled", "canceled":
@@ -1264,6 +1289,79 @@ func extractActualVideoDuration(result, dataUsage, dataDirect, flatUsage, flatDi
 
 var totalBilledDurationKeys = []string{"billed_duration", "billable_duration", "total_duration"}
 
+func isMagi25Task(task *model.Task) bool {
+	if task == nil {
+		return false
+	}
+	for _, name := range []string{task.Properties.OriginModelName, task.Properties.UpstreamModelName} {
+		if canonical, ok := canonicalPhaseOneVideoModel(name); ok && canonical == "magi-2-5" {
+			return true
+		}
+		if lower := strings.ToLower(strings.TrimSpace(name)); strings.HasPrefix(lower, "magi-2.5-") || strings.HasPrefix(lower, "magi-2-5-") {
+			return true
+		}
+	}
+	if bc := task.PrivateData.BillingContext; bc != nil {
+		if canonical, ok := canonicalPhaseOneVideoModel(bc.OriginModelName); ok && canonical == "magi-2-5" {
+			return true
+		}
+	}
+	return false
+}
+
+func isMagi25VideoInputTask(task *model.Task) bool {
+	if !isMagi25Task(task) || task == nil || task.PrivateData.BillingContext == nil || task.PrivateData.BillingContext.TieredSnapshot == nil {
+		return false
+	}
+	return task.PrivateData.BillingContext.TieredSnapshot.UsageFacts["input_media"] == "with_input"
+}
+
+func extractUpstreamUsageCostUSD(candidates ...map[string]any) (float64, bool) {
+	for _, m := range candidates {
+		if m == nil {
+			continue
+		}
+		costObj, ok := m["cost"].(map[string]any)
+		if !ok || costObj == nil {
+			continue
+		}
+		raw, ok := costObj["usd"]
+		if !ok || raw == nil {
+			continue
+		}
+		var val float64
+		switch t := raw.(type) {
+		case float64:
+			val = t
+		case float32:
+			val = float64(t)
+		case int:
+			val = float64(t)
+		case int64:
+			val = float64(t)
+		case json.Number:
+			parsed, err := t.Float64()
+			if err != nil {
+				return 0, false
+			}
+			val = parsed
+		case string:
+			parsed, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+			if err != nil {
+				return 0, false
+			}
+			val = parsed
+		default:
+			continue
+		}
+		if math.IsNaN(val) || math.IsInf(val, 0) || val <= 0 || val > float64(common.MaxQuota) {
+			return 0, false
+		}
+		return val, true
+	}
+	return 0, false
+}
+
 func isHappyWanTask(task *model.Task) bool {
 	if task == nil {
 		return false
@@ -1435,6 +1533,7 @@ func (a *TaskAdaptor) GetModelList() []string {
 		"seedance-2-6",
 		"seedance-2-6-flash",
 		"magi-2",
+		"magi-2-5",
 		"wan-3.0",
 		"happywan",
 		"minimax-h3",

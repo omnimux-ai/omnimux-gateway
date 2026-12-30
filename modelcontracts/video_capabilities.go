@@ -40,6 +40,7 @@ const (
 	kling45VideoRequestModel           = "kling-4-5"
 	muse20VideoRequestModel            = "muse-video-2-0"
 	magi2VideoRequestModel             = "magi-2"
+	magi25VideoRequestModel            = "magi-2-5"
 	minimaxH3VideoModel                = "minimax-h3-video"
 )
 
@@ -57,7 +58,8 @@ func isAPIMartManagedRequestModel(modelID string) bool {
 		modelID == happywanVideoRequestModel ||
 		modelID == kling45VideoRequestModel ||
 		modelID == muse20VideoRequestModel ||
-		modelID == magi2VideoRequestModel
+		modelID == magi2VideoRequestModel ||
+		modelID == magi25VideoRequestModel
 }
 
 func supportsAutoDurationNativeModel(modelID string) bool {
@@ -1512,6 +1514,16 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			}
 			enums = map[string][]string{
 				"aspect_ratio": {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
+				"resolution":   {"1080p"},
+			}
+			minDuration, maxDuration = 4, 30
+		case magi25VideoRequestModel:
+			inputLimits = map[string]int{
+				"first_frame": 1, "last_frame": 1, "reference_images": 50,
+				"reference_videos": 10, "reference_audios": 10,
+			}
+			enums = map[string][]string{
+				"aspect_ratio": {"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
 				"resolution":   {"1080p"},
 			}
 			minDuration, maxDuration = 4, 30
