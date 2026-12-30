@@ -208,12 +208,14 @@ import {
   EVOLINK_FEED,
   FALLBACK_ASPECT_RATIO,
   MODEL_SECTIONS,
+  MUSE_VIDEO_2_ITEMS_FILE,
   POSTER_RATIOS_FILE,
   REPO_ROOT,
   SKILLRY_VIDEOS_FILE,
   TOPVIEW_FEED,
   attachAspectRatios,
   collectEvolink,
+  collectMuse,
   collectSkillry,
   collectTopview,
   derivePublishedAt,
@@ -1084,12 +1086,13 @@ async function main() {
     'loomi-dir',
     'loomi-manifest',
     'skillry-file',
+    'muse-file',
   ])
   for (const arg of argv) {
     const name = arg.startsWith('--') ? arg.slice(2).split('=')[0] : null
     if (!name || !known.has(name)) {
       throw new Error(
-        `unknown argument ${arg}\nusage: bun scripts/build-inspiration-catalog.mjs [--out=DIR] [--generated-at=ISO] [--ratios=FILE] [--missing=FILE|DIR]... [--loomi-dir=DIR] [--loomi-manifest=FILE] [--skillry-file=FILE]`
+        `unknown argument ${arg}\nusage: bun scripts/build-inspiration-catalog.mjs [--out=DIR] [--generated-at=ISO] [--ratios=FILE] [--missing=FILE|DIR]... [--loomi-dir=DIR] [--loomi-manifest=FILE] [--skillry-file=FILE] [--muse-file=FILE]`
       )
     }
   }
@@ -1106,6 +1109,8 @@ async function main() {
   const skillryFile = path.resolve(
     readFlag(argv, 'skillry-file') ?? SKILLRY_VIDEOS_FILE
   )
+  const explicitMuseFile = readFlag(argv, 'muse-file')
+  const museFile = path.resolve(explicitMuseFile ?? MUSE_VIDEO_2_ITEMS_FILE)
 
   log(`catalog output: ${outDir}`)
   log(`generatedAt:    ${generatedAt}`)
@@ -1172,6 +1177,11 @@ async function main() {
   })
   const loomi = await collectLoomi(datasetDir, loomiZones, log)
   const skillry = await collectSkillry({ file: skillryFile })
+  const muse = await collectMuse({
+    file: museFile,
+    limits: CATALOG_LIMITS,
+    required: explicitMuseFile !== undefined,
+  })
 
   // How much of the Loomi poster set the (possibly still growing) ratio map
   // actually covers — the number that decides whether a re-run is worth it.
@@ -1231,6 +1241,15 @@ async function main() {
       shaped.missing = item.missing
       return shaped
     })
+    addRows(section.key, section.label, rows)
+  }
+
+  for (const section of sections) {
+    if (section.section.muse !== true) continue
+    const bucket = muse.wanted.get(section.key)
+    const rows = (bucket?.items ?? []).map((item) =>
+      shapeRow(item, item.derivedFields)
+    )
     addRows(section.key, section.label, rows)
   }
 
@@ -1359,6 +1378,11 @@ async function main() {
       id: 'skillry',
       modelled: skillry.modelled,
       dropped: sumDrops(skillry.dropped),
+    },
+    {
+      id: 'muse',
+      modelled: muse.modelled,
+      dropped: sumDrops(muse.dropped),
     },
   ].map((source) => {
     const bucket = bucketOf(source.id)
@@ -1587,6 +1611,9 @@ async function main() {
   log(
     `dropped loomi: ${JSON.stringify(loomi.dropped)} (scanned ${loomi.scanned}, modelled ${loomi.modelled})`
   )
+  log(
+    `dropped muse: ${JSON.stringify(muse.dropped)} (scanned ${muse.scanned}, modelled ${muse.modelled})`
+  )
   if (loomiRatios.status !== 'loaded') {
     log(
       `NOTE: the loomi poster-size map was ${loomiRatios.status}; re-run this build once ${ratiosFile} is complete to pick up real aspect ratios.`
@@ -1597,6 +1624,7 @@ async function main() {
   )
   log(`topview feed: ${TOPVIEW_FEED}`)
   log(`evolink feed: ${EVOLINK_FEED}`)
+  log(`muse feed: ${museFile}`)
 }
 
 main().catch((error) => {

@@ -57,6 +57,7 @@ function zone(id: string, overrides: Partial<CatalogZone> = {}): CatalogZone {
 const ALL_ZONES: CatalogZone[] = [
   zone('seedance-2.5', { count: 1933 }),
   zone('seedance-2.0', { count: 7120 }),
+  zone('muse-video-2', { count: 257 }),
   zone('wan-3.0', { count: 105 }),
   zone('gpt-image-2', { count: 29507, mediaType: 'image' }),
   zone('gpt-image-2.5', { count: 132, mediaType: 'image' }),
@@ -73,6 +74,7 @@ describe('zoneGroupOf', () => {
 
   test('maps a single-zone 专區', () => {
     expect(zoneGroupOf('nano-banana-pro')?.id).toBe('nano')
+    expect(zoneGroupOf('muse-video-2')?.id).toBe('muse')
   })
 
   test('leaves an unrecognised zone ungrouped rather than guessing', () => {
@@ -81,6 +83,8 @@ describe('zoneGroupOf', () => {
 
   test('resolves a group by id', () => {
     expect(zoneGroupById('wan30')?.zoneIds).toEqual(['wan-3.0'])
+    expect(zoneGroupById('muse')?.zoneIds).toEqual(['muse-video-2'])
+    expect(zoneGroupById('muse')?.iconName).toBe('Meta.Color')
     expect(zoneGroupById('nope')).toBeUndefined()
   })
 })
@@ -89,6 +93,7 @@ describe('groupSections', () => {
   test('emits one section per 专區 in the declared order', () => {
     expect(groupSections(ALL_ZONES).map((section) => section.key)).toEqual([
       'seedance',
+      'muse',
       'image2',
       'nano',
       'wan30',

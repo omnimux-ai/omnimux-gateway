@@ -299,6 +299,13 @@ func TestInspirationModelCategoryHygieneAndCrossLinks(t *testing.T) {
       "mediaType": "video",
       "count": 277,
       "categories": ["动效", "讲解", "3D", "交互"]
+    },
+    {
+      "id": "muse-video-2",
+      "label": "Muse Video 2",
+      "mediaType": "video",
+      "count": 257,
+      "categories": ["one-take", "r2v", "动作-武打", "mv", "muse-video-2-showcase"]
     }
   ]
 }`
@@ -352,6 +359,13 @@ func TestInspirationModelCategoryHygieneAndCrossLinks(t *testing.T) {
 			wantContains:  []string{"Motion graphics", "Explainer", "3D", "Interactive"},
 			wantAbsent:    []string{"\u00b7", "动效", "讲解", "交互", "https://omnimux.ai/pricing/claude"},
 			wantPricing:   "",
+			wantBlogGuide: "https://omnimux.ai/blog/tiktok-shop-product-video-9-shot-framework",
+		},
+		{
+			slug:          "muse-video-2",
+			wantContains:  []string{"One-take", "Multi-reference", "Martial arts action", "Music video", "Official showcase", "Model Capabilities on OmniMux"},
+			wantAbsent:    []string{"\u00b7", "动作-武打"},
+			wantPricing:   "https://omnimux.ai/pricing/muse-video-2-0",
 			wantBlogGuide: "https://omnimux.ai/blog/tiktok-shop-product-video-9-shot-framework",
 		},
 	} {

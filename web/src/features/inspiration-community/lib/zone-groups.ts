@@ -32,6 +32,7 @@ import type { CatalogZone } from './catalog'
  */
 export type ZoneGroupId =
   | 'seedance'
+  | 'muse'
   | 'image2'
   | 'nano'
   | 'wan30'
@@ -62,6 +63,12 @@ export const ZONE_GROUPS: readonly ZoneGroup[] = [
     label: 'Seedance zone',
     zoneIds: ['seedance-2.5', 'seedance-2.0'],
     iconName: 'Doubao.Color',
+  },
+  {
+    id: 'muse',
+    label: 'Muse zone',
+    zoneIds: ['muse-video-2'],
+    iconName: 'Meta.Color',
   },
   {
     id: 'image2',
