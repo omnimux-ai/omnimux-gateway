@@ -410,7 +410,15 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 		lines = append(lines, "- Framing: "+stylingFramingFragment(in.Framing)+".")
 	}
 	if viewMode != IdentityViewModePortrait {
-		lines = append(lines, "- Consistency: keep the exact same subject, face, hairstyle, outfit, and styling across every view.")
+		if viewMode != IdentityViewModeExpression4 {
+			if viewModeHasPortraitPanels(viewMode) {
+				lines = append(lines, "- Consistency: keep the exact same subject with identical facial identity and hairstyle in close-up portrait panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			} else {
+				lines = append(lines, "- Consistency: keep the exact same subject with identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			}
+		} else {
+			lines = append(lines, "- Consistency: keep the exact same subject, face, hairstyle, outfit, and styling across every view.")
+		}
 	}
 	if extra := strings.TrimSpace(in.UserPrompt); extra != "" {
 		lines = append(lines, "- Prompt: "+extra)

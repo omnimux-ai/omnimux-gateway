@@ -32,11 +32,16 @@ const VALID_UPSCALE_VIDEO_MIMES = [
 const CHARACTER_REF_SLOTS = ["front", "half", "full", "side_full"];
 const STYLING_REF_SLOTS = ["costume", "pose", "scene", "style", "accessory", "furniture", "animal", "hair"];
 const VIEW_MODE_RATIOS = {
-  portrait: ["3:4", "9:16", "1:1"],
-  expression_4: ["1:1"],
+  portrait: ["3:4", "9:16", "1:1", "16:9", "3:2", "4:3"],
+  multiview_6: ["3:2"],
+  outfit_sheet: ["3:2"],
+  grey_studio_4: ["3:2"],
+  white_grid_6: ["16:9"],
+  classic_sheet: ["4:3"],
   dual_sheet: ["16:9"],
   turnaround_3: ["16:9"],
   multiview_8: ["16:9"],
+  expression_4: ["1:1"],
 };
 const CREATE_FIELDS = {
   character: [
@@ -463,7 +468,7 @@ function createInput(kind, flags) {
     const effectiveTier = input.tier || "normal";
     const effectiveViewMode = input.view_mode || (isDesignFlow ? "dual_sheet" : "");
     if (input.aspect_ratio !== undefined) {
-      const allowed = VIEW_MODE_RATIOS[effectiveViewMode] || ["16:9", "3:4", "9:16", "1:1"];
+      const allowed = VIEW_MODE_RATIOS[effectiveViewMode] || ["3:4", "9:16", "1:1", "16:9", "3:2", "4:3"];
       if (!allowed.includes(input.aspect_ratio)) {
         throw invalid("aspect_ratio is not supported for selected view_mode", "--aspect-ratio");
       }
@@ -551,7 +556,7 @@ function createInput(kind, flags) {
     if (input.framing !== undefined && !["closeup", "half_body", "full_body"].includes(input.framing)) {
       throw invalid(`unsupported framing: ${input.framing}`, "--framing");
     }
-    if (input.aspect_ratio !== undefined && !["3:4", "9:16", "1:1", "16:9"].includes(input.aspect_ratio)) {
+    if (input.aspect_ratio !== undefined && !["3:4", "9:16", "1:1", "16:9", "3:2", "4:3"].includes(input.aspect_ratio)) {
       throw invalid(`unsupported aspect_ratio: ${input.aspect_ratio}`, "--aspect-ratio");
     }
     if (input.resolution !== undefined) {

@@ -1573,7 +1573,18 @@ func TestInfluencerCLIOptionsIncludesDesignModelsAndViewModes(t *testing.T) {
 	character := data["character"].(map[string]any)
 	assert.Equal(t, "dual_sheet", character["default_view_mode"])
 	assert.Equal(t, float64(4), character["max_reference_images"])
-	assert.Equal(t, []any{"portrait", "dual_sheet", "turnaround_3", "expression_4", "multiview_8"}, character["view_modes"])
+	assert.Equal(t, []any{
+		"portrait",
+		"multiview_6",
+		"outfit_sheet",
+		"grey_studio_4",
+		"white_grid_6",
+		"classic_sheet",
+		"dual_sheet",
+		"turnaround_3",
+		"multiview_8",
+		"expression_4",
+	}, character["view_modes"])
 	assert.Equal(t, []any{"front", "half", "full", "side_full"}, character["reference_slots"])
 	assert.Equal(t, []any{"closeup", "half_body", "full_body"}, character["framings"])
 
@@ -1700,6 +1711,43 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				checkBody: func(t *testing.T, out map[string]any) {
 					assert.Equal(t, "16:9", out["aspect_ratio"])
 					assert.Equal(t, "2K", out["resolution"])
+					assert.Contains(t, out["prompt"], "HEADLESS")
+				},
+			},
+			{
+				name: "multiview_6 defaults to 3:2 and 2K with headless bottom row",
+				payload: gin.H{
+					"request_id": "design-mv6-5b",
+					"model":      "gpt-image-2.6",
+					"view_mode":  "multiview_6",
+					"prompt":     "tailored jacket",
+				},
+				wantModel:      "gpt-image-2.6",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "3:2 6-panel character reference sheet",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "3:2", out["size"])
+					assert.Equal(t, "2k", out["resolution"])
+					assert.Contains(t, out["prompt"], "ALL HEADLESS")
+				},
+			},
+			{
+				name: "classic_sheet defaults to 4:3 and 2K with headless center row",
+				payload: gin.H{
+					"request_id": "design-cls-5c",
+					"model":      "nano-banana-3",
+					"view_mode":  "classic_sheet",
+					"prompt":     "studio coat",
+				},
+				wantModel:      "nano-banana-3",
+				wantResolution: "2K",
+				wantPath:       "/pg/images/generations",
+				wantPromptPart: "4:3 classic 3-column character sheet",
+				checkBody: func(t *testing.T, out map[string]any) {
+					assert.Equal(t, "4:3", out["aspect_ratio"])
+					assert.Equal(t, "2K", out["resolution"])
+					assert.Contains(t, out["prompt"], "ALL HEADLESS")
 				},
 			},
 			{

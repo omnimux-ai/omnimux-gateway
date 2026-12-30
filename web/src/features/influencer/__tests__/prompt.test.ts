@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPrompt,
   DEFAULT_HUMAN_REALISM_TEXTURE,
+  HEADLESS_FULL_BODY_RULE,
   NORMAL_HUMAN_PROMPT_TAIL,
   PROMPT_TAIL,
 } from '../lib/prompt'
@@ -100,6 +101,10 @@ describe('buildPrompt', () => {
         'front-facing chest-up close-up',
         'RIGHT HALF',
         'front-facing full-body standing view',
+        'HEADLESS',
+        HEADLESS_FULL_BODY_RULE,
+        'generous empty backdrop headroom',
+        'never vertically stretch',
         'same single character',
         'selected proportions',
         'red bob haircut',
@@ -109,6 +114,8 @@ describe('buildPrompt', () => {
       expect(p).not.toContain('9:16')
       expect(p).not.toContain('skin micro-texture')
       expect(p).not.toContain('high detail, sharp focus')
+      expect(p).not.toContain('without cropping')
+      expect(p).not.toContain('head-to-shoes')
       if (tier === 'normal') {
         expect(p.endsWith(NORMAL_HUMAN_PROMPT_TAIL)).toBe(true)
         expect(p).toContain('no beauty filter or artificial skin smoothing')

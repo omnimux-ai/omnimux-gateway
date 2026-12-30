@@ -61,12 +61,17 @@ function lead(tier: string): string {
   return 'Character reference of a'
 }
 
+/** Mirrors headlessFullBodyRule in service/influencer/identity_design.go — keep both in step. */
+export const HEADLESS_FULL_BODY_RULE =
+  'All full-body panels use an invisible ghost-mannequin presentation (completely headless ghost mannequin: no head, no face, no neck above collar, zero trailing hair on shoulders, chest, or back). Open necklines finish cleanly at the neck base as a flat horizontal skin-tone plane; stand or high collars stay empty hollow collars. Keep true natural unstretched body proportions at the exact scale of a full standing figure with an invisible head: leave generous empty backdrop headroom between the neck base and top panel border plus clean margin below the shoes, never vertically stretch, elongate, or zoom the body to fill the top headroom, and align shoulder lines and shoe soles evenly across full-body panels. No on-image text or panel labels.'
+
 /** Mirrors promptTail in service/influencer/rules.go — keep both in step. */
 export const PROMPT_TAIL = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
-- LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered head-to-shoes (including both hands) with clean white margins, preserving selected proportions without cropping.
-- CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
+- LEFT HALF: front-facing chest-up close-up looking at the camera (full head).
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with generous empty white headroom above the neck base and clean margin below the shoes, preserving natural selected proportions.
+- FULL-BODY RULE: ${HEADLESS_FULL_BODY_RULE}
+- CONSISTENCY: both views depict the exact same single character with identical skin tone, selected proportions, and outfit (facial identity and hairstyle shown in the left close-up only; right full-body view remains headless).`
 
 /** Mirrors defaultHumanRealismTexture in service/influencer/identity_design.go. */
 export const DEFAULT_HUMAN_REALISM_TEXTURE =

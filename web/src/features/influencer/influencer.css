@@ -2495,6 +2495,135 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--inf-surface);
 }
 
+/* Visual character-card layout selector (monochrome active ring, neutral dark surfaces) */
+.influencer-page .inf-view-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--inf-builder-space);
+}
+.influencer-page .inf-view-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inf-group-space);
+  min-width: 0;
+  padding: var(--inf-builder-space);
+  border-radius: var(--radius-card, 16px);
+  border: 1px solid var(--inf-line);
+  background: var(--inf-surface);
+  color: var(--inf-txt);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.influencer-page .inf-view-card:hover:not(:disabled) {
+  border-color: var(--inf-line-2);
+  background: var(--inf-surface-2);
+}
+.influencer-page .inf-view-card:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+.influencer-page .inf-view-card:focus-visible {
+  outline: 2px solid var(--inf-txt);
+  outline-offset: 2px;
+}
+.influencer-page .inf-view-card.inf-view-card-active {
+  background: color-mix(in srgb, var(--inf-txt) 10%, transparent);
+  border-color: var(--inf-txt);
+  box-shadow: inset 0 0 0 1px var(--inf-txt);
+}
+.influencer-page .inf-view-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: var(--inf-group-space);
+  border-radius: var(--radius-chip, 8px);
+  border: 1px solid var(--inf-line);
+  background: var(--inf-surface-2);
+  overflow: hidden;
+}
+.influencer-page .inf-view-card.inf-view-card-active .inf-view-thumb {
+  border-color: var(--inf-line-2);
+  background: var(--inf-surface);
+}
+.influencer-page .inf-view-thumb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.influencer-page .inf-view-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--inf-group-space);
+  min-width: 0;
+  padding: 0 2px; /* optical alignment inside rounded preview card */
+}
+.influencer-page .inf-view-name {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--inf-txt);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.influencer-page .inf-view-ratio {
+  flex: none;
+  padding: 0 var(--inf-group-space);
+  border-radius: 999px;
+  border: 1px solid var(--inf-line);
+  background: color-mix(in srgb, var(--inf-txt) 6%, transparent);
+  color: var(--inf-txt-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.influencer-page .inf-view-card.inf-view-card-active .inf-view-ratio {
+  border-color: var(--inf-txt);
+  background: var(--inf-txt);
+  color: var(--inf-surface);
+}
+.influencer-page .inf-view-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--inf-group-space);
+  width: 100%;
+  height: 32px;
+  border-radius: var(--radius-chip, 8px);
+  border: 1px solid var(--inf-line);
+  background: transparent;
+  color: var(--inf-txt-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.influencer-page .inf-view-expand:hover:not(:disabled) {
+  background: var(--inf-group-surface);
+  border-color: var(--inf-line-2);
+  color: var(--inf-txt);
+}
+.influencer-page .inf-view-expand:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+.influencer-page .inf-view-expand:focus-visible {
+  outline: 2px solid var(--inf-txt);
+  outline-offset: 2px;
+}
+
 /* HD upscale consolidated settings card and monochrome capsule controls */
 .influencer-page .inf-upscale-settings {
   display: flex;
