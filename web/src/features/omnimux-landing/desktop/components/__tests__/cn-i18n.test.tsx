@@ -252,18 +252,39 @@ describe('DesktopLanding language links and headings', () => {
       expect(anchor).toHaveAttribute('target', '_blank')
       expect(anchor).toHaveAttribute('rel', 'noopener noreferrer')
     }
+    const footer = document.querySelector('footer.foot') as HTMLElement
+    for (const href of [
+      'mailto:hello@omnimux.ai',
+      '/guides',
+      '/blog/zh',
+      '#download',
+    ]) {
+      const anchor = footer.querySelector(`a[href="${href}"]`)
+      expect(anchor, `footer ${href}`).not.toBeNull()
+      expect(anchor, `footer ${href} target`).not.toHaveAttribute('target')
+      expect(anchor, `footer ${href} rel`).not.toHaveAttribute('rel')
+    }
     for (const { code } of LANDING_LANGS) {
       const copy = LANDING_COPIES[code]
       expect(copy.nav.crossBorder).toBeTruthy()
-      expect(copy.nav.crossBorder).not.toContain('·')
-      expect(copy.meta.title).not.toContain('·')
-      expect(copy.footer.tagline).not.toContain('·')
+      for (const text of [
+        copy.nav.crossBorder,
+        copy.meta.title,
+        copy.hero.titleA,
+        copy.hero.titleB,
+        copy.hero.subPre,
+        copy.hero.subPost,
+        copy.footer.tagline,
+      ]) {
+        expect(text, code).not.toContain('·')
+      }
       const exploreLink = copy.footer.columns[0].links.find(
         (item) => item.href === 'https://starmiro.omnimux.ai'
       )
       expect(exploreLink?.external, `${code} footer cross-border link`).toBe(
         true
       )
+      expect(exploreLink?.label, `${code} footer label`).not.toContain('·')
     }
   })
 

@@ -70,9 +70,9 @@ const LINK_META: readonly NavLinkMeta[] = [
   { href: '#tools', key: 'tools' },
   { href: '#ext', key: 'ext', icon: 'puzzle' },
   { href: '/pricing', key: 'pricing', route: true },
-  { href: 'https://starmiro.omnimux.ai', key: 'crossBorder', external: true },
   // Rendered as a menu, not an anchor: `href` only satisfies the shared shape.
   { href: '#resources', key: 'resources' },
+  { href: 'https://starmiro.omnimux.ai', key: 'crossBorder', external: true },
 ]
 
 /**
