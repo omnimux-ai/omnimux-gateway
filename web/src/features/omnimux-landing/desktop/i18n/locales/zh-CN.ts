@@ -20,7 +20,7 @@ import { docsQuickstartUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const zhCN: LandingCopy = {
-  meta: { title: 'OmniMux 桌面端 — 发现、复刻和裂变电商爆款视频' },
+  meta: { title: 'OmniMux 桌面端 — 面向创作者与企业的 AI 内容工作室' },
   skip: '跳到正文',
 
   nav: {
@@ -30,6 +30,7 @@ export const zhCN: LandingCopy = {
     tools: '工具',
     ext: '扩展',
     pricing: '价格',
+    crossBorder: 'TikTok 跨境',
     resources: '资源',
     download: '下载公测版',
     login: '登录',
@@ -90,11 +91,12 @@ export const zhCN: LandingCopy = {
   },
 
   hero: {
-    titleA: '发现、复刻和裂变',
-    titleB: '电商爆款视频',
-    subPre: '一套内容电商系统，让商品卖点贯穿每一次出片。用',
+    titleA: '面向创作者与企业的',
+    titleB: 'AI 内容工作室',
+    subPre:
+      '一套桌面端 AI 内容工作室，让角色、场景与品牌卖点贯穿每一次出片。用',
     subHighlight: '你熟悉的 Agent',
-    subPost: '，一站式搞定广告、电商与种草视频。',
+    subPost: '，一站式搞定品牌视频、种草内容与批量创作。',
     tabsAria: '创作方式',
     tabs: { agent: 'Agent', video: '视频', image: '图片' },
     inputLabel: '描述你想做的内容',
@@ -878,7 +880,7 @@ export const zhCN: LandingCopy = {
 
   footer: {
     brand: '桌面端',
-    tagline: '发现、复刻和裂变电商爆款视频。',
+    tagline: '面向创作者与企业的 AI 内容工作室。',
     columns: [
       {
         title: '探索',
@@ -886,6 +888,11 @@ export const zhCN: LandingCopy = {
           { label: '价格', href: '/pricing' },
           { label: '灵感社区', href: '/inspiration' },
           { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
+          {
+            label: 'TikTok 跨境专题（Starmiro）',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
+          },
           { label: '下载桌面端', href: '#download' },
         ],
       },

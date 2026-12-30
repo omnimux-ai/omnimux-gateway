@@ -49,6 +49,16 @@ export function CnFooter(props: { anchorBase?: string }) {
                             ? `${anchorBase}${link.href}`
                             : link.href
                         }
+                        target={
+                          link.external && link.href.startsWith('http')
+                            ? '_blank'
+                            : undefined
+                        }
+                        rel={
+                          link.external && link.href.startsWith('http')
+                            ? 'noopener noreferrer'
+                            : undefined
+                        }
                       >
                         {link.label}
                       </a>

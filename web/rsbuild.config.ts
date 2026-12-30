@@ -63,7 +63,7 @@ export default defineConfig(({ envMode }) => {
   const seoTitle =
     process.env.VITE_SEO_TITLE ||
     env.rawPublicVars.VITE_SEO_TITLE ||
-    'OmniMux — Local AI Content Commerce Team | Product Videos'
+    'OmniMux — AI Content Studio for Creators & Enterprises'
   const brandDescription =
     process.env.VITE_BRAND_DESCRIPTION ||
     env.rawPublicVars.VITE_BRAND_DESCRIPTION ||
