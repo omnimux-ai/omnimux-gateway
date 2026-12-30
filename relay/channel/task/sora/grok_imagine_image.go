@@ -1079,6 +1079,11 @@ var (
 	}
 )
 
+// IsNanoBanana3ModelName reports whether name refers to nano-banana-3 or its upstream aliases.
+func IsNanoBanana3ModelName(name string) bool {
+	return isNanoBanana3ImageName(name)
+}
+
 func isNanoBanana3ImageName(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case nanoBanana3ImageModelName, nanoBanana3ExtUpstreamModel, nanoBanana3OfficialUpstream:

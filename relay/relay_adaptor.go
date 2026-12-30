@@ -244,6 +244,9 @@ func getTaskAdaptorForRequest(c *gin.Context, platform constant.TaskPlatform) (c
 		}
 		_, endpointPinned := c.Get(pluginruntime.ContextKeyPinnedEndpoint)
 		if !endpointPinned && tasksora.IsAsyncImageModel(originModel) {
+			if tasksora.IsNanoBanana3ModelName(originModel) {
+				return tasksora.ImageTaskPlatformV1, &tasksora.TaskAdaptor{}
+			}
 			if value, exists := c.Get("influencer_image_inputs"); exists && originModel == "gpt-image-2.5-sunburst" {
 				if inputs, valid := value.(*model.GenerationImageInputs); valid && inputs != nil && inputs.Version == 1 {
 					return tasksora.ImageTaskPlatformV1, &tasksora.TaskAdaptor{}
