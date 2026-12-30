@@ -28,6 +28,8 @@ const KLING45_OPENAI_DECODER = "kling45-openai-decoder";
 const KLING45_FIXED_RESOLUTION_MODELS = {
   "kling-v4.5-j-480p": "480p",
   "kling-v4.5-j-1080p": "1080p",
+  "kling-4.5-480p": "480p",
+  "kling-4.5-1080p": "1080p",
 };
 const KLING45_UNIFIED_MODELS = ["kling-4.5"];
 const KLING45_FIXED_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];

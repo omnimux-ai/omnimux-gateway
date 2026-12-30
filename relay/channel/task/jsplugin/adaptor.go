@@ -302,7 +302,7 @@ func (a *TaskAdaptor) isUnpinnedSeedanceFlashRequest(info *relaycommon.RelayInfo
 			"wan-3.0", "wan3.0",
 			"wan3.0-video-480p", "wan3.0-video-720p", "wan3.0-video-1080p",
 			"wan30-720p", "wan30-1080p-fast",
-			"kling-4-5", "kling-4.5", "kling-v4.5-j-480p", "kling-v4.5-j-1080p",
+			"kling-4-5", "kling-4.5", "kling-v4.5-j-480p", "kling-v4.5-j-1080p", "kling-4.5-480p", "kling-4.5-1080p",
 			"muse-video-2-0", "muse-video-2.0", "muse-2.0-m9-720p":
 			return true
 		}
