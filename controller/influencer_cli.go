@@ -865,6 +865,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		"availability":     gin.H{"character": imageAvailable || anyNewTextAvailable, "reference_image": referenceAvailable || anyNewRefAvailable, "multiview": referenceAvailable, "styling": stylingAvailable, "style_extract": styleExtractAvailable, "image_upscale": imageUpscaleAvailable, "video_upscale": videoUpscaleAvailable},
 		"character": gin.H{
 			"types":                surfacePolicy.AllowedCharacterTypes,
+			"default_model":        influencerDefaultDesignImageModel,
 			"aspect_ratio":         "16:9",
 			"aspect_ratios":        []string{"16:9", "3:4", "9:16", "1:1"},
 			"max_brief_characters": 4000,

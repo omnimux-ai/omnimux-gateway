@@ -281,10 +281,12 @@ describe('InfluencerWorkbench HD upscale tab', () => {
 
     await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
 
-    // nano-banana-3 (Detail enhance) exposes Resolution (2K/4K/8K) and Format (PNG/JPEG).
-    expect(
-      screen.getByRole('radio', { name: 'Detail enhance' })
-    ).toBeInTheDocument()
+    // Default image upscale model is volc-image-upscale (2x sharpen).
+    const sharpenRadio = screen.getByRole('radio', { name: '2x sharpen' })
+    expect(sharpenRadio).toHaveAttribute('aria-checked', 'true')
+
+    // Switch to nano-banana-3 (Detail enhance) to expose Resolution (2K/4K/8K), Format (PNG/JPEG), and multi-image.
+    await user.click(screen.getByRole('radio', { name: 'Detail enhance' }))
     expect(
       screen.getByRole('radiogroup', { name: 'Resolution' })
     ).toBeInTheDocument()
@@ -308,8 +310,7 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     )
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(2)
 
-    // Switch to volc-image-upscale (2x sharpen): trims to 1 image, hides Resolution/Format and omits read-only Output scale echo.
-    const sharpenRadio = screen.getByRole('radio', { name: '2x sharpen' })
+    // Switch back to volc-image-upscale (2x sharpen): trims to 1 image, hides Resolution/Format and omits read-only Output scale echo.
     expect(sharpenRadio).toHaveTextContent(/^2x sharpen$/)
     await user.click(sharpenRadio)
     expect(screen.getByText('Quality settings')).toBeInTheDocument()
@@ -660,10 +661,8 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
     expect(post.mock.calls[0][1]).toEqual({
       media_type: 'image',
-      model: 'nano-banana-3',
+      model: 'volc-image-upscale',
       source_task_id: 'sheet-source-1',
-      resolution: '2K',
-      output_format: 'png',
     })
 
     // 2. Open video upscale history card and click Regenerate to restore Standard HD + limit + FPS + Scene + Style.
@@ -985,13 +984,13 @@ describe('InfluencerWorkbench HD upscale tab', () => {
     const firstRender = renderWorkbench()
 
     await user.click(await screen.findByRole('radio', { name: 'HD upscale' }))
-    const startBtn = screen.getByRole('button', { name: 'Start upscale' })
-    // Default model nano-banana-3 has no billing_quote -> omits credits.
-    expect(within(startBtn).queryByText(/✦/)).not.toBeInTheDocument()
-
-    // Switch to 2x sharpen (volc-image-upscale) -> shows ✦ 0.0088.
-    await user.click(screen.getByRole('radio', { name: '2x sharpen' }))
+    const startBtn = screen.getByRole('button', { name: /Start upscale/ })
+    // Default model volc-image-upscale (2x sharpen) shows ✦ 0.0088.
     expect(await screen.findByText('✦ 0.0088')).toBeInTheDocument()
+
+    // Switch to Detail enhance (nano-banana-3) with no billing_quote -> omits credits.
+    await user.click(screen.getByRole('radio', { name: 'Detail enhance' }))
+    expect(within(startBtn).queryByText(/✦/)).not.toBeInTheDocument()
 
     // Switch to Video upscale without video duration -> omits credits cleanly.
     await user.click(screen.getByRole('radio', { name: 'Video upscale' }))

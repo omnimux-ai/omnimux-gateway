@@ -592,7 +592,13 @@ function createInput(kind, flags) {
       for (const bad of ["video_url", "resolution_limit", "fps", "bitrate_level", "bitrate", "scene", "enhance_style"]) {
         if (input[bad] !== undefined) throw invalid(`${bad} is not allowed when media_type is image`, `--${bad.replaceAll("_", "-")}`);
       }
-      input.model ??= "nano-banana-3";
+      if (input.model === undefined) {
+        const needsNanoBanana3 =
+          input.resolution !== undefined ||
+          input.output_format !== undefined ||
+          (Array.isArray(input.image_urls) && input.image_urls.length > 1);
+        input.model = needsNanoBanana3 ? "nano-banana-3" : "volc-image-upscale";
+      }
       if (!["nano-banana-3", "volc-image-upscale"].includes(input.model)) {
         throw invalid(`unsupported image upscale model: ${input.model}`, "--model");
       }

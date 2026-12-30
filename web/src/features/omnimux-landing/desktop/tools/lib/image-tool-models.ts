@@ -42,13 +42,13 @@ const PRICING_ENDPOINT = '/api/pricing'
 
 const PREFERRED_IMAGE_MODEL_ORDER = [
   'gpt-image-2.6',
+  'seedream-5-5',
+  'mj-v8-2',
   'nano-banana-3',
   'nano-banana-2-lite',
   'nano-banana-2',
   'nano-banana-pro',
   'nano-banana-2-1',
-  'seedream-5-5',
-  'mj-v8-2',
 ] as const
 
 export interface LiveImageCatalog {
