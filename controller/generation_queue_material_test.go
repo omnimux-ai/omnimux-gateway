@@ -63,8 +63,8 @@ func (r generationMaterialReader) Read(p []byte) (int, error) {
 
 func generationMaterialStore(t *testing.T) *generationMaterialStorage {
 	t.Helper()
-	t.Setenv("FILE_PUBLIC_BASE_URL", "https://8.8.8.8")
 	previous := storage.GetStorageDriver()
+	t.Setenv("FILE_PUBLIC_BASE_URL", "https://8.8.8.8")
 	driver := &generationMaterialStorage{StorageDriver: storage.NewLocalStorageDriver(t.TempDir())}
 	storage.SetGlobalDriver(driver)
 	t.Cleanup(func() { storage.SetGlobalDriver(previous) })

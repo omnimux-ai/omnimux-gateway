@@ -1583,4 +1583,66 @@ func TestResearchVideoAppBillingSurfaceRouting(t *testing.T) {
 		require.Equal(t, http.StatusPaymentRequired, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), "insufficient_balance")
 	})
+
+	t.Run("ios_app_fallback_charges_gateway_wallet", func(t *testing.T) {
+		restoreFallback := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+			Enabled:                    true,
+			AllowGatewayWalletFallback: true,
+		})
+		t.Cleanup(restoreFallback)
+
+		engine, user, grantedPAT, _ := setupResearchControllerFixture(
+			t,
+			func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusNotFound,
+					Header:     http.Header{"Content-Type": []string{"text/plain"}},
+					Body:       io.NopCloser(strings.NewReader("unused")),
+				}, nil
+			},
+			func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body: io.NopCloser(strings.NewReader(`{
+						"code": 0,
+						"data": {
+							"aweme_detail": {
+								"aweme_id": "7717150431624957210",
+								"desc": "fallback test",
+								"video": {"play_addr": {"url_list": ["https://v26-web.douyinvod.com/clip.mp4"]}}
+							}
+						}
+					}`)),
+				}, nil
+			},
+		)
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", 500_000).Error)
+		require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+			UserID:         user.Id,
+			PermanentQuota: 0,
+			UpdatedAt:      time.Now().Unix(),
+		}).Error)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/research/v1/video", strings.NewReader(videoBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+grantedPAT)
+		req.Header.Set("X-Client-Surface", "ios")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var reloadedUser model.User
+		require.NoError(t, model.DB.First(&reloadedUser, user.Id).Error)
+		assert.Equal(t, int(500_000-upstreamUnitQuota), reloadedUser.Quota)
+
+		var w model.AppCreditWallet
+		require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&w).Error)
+		assert.Equal(t, int64(0), w.PermanentQuota)
+
+		var resv model.AppQuotaReservation
+		require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&resv).Error)
+		assert.Equal(t, model.AppReservationStatusSettled, resv.Status)
+	})
 }
