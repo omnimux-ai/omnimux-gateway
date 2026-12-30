@@ -193,7 +193,7 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 		sec = defaultVideoSeconds
 	} else if isHappyWan && (sec < 2 || sec > happywanMaxDurationSeconds) {
 		return nil, false, fmt.Errorf("duration must be -1 or an integer from 2 to %d for %s", happywanMaxDurationSeconds, modelName)
-	} else if hasCanonical && canonical == "magi-2" && (sec < 4 || sec > 30) {
+	} else if hasCanonical && (canonical == "magi-2" || canonical == "magi-2-5") && (sec < 4 || sec > 30) {
 		return nil, false, fmt.Errorf("duration must be an integer from 4 to 30 for %s", modelName)
 	} else if hasCanonical && canonical == "kling-4-5" && (sec < 3 || sec > 45) {
 		return nil, false, fmt.Errorf("duration must be an integer from 3 to 45 for %s", modelName)
@@ -202,6 +202,8 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 	}
 	if isHappyWan && hasVideoInput(raw) {
 		sec += happywanMaxDurationSeconds
+		autoDuration = true
+	} else if hasCanonical && canonical == "magi-2-5" && hasVideoInput(raw) {
 		autoDuration = true
 	}
 	if sec > relaycommon.MaxTaskDurationSeconds {
@@ -339,6 +341,8 @@ func resolveTierRatio(modelName string, raw map[string]any) (float64, error) {
 		return seedanceTierRatio(seedance20MiniRates, "480p", raw, false, false)
 	case strings.Contains(m, "seedance-2-0") || strings.Contains(m, "seedance-2.0") || strings.Contains(m, "doubao-seedance-2.0"):
 		return seedanceTierRatio(seedance20Rates, "480p", raw, false, false)
+	case strings.Contains(m, "magi-2-5") || strings.Contains(m, "magi-2.5"):
+		return magi2TierRatio(raw)
 	case strings.Contains(m, "magi-2"):
 		return magi2TierRatio(raw)
 	case strings.Contains(m, "kling-v2-6") || strings.Contains(m, "kling-v2.6"):
@@ -391,6 +395,13 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 	}
 
 	switch {
+	case matchFamily("magi-2-5", "magi-2.5"):
+		if res != "" && res != "1080p" {
+			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
+		}
+		facts["input_media"] = inputLabel(true)
+		facts["stage"] = "estimate"
+		facts["credits"] = float64(0)
 	case matchFamily("magi-2"):
 		// Single 1080p tier; seconds alone drives billing.
 	case matchFamily("seedance-2-6-flash", "seedance-2.6-flash"):

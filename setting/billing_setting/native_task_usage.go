@@ -162,6 +162,36 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	}
 
 	// Video per-second models.
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds":     videoSecondsField(),
+			"input_media": inputMediaEnumField(),
+			"stage": {
+				Enum: []string{"estimate", "settled"},
+				Description: jsplugin.LocalizedText{
+					"en": "Billing stage",
+					"zh": "计费阶段",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"estimate": {"en": "Pre-charge estimate", "zh": "提交预扣"},
+					"settled":  {"en": "Completion settlement", "zh": "完成结算"},
+				},
+			},
+			"credits": {
+				Type: "number",
+				Unit: "credit",
+				Description: jsplugin.LocalizedText{
+					"en": "Upstream cost unit price",
+					"zh": "上游成本单价",
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "1080p 5s", Facts: map[string]any{"seconds": 5, "input_media": "none", "stage": "estimate", "credits": 0}},
+			{Label: "1080p 5s (video ref pre-charge)", Facts: map[string]any{"seconds": 5, "input_media": "with_input", "stage": "estimate", "credits": 0}},
+			{Label: "1080p 5s (video ref settled)", Facts: map[string]any{"seconds": 5, "input_media": "with_input", "stage": "settled", "credits": 0.806}},
+		},
+	}, "magi-2-5", "magi-2.5")
 	register(flatVideoSecondsSpec(),
 		"magi-2",
 		"minimax-h3",

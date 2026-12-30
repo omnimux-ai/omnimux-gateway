@@ -630,6 +630,51 @@ func TestPhaseOneVideoContracts_Magi2AndSeedance25FlashBoundaries(t *testing.T) 
 		})
 	}
 
+	// MAGI-2.5 accepts auto aspect ratio, 20000 runes (<=60000 bytes), and 50/10/10 references.
+	fiftyImages := make([]any, 50)
+	for i := range fiftyImages {
+		fiftyImages[i] = fmt.Sprintf("https://cdn.example.com/%d.png", i)
+	}
+	fiftyOneImages := append(append([]any{}, fiftyImages...), "https://cdn.example.com/50.png")
+	elevenVideos := make([]any, 11)
+	elevenAudios := make([]any, 11)
+	for i := range elevenVideos {
+		elevenVideos[i] = fmt.Sprintf("https://cdn.example.com/%d.mp4", i)
+		elevenAudios[i] = fmt.Sprintf("https://cdn.example.com/%d.mp3", i)
+	}
+	_, errM25 := validatePhaseOneVideoRequest("magi-2-5", request(opVideoMultiRef, map[string]any{
+		"prompt":       strings.Repeat("a", 20000),
+		"aspect_ratio": "auto",
+		"duration":     4,
+		"resolution":   "1080p",
+		"image_urls":   fiftyImages,
+		"video_urls":   elevenVideos[:10],
+		"audio_urls":   elevenAudios[:10],
+	}))
+	require.NoError(t, errM25)
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"magi-2-5 720p rejected", request(opTextToVideo, map[string]any{"prompt": "city", "resolution": "720p"}), "resolution"},
+		{"magi-2-5 duration 3 rejected", request(opTextToVideo, map[string]any{"prompt": "city", "duration": 3}), "duration"},
+		{"magi-2-5 auto duration rejected", request(opTextToVideo, map[string]any{"prompt": "city", "duration": -1}), "duration"},
+		{"magi-2-5 prompt >20000 runes", request(opTextToVideo, map[string]any{"prompt": strings.Repeat("a", 20001)}), "20000"},
+		{"magi-2-5 prompt >60000 bytes", request(opTextToVideo, map[string]any{"prompt": strings.Repeat("😀", 15001)}), "60000 bytes"},
+		{"magi-2-5 >50 images rejected", request(opVideoMultiRef, map[string]any{"prompt": "ref", "image_urls": fiftyOneImages}), "50 reference images"},
+		{"magi-2-5 >10 videos rejected", request(opVideoMultiRef, map[string]any{"prompt": "ref", "video_urls": elevenVideos}), "10 reference videos"},
+		{"magi-2-5 >10 audios rejected", request(opVideoMultiRef, map[string]any{"prompt": "ref", "audio_urls": elevenAudios}), "10 reference audios"},
+		{"magi-2-5 seed rejected", request(opTextToVideo, map[string]any{"prompt": "city", "seed": 42}), "seed"},
+		{"magi-2-5 http image rejected", request(opVideoMultiRef, map[string]any{"prompt": "ref", "image_urls": []any{"http://cdn.example.com/a.png"}}), "HTTPS"},
+		{"magi-2-5 empty prompt on first_frame rejected", request(opFirstFrame, map[string]any{"image_with_roles": []any{roleImage("first")}}), "prompt is required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := validatePhaseOneVideoRequest("magi-2-5", tc.body)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
 	// Seedance 2.5 Flash rejects 1080p/4k, >10 images, >5 videos, >5 audios, draft, and non-adaptive first_frame.
 	elevenImages := make([]any, 11)
 	for i := range elevenImages {
@@ -683,6 +728,7 @@ func TestPublishedExecutableOperationsMatchAPIMartContract(t *testing.T) {
 		"seedance-2-5":           {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
 		"seedance-2-5-flash":     {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"magi-2":                 {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
+		"magi-2-5":               {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef},
 		"wan-3.0":                {opTextToVideo, opFirstFrame, opFirstLastFrame, opVideoMultiRef, opDocumentToVideo, opWebpageToVideo},
 		"happywan":               {opTextToVideo, opFirstFrame, opEndFrame, opFirstLastFrame, opVideoMultiRef, opVideoEdit, opVideoExtend},
 		"minimax-h3":             {opTextToVideo, opFirstFrame, opEndFrame, opFirstLastFrame, opVideoMultiRef},

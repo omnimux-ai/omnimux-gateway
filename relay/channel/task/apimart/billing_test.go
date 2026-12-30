@@ -158,6 +158,36 @@ func TestEstimateVideoBilling_Seedance25FlashAndMagi2(t *testing.T) {
 	require.Error(t, err)
 	_, err = estimateVideoBilling("magi-2", map[string]any{"duration": 31})
 	require.Error(t, err)
+
+	// MAGI-2.5 bills flat at 1080p without video input and marks AutoDurationBilling with video input.
+	rMagi25Plain, autoPlain, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "magi-2-5", "magi-2.5-text-to-video", map[string]any{"duration": 4, "resolution": "1080p"})
+	require.NoError(t, err)
+	assert.False(t, autoPlain)
+	assert.Equal(t, map[string]float64{"seconds": 4}, rMagi25Plain)
+	factsPlain, err := extractVideoUsageFacts("magi-2-5", "magi-2.5-text-to-video", map[string]any{"duration": 4, "resolution": "1080p"}, 4)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(4), "input_media": "none", "stage": "estimate", "credits": float64(0)}, factsPlain)
+
+	rMagi25Ref, autoRef, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "magi-2-5", "magi-2.5-reference-to-video", map[string]any{
+		"duration":   4,
+		"resolution": "1080p",
+		"video_urls": []string{"https://cdn.example.com/ref.mp4"},
+	})
+	require.NoError(t, err)
+	assert.True(t, autoRef)
+	assert.Equal(t, map[string]float64{"seconds": 4}, rMagi25Ref)
+	factsRef, err := extractVideoUsageFacts("magi-2-5", "magi-2.5-reference-to-video", map[string]any{
+		"duration":   4,
+		"resolution": "1080p",
+		"video_urls": []string{"https://cdn.example.com/ref.mp4"},
+	}, 4)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(4), "input_media": "with_input", "stage": "estimate", "credits": float64(0)}, factsRef)
+
+	_, _, err = estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "magi-2-5", "magi-2.5-text-to-video", map[string]any{"duration": 3})
+	require.Error(t, err)
+	_, _, err = estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "magi-2-5", "magi-2.5-text-to-video", map[string]any{"duration": 4, "quality": "720p"})
+	require.Error(t, err)
 }
 
 func TestEstimateVideoBilling_AspectSizeIsNotMisreadAsResolution(t *testing.T) {

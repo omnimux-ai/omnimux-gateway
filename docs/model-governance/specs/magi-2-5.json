@@ -1,0 +1,154 @@
+{
+  "model_id": "magi-2-5",
+  "display_name": "Magi 2.5",
+  "family": "video",
+  "vendor": "Sand AI",
+  "vendor_model_id": "magi-2.5",
+  "capability": "视频生成（文生视频 / 图生视频-首帧、首尾帧 / 全模态参考生视频，1080p 原生同步音画）",
+  "operations": [
+    "text_to_video",
+    "image_to_video",
+    "first_last_frame_to_video",
+    "reference_to_video"
+  ],
+  "gateway": {
+    "profile": "apimart_video",
+    "operations": [
+      "text_to_video",
+      "first_frame",
+      "first_last_frame",
+      "video_multi_ref"
+    ],
+    "mode_kinds": {
+      "text_to_video": "text_to_video",
+      "first_frame": "first_frame",
+      "first_last_frame": "first_last_frame",
+      "video_multi_ref": "multimodal_reference"
+    },
+    "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 magi-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref"
+  },
+  "status": "partial",
+  "basis": "line_restricted",
+  "service_notes": "输出 1080p 原生音画视频（支持 generate_audio 开关），支持 4–30 秒整数时长、auto 与 6 种显式宽高比（16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9）、最多 50 张参考图 / 10 段参考视频 / 10 段参考音频，提示词必填且上限 20000 字符 / 60000 字节。无视频参考请求按输出时长计费（基准 0.12 USD/秒）；含视频参考请求包含输入参考视频时长计费（提交时按输入 30 秒上限预扣，完成后按实际用量结算并退还差额）。一期暂不开放独立的 video_edit 与 video_extend 操作。",
+  "checked_at": "2026-12-30",
+  "sources": [
+    {
+      "claim": "Sand AI 首页官方发布摘要确认 MAGI-2.5 支持单次最长 30 秒原生 1080P 音画视频生成、多模态参考与视频编辑",
+      "url": "https://sand.ai/",
+      "quote": "MAGI-2.5 possesses world-class video generation capabilities, excelling in areas such as high-precision instruction following, complex composition, spatiotemporal consistency, and long-video stability. It supports the generation of up to 30 seconds of native 1080P audio-video content in a single pass, and offers advanced features including multimodal referencing, precise editing, and autonomous camera planning.",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 magi-2-5 允许 text_to_video / first_frame / first_last_frame / video_multi_ref",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "\"magi-2-5\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t},",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 对 magi-2-5 的多模态参考上限为最多 50 张图片、10 段视频、10 段音频",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "case \"magi-2-5\":\n\t\tif referenceImageCount > 50 || len(media.videos) > 10 || len(media.audios) > 10 {\n\t\t\treturn fmt.Errorf(\"MAGI-2.5 accepts at most 50 reference images, 10 reference videos, and 10 reference audios\")\n\t\t}",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 对 magi-2-5 的提示词上限为 20000 Unicode 字符且不超过 60000 字节",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "case \"magi-2-5\":\n\t\tif length > 20000 || len(prompt) > 60000 {\n\t\t\treturn fmt.Errorf(\"prompt exceeds 20000 Unicode characters or 60000 bytes for magi-2-5\")\n\t\t}",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "网关执行档案：video_contract.go 对 magi-2-5 限定输出时长为 4–30 秒整数（不支持自动时长 -1）、仅 1080p 与 auto 加 6 种显式比例",
+      "url": "repo:relay/channel/task/apimart/video_contract.go",
+      "quote": "if err := validateDuration(out, 4, 30, false); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := validateEnum(out, \"resolution\", []string{\"1080p\"}, true); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := validateEnum(out, \"aspect_ratio\", []string{\"auto\", \"16:9\", \"9:16\", \"1:1\", \"4:3\", \"3:4\", \"21:9\"}, false); err != nil {\n\t\t\treturn err\n\t\t}",
+      "retrieved_at": "2026-12-30"
+    }
+  ],
+  "notes": "Sand AI MAGI-2.5 官方模型名 magi-2.5，对外公开 ID 遵循媒体家族连字符规范使用 magi-2-5。仅支持 1080p 单档分辨率与 4–30 秒整数时长，不支持自动时长 -1 与 seed；支持 auto 及 6 种显式宽高比。与 MAGI-2 不同，含视频参考请求会将输入参考视频时长计入成本，因此网关将无视频参考与含视频参考拆分为独立计费档位：含视频参考提交时按 30 秒输入上限预扣，任务完成后按实际用量结算并退还多余预扣。独立 video_edit / video_extend 接口一期暂不开放。",
+  "reference_images": {
+    "max": 50,
+    "min": 0,
+    "max_bytes_each": null,
+    "source_claim": "网关执行档案：video_contract.go 限定参考图片最多 50 张；单文件字节上限与格式白名单尚未由厂商独立文档页发布"
+  },
+  "reference_videos": {
+    "max": 10,
+    "min": 0,
+    "max_bytes_each": null,
+    "max_seconds_each": null,
+    "source_claim": "网关执行档案：video_contract.go 限定参考视频最多 10 段；单段大小、时长与格式白名单尚未由厂商独立文档页发布"
+  },
+  "reference_audios": {
+    "max": 10,
+    "min": 0,
+    "max_bytes_each": null,
+    "max_seconds_each": null,
+    "source_claim": "网关执行档案：video_contract.go 限定参考音频最多 10 段；单段大小、时长与格式白名单尚未由厂商独立文档页发布"
+  },
+  "durations_seconds": {
+    "min": 4,
+    "max": 30
+  },
+  "resolutions": [
+    "1080p"
+  ],
+  "aspect_ratios": [
+    "auto",
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+  ],
+  "audio_supported": true,
+  "prompt_max_chars": 20000,
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "1080p"
+      ],
+      "default": "1080p",
+      "fixed": "1080p"
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "default": "auto"
+    },
+    {
+      "name": "generate_audio",
+      "type": "boolean"
+    }
+  ],
+  "unknowns": [
+    "参考图片、参考视频与参考音频的单文件字节上限、时长上限及完整 MIME 格式列表：Sand AI 官方 API 文档页当前仅列出 magi-2，尚未单独发布 magi-2.5 资产规范页。",
+    "输出视频帧率及默认音频开关行为：Sand AI 官方首页仅确认原生 1080P 音画生成，尚未单独发布 magi-2.5 参数参考页。",
+    "输出音频采样率、声道布局与编码规格：官方未公布。",
+    "输出容器格式：默认输出 MP4，未提供可切换的 output_format 参数。",
+    "独立 video_edit 与 video_extend 接口：官方发布页提及编辑能力，当前一期网关暂未开放。"
+  ],
+  "billing": {
+    "unit": "per_second",
+    "unit_label": {
+      "zh": "每秒",
+      "en": "per second"
+    },
+    "pricing_basis": "duration_seconds",
+    "unit_price_usd": 0.12,
+    "notes": {
+      "zh": "无视频参考时按输出时长计费，1080p 单档现行基准单价 0.12 USD/秒（含原生同步音轨不另加价）；含视频参考请求包含输入参考视频时长计费，提交时按输入 30 秒上限预扣，完成后按实际用量结算并退还差额。实际费用受分组和会员倍率影响，以平台提交前报价为准。",
+      "en": "Requests without reference videos are billed per output second at 0.12 USD/s for 1080p with synchronized audio included at no extra charge. Requests with reference videos also bill input video duration; the platform pre-authorizes up to the 30s input cap at submission and settles against actual usage upon completion, refunding any unused balance. Final pricing includes group and membership multipliers; use the platform quote before submission."
+    }
+  }
+}

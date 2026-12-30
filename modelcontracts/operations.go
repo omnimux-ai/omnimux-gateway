@@ -223,6 +223,9 @@ var apimartVideoOperations = map[string][]string{
 	"magi-2": {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 	},
+	magi25VideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+	},
 	"wan-3.0": {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 		operationDocumentToVideo, operationWebpageToVideo,

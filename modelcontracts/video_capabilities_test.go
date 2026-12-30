@@ -963,6 +963,14 @@ func TestVideoCapabilitiesMagi2AndSeedance20Rules(t *testing.T) {
 				{"id":"video_multi_ref"}
 			]}
 		],
+		"magi-2-5":[
+			{"channel_id":303,"channel_type":%d,"profile":"apimart_video","upstream_model":"magi-2.5-text-to-video","base_url":"https://example.com/native","evidence":"e","operations":[
+				{"id":"text_to_video"},
+				{"id":"first_frame"},
+				{"id":"first_last_frame"},
+				{"id":"video_multi_ref"}
+			]}
+		],
 		"seedance-2-0":[
 			{"channel_id":302,"channel_type":%d,"profile":"apimart_video","upstream_model":"seedance-2.0","base_url":"https://example.com/native","evidence":"e","operations":[
 				{"id":"text_to_video"},
@@ -971,12 +979,31 @@ func TestVideoCapabilitiesMagi2AndSeedance20Rules(t *testing.T) {
 				{"id":"video_multi_ref"}
 			]}
 		]
-	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart)
+	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart)
 
 	rules, err := ReadVideoCapabilities(strings.NewReader(doc))
 	require.NoError(t, err)
 	assert.Equal(t, "magi-2", rules.NativeRequestModel("magi-2"))
+	assert.Equal(t, "magi-2-5", rules.NativeRequestModel("magi-2-5"))
 	assert.Equal(t, "seedance-2-0", rules.NativeRequestModel("seedance-2-0"))
+	assert.True(t, rules.Accepts("magi-2-5", 303, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 50, "reference_videos": 10, "reference_audios": 10},
+		Parameters: map[string]any{"resolution": "1080p", "duration": 10, "aspect_ratio": "auto"},
+	}))
+	assert.False(t, rules.Accepts("magi-2-5", 303, VideoRequest{
+		Operation:  "video_multi_ref",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1, "reference_images": 51},
+		Parameters: map[string]any{"resolution": "1080p", "duration": 10},
+	}))
+	assert.False(t, rules.Accepts("magi-2-5", 303, VideoRequest{
+		Operation:  "text_to_video",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{"resolution": "720p", "duration": 10},
+	}))
 	assert.True(t, rules.Accepts("magi-2", 301, VideoRequest{
 		Operation:  "text_to_video",
 		Protocol:   VideoProtocolGenerations,
