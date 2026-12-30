@@ -412,7 +412,24 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 		}
 	}
 	var facts map[string]any
+	var preExtractedFacts map[string]any
+	hasPreExtractedFacts := false
 	var err error
+	if sora.IsNanoBanana3Model(info) {
+		if validatedProvider, ok := adaptor.(channel.TaskValidatedUsageFactsProvider); ok {
+			preExtractedFacts, err = validatedProvider.ExtractUsageFactsValidated(c, info)
+			if err != nil {
+				return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
+			}
+			hasPreExtractedFacts = true
+			if mode, _ := preExtractedFacts["mode"].(string); mode == "layer_decomposition" {
+				usedKeys := billingexpr.UsedUsageKeys(exprStr)
+				if !usedKeys["mode"] || !usedKeys["stage"] || !usedKeys["credits"] {
+					return "", nil, service.TaskErrorWrapper(fmt.Errorf("task model %s layer_decomposition pricing is not configured", modelName), "model_price_error", http.StatusBadRequest)
+				}
+			}
+		}
+	}
 	requestInput := billingexpr.RequestInput{}
 	if requestScopedFixed {
 		requestInput, err = helper.ResolveTaskBillingRequestInput(c, info, exprStr)
@@ -420,7 +437,9 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 			return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
 		}
 	} else {
-		if validatedProvider, ok := adaptor.(channel.TaskValidatedUsageFactsProvider); ok {
+		if hasPreExtractedFacts {
+			facts = preExtractedFacts
+		} else if validatedProvider, ok := adaptor.(channel.TaskValidatedUsageFactsProvider); ok {
 			facts, err = validatedProvider.ExtractUsageFactsValidated(c, info)
 			if err != nil {
 				return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
@@ -807,14 +826,62 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 	}
 
 	// 通用 TaskDto 格式
+	taskDto := TaskModel2Dto(originTask)
+	if originTask.Status == model.TaskStatusSuccess && originTask.ResultRetrievable() && !relayTaskHasPluginExecution(originTask) && originTask.IsImageTask() {
+		if urls := originTask.GetRawUpstreamURLs(); len(urls) > 1 {
+			limit := min(len(urls), 64)
+			artifacts := make([]dto.TaskArtifactDto, 0, limit)
+			for i := range limit {
+				key := "image"
+				if i > 0 {
+					key = fmt.Sprintf("image-%d", i+1)
+				}
+				contentURL, buildErr := service.BuildTaskArtifactContentURL(originTask.TaskID, key)
+				if buildErr != nil {
+					artifacts = nil
+					break
+				}
+				mimeType := "image/png"
+				lowerURL := strings.ToLower(urls[i])
+				pathPart, _, _ := strings.Cut(lowerURL, "?")
+				pathPart, _, _ = strings.Cut(pathPart, "#")
+				switch {
+				case strings.HasSuffix(pathPart, ".jpg"), strings.HasSuffix(pathPart, ".jpeg"):
+					mimeType = "image/jpeg"
+				case strings.HasSuffix(pathPart, ".webp"):
+					mimeType = "image/webp"
+				case strings.HasSuffix(pathPart, ".gif"):
+					mimeType = "image/gif"
+				case strings.HasSuffix(pathPart, ".avif"):
+					mimeType = "image/avif"
+				}
+				artifacts = append(artifacts, dto.TaskArtifactDto{
+					Key:        key,
+					Type:       "image",
+					MimeType:   mimeType,
+					ContentURL: contentURL,
+				})
+			}
+			if len(artifacts) > 0 {
+				taskDto.Artifacts = artifacts
+			}
+		}
+	}
 	respBody, err = common.Marshal(dto.TaskResponse[any]{
 		Code: "success",
-		Data: TaskModel2Dto(originTask),
+		Data: taskDto,
 	})
 	if err != nil {
 		taskResp = service.TaskErrorWrapper(err, "marshal_response_failed", http.StatusInternalServerError)
 	}
 	return
+}
+
+func relayTaskHasPluginExecution(task *model.Task) bool {
+	return task != nil &&
+		task.PrivateData.Execution != nil &&
+		task.PrivateData.Execution.TaskPlugin != nil &&
+		strings.TrimSpace(task.PrivateData.Execution.TaskPlugin.Key) != ""
 }
 
 // tryRealtimeFetch 尝试从上游实时拉取 Gemini/Vertex 任务状态。

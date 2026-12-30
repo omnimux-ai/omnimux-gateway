@@ -1,13 +1,17 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -414,11 +418,14 @@ func TestDashboardTaskArtifactsReturnsImageArtifactForNonPluginImageTask(t *test
 }
 
 func TestLegacyImageArtifactContentUsesGetRawUpstreamURL(t *testing.T) {
+	var pngBuf bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuf, image.NewNRGBA(image.Rect(0, 0, 1, 1))))
+	validPNG := pngBuf.Bytes()
 	task := setupGenericTaskTest(t)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("fake-png-bytes"))
+		_, _ = w.Write(validPNG)
 	}))
 	defer upstream.Close()
 	allowPrivateTaskMediaTest(t)
@@ -444,7 +451,7 @@ func TestLegacyImageArtifactContentUsesGetRawUpstreamURL(t *testing.T) {
 	TaskArtifactContent(c)
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
-	assert.Equal(t, "fake-png-bytes", recorder.Body.String())
+	assert.Equal(t, validPNG, recorder.Body.Bytes())
 	assert.Equal(t, "image/png", recorder.Header().Get("Content-Type"))
 }
 
@@ -880,4 +887,171 @@ func TestTasksToDtoWithArtifactsEmbedsProjectedMedia(t *testing.T) {
 	require.Len(t, dtosWith, 1)
 	assert.NotEmpty(t, dtosWith[0].LegacyContentURL)
 	assert.Contains(t, dtosWith[0].LegacyContentURL, "/prefix/v1/tasks/"+task.TaskID+"/artifacts/video/content")
+}
+
+func TestNativeMultiImageLayerArtifactsServePersistAndPreheat(t *testing.T) {
+	makePNG := func(w, h int) []byte {
+		var buf bytes.Buffer
+		require.NoError(t, png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))))
+		return buf.Bytes()
+	}
+	layer0 := makePNG(2, 2)
+	layer1 := makePNG(3, 3)
+	layer2 := makePNG(4, 4)
+
+	t.Run("lists ordered artifacts, serves and persists image-2 across upstream shutdown", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		previousSecret := common.CryptoSecret
+		previousPublicAddress := system_setting.TaskPublicAddress
+		common.CryptoSecret = "controller-multi-image-artifact-secret"
+		system_setting.TaskPublicAddress = "https://gateway.example/prefix"
+		t.Cleanup(func() {
+			common.CryptoSecret = previousSecret
+			system_setting.TaskPublicAddress = previousPublicAddress
+		})
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			switch r.URL.Path {
+			case "/l0.png":
+				_, _ = w.Write(layer0)
+			case "/l1.png":
+				_, _ = w.Write(layer1)
+			case "/l2.png":
+				_, _ = w.Write(layer2)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties = model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"}
+		task.PrivateData = model.TaskPrivateData{
+			ResultURL:  upstream.URL + "/l0.png",
+			ResultURLs: []string{upstream.URL + "/l0.png", upstream.URL + "/l1.png", upstream.URL + "/l2.png"},
+		}
+		require.NoError(t, model.DB.Save(task).Error)
+
+		listRec := httptest.NewRecorder()
+		listCtx, _ := gin.CreateTestContext(listRec)
+		listCtx.Set("id", task.UserId)
+		listCtx.Params = gin.Params{{Key: "key", Value: task.TaskID}}
+		listCtx.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts", nil)
+		GetTaskArtifacts(listCtx)
+		require.Equal(t, http.StatusOK, listRec.Code)
+		var listed struct {
+			Artifacts []taskArtifactResponse `json:"artifacts"`
+		}
+		require.NoError(t, common.Unmarshal(listRec.Body.Bytes(), &listed))
+		require.Len(t, listed.Artifacts, 3)
+		assert.Equal(t, "image", listed.Artifacts[0].Key)
+		assert.Equal(t, "image-2", listed.Artifacts[1].Key)
+		assert.Equal(t, "image-3", listed.Artifacts[2].Key)
+
+		// First GET fetches layer 1 and persists it at task-artifacts/<id>/image-2.
+		get1 := httptest.NewRecorder()
+		c1, _ := gin.CreateTestContext(get1)
+		c1.Set("id", task.UserId)
+		c1.Params = gin.Params{{Key: "key", Value: task.TaskID}, {Key: "artifact_key", Value: "image-2"}}
+		c1.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts/image-2/content", nil)
+		TaskArtifactContent(c1)
+		require.Equal(t, http.StatusOK, get1.Code)
+		assert.Equal(t, layer1, get1.Body.Bytes())
+
+		// After upstream stops, second GET still serves persisted bytes from object storage.
+		upstream.Close()
+		get2 := httptest.NewRecorder()
+		c2, _ := gin.CreateTestContext(get2)
+		c2.Set("id", task.UserId)
+		c2.Params = gin.Params{{Key: "key", Value: task.TaskID}, {Key: "artifact_key", Value: "image-2"}}
+		c2.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts/image-2/content", nil)
+		TaskArtifactContent(c2)
+		require.Equal(t, http.StatusOK, get2.Code)
+		assert.Equal(t, layer1, get2.Body.Bytes())
+	})
+
+	t.Run("preheat persists all layers and rejects spoofed html payload", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		var gone atomic.Bool
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if gone.Load() {
+				w.WriteHeader(http.StatusGone)
+				return
+			}
+			switch r.URL.Path {
+			case "/l0.png":
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(layer0)
+			case "/l1.png":
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(layer1)
+			case "/l2.png":
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte("<html>bad</html>"))
+			}
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties = model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"}
+		task.PrivateData = model.TaskPrivateData{
+			ResultURL:  upstream.URL + "/l0.png",
+			ResultURLs: []string{upstream.URL + "/l0.png", upstream.URL + "/l1.png", upstream.URL + "/l2.png"},
+		}
+		require.NoError(t, model.DB.Save(task).Error)
+
+		ScheduleCompletedTaskArtifactPersist(context.Background(), task)
+		waitForTaskArtifactPreheatIdle()
+		gone.Store(true)
+
+		assert.True(t, service.IsTaskArtifactStored(task, "image"))
+		assert.True(t, service.IsTaskArtifactStored(task, "image-2"))
+		assert.False(t, service.IsTaskArtifactStored(task, "image-3"), "spoofed html payload must not be persisted")
+	})
+
+	t.Run("TaskArtifactContent returns 502 on spoofed html without fallback refetch", func(t *testing.T) {
+		task := setupGenericTaskTest(t)
+		allowPrivateTaskMediaTest(t)
+		var hits atomic.Int32
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html>spoofed</html>"))
+		}))
+		defer upstream.Close()
+
+		task.Action = constant.TaskActionImageEdit
+		task.Properties = model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"}
+		task.PrivateData = model.TaskPrivateData{
+			ResultURL:  upstream.URL + "/bad.png",
+			ResultURLs: []string{upstream.URL + "/bad.png", upstream.URL + "/other.png"},
+		}
+		require.NoError(t, model.DB.Save(task).Error)
+
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Set("id", task.UserId)
+		c.Params = gin.Params{{Key: "key", Value: task.TaskID}, {Key: "artifact_key", Value: "image"}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts/image/content", nil)
+		TaskArtifactContent(c)
+
+		require.Equal(t, http.StatusBadGateway, rec.Code)
+		assert.Contains(t, rec.Body.String(), "artifact_upstream_error")
+		assert.Equal(t, int32(1), hits.Load(), "rejected MIME must not fall through to proxyTaskMedia")
+		assert.False(t, service.IsTaskArtifactStored(task, "image"))
+
+		signedRec := httptest.NewRecorder()
+		cSigned, _ := gin.CreateTestContext(signedRec)
+		cSigned.Set(middleware.TaskArtifactAccessContextKey, true)
+		cSigned.Params = gin.Params{{Key: "key", Value: task.TaskID}, {Key: "artifact_key", Value: "image"}}
+		cSigned.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts/image/content", nil)
+		TaskArtifactContent(cSigned)
+
+		require.Equal(t, http.StatusNotFound, signedRec.Code)
+		assert.Contains(t, signedRec.Body.String(), "artifact_not_found")
+		assert.Equal(t, int32(2), hits.Load(), "signed-link masked error must not fall through to proxyTaskMedia")
+	})
 }

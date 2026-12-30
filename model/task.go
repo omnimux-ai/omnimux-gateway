@@ -150,10 +150,11 @@ type TaskPrivateData struct {
 	GenerationReservationUnlogged bool `json:"generation_reservation_unlogged,omitempty"`
 	// GenerationConsumptionLogState separates atomic primary-DB usage from
 	// a possibly independent log database. started/unknown never replay a write.
-	GenerationConsumptionLogState string `json:"generation_consumption_log_state,omitempty"`
-	Key                           string `json:"key,omitempty"`
-	UpstreamTaskID                string `json:"upstream_task_id,omitempty"` // 上游真实 task ID
-	ResultURL                     string `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
+	GenerationConsumptionLogState string   `json:"generation_consumption_log_state,omitempty"`
+	Key                           string   `json:"key,omitempty"`
+	UpstreamTaskID                string   `json:"upstream_task_id,omitempty"` // 上游真实 task ID
+	ResultURL                     string   `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
+	ResultURLs                    []string `json:"result_urls,omitempty"`      // 多产物任务有序结果 URL 列表（如图层分离）
 	// Execution records safe, immutable request provenance. It lives next to
 	// other private task state so public task DTOs cannot expose it by accident.
 	Execution *TaskExecutionSnapshot `json:"execution,omitempty"`
@@ -404,6 +405,30 @@ func (t *Task) GetRawUpstreamURL() string {
 	return t.FailReason
 }
 
+// GetRawUpstreamURLs returns the ordered list of raw upstream output URLs for
+// multi-output tasks (e.g. layer decomposition), falling back to the single
+// legacy ResultURL when ResultURLs is absent.
+func (t *Task) GetRawUpstreamURLs() []string {
+	if t == nil {
+		return nil
+	}
+	if len(t.PrivateData.ResultURLs) > 0 {
+		urls := make([]string, 0, len(t.PrivateData.ResultURLs))
+		for _, raw := range t.PrivateData.ResultURLs {
+			if trimmed := strings.TrimSpace(raw); trimmed != "" {
+				urls = append(urls, trimmed)
+			}
+		}
+		if len(urls) > 0 {
+			return urls
+		}
+	}
+	if single := strings.TrimSpace(t.GetRawUpstreamURL()); single != "" {
+		return []string{single}
+	}
+	return nil
+}
+
 // IsImageTask 判断该任务是否为图片任务
 func (t *Task) IsImageTask() bool {
 	if t.Platform == constant.TaskPlatformMidjourney {
@@ -413,16 +438,24 @@ func (t *Task) IsImageTask() bool {
 	if modelName == "" {
 		modelName = strings.ToLower(t.Properties.UpstreamModelName)
 	}
-	if strings.Contains(modelName, "image") {
+	if strings.Contains(modelName, "image") || strings.Contains(modelName, "nano-banana") {
 		return true
 	}
 	if t.Action == "image" || strings.Contains(strings.ToLower(t.Action), "image") {
 		return true
 	}
 	rawURL := strings.ToLower(t.GetRawUpstreamURL())
-	for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif"} {
+	for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"} {
 		if strings.Contains(rawURL, ext) {
 			return true
+		}
+	}
+	for _, u := range t.PrivateData.ResultURLs {
+		lower := strings.ToLower(u)
+		for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"} {
+			if strings.Contains(lower, ext) {
+				return true
+			}
 		}
 	}
 	return false
@@ -493,7 +526,7 @@ func (p *TaskPrivateData) Scan(val any) error {
 }
 
 func (p TaskPrivateData) Value() (driver.Value, error) {
-	if p.GenerationQueue == nil && p.ObjectSwapPreparation == nil && p.MotionPreparation == nil && p.RecreatePreparation == nil && p.GenerationRouting == nil && p.ImageInputs == nil && p.GenerationAcceptedResult == nil && !p.GenerationReservationUnlogged && p.GenerationConsumptionLogState == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
+	if p.GenerationQueue == nil && p.ObjectSwapPreparation == nil && p.MotionPreparation == nil && p.RecreatePreparation == nil && p.GenerationRouting == nil && p.ImageInputs == nil && p.GenerationAcceptedResult == nil && !p.GenerationReservationUnlogged && p.GenerationConsumptionLogState == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" && len(p.ResultURLs) == 0 &&
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 && p.SubscriptionWalletConsumed == 0 &&
 		p.SubscriptionAllowanceEpoch == 0 && p.SubscriptionAllowanceAllocated == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
@@ -822,6 +855,7 @@ type taskSnapshot struct {
 	FinishTime            int64
 	FailReason            string
 	ResultURL             string
+	ResultURLsJSON        string
 	Data                  json.RawMessage
 	PluginState           json.RawMessage
 	PollFailures          int
@@ -836,6 +870,7 @@ func (s taskSnapshot) Equal(other taskSnapshot) bool {
 		s.FinishTime == other.FinishTime &&
 		s.FailReason == other.FailReason &&
 		s.ResultURL == other.ResultURL &&
+		s.ResultURLsJSON == other.ResultURLsJSON &&
 		bytes.Equal(s.Data, other.Data) &&
 		bytes.Equal(s.PluginState, other.PluginState) &&
 		s.PollFailures == other.PollFailures && s.ImageResultUnverified == other.ImageResultUnverified &&
@@ -849,6 +884,12 @@ func (t *Task) Snapshot() taskSnapshot {
 			postUpscaleJSON = string(encoded)
 		}
 	}
+	resultURLsJSON := ""
+	if len(t.PrivateData.ResultURLs) > 0 {
+		if encoded, err := common.Marshal(t.PrivateData.ResultURLs); err == nil {
+			resultURLsJSON = string(encoded)
+		}
+	}
 	return taskSnapshot{
 		Status:                t.Status,
 		Progress:              t.Progress,
@@ -856,6 +897,7 @@ func (t *Task) Snapshot() taskSnapshot {
 		FinishTime:            t.FinishTime,
 		FailReason:            t.FailReason,
 		ResultURL:             t.PrivateData.ResultURL,
+		ResultURLsJSON:        resultURLsJSON,
 		Data:                  t.Data,
 		PluginState:           t.PrivateData.PluginState,
 		PollFailures:          t.PrivateData.PollFailures,

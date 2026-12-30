@@ -909,6 +909,39 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 		}
 		assert.Equal(t, "official_8k", officialTiers[3].Tier)
 		assert.Equal(t, 0.36, officialTiers[3].UnitUSD)
+
+		// Dual-mode expression adding layer_decomposition stage-settled credits preserves
+		// standard per-image tiered quotes while zimage-makeup remains dynamic.
+		pDual := p
+		pDual.BillingExpr = `u("mode") == "layer_decomposition" && u("stage") == "settled" ? tier("layer_decomp_settled", u("credits") * 1.5) : u("mode") == "layer_decomposition" && u("resolution") == "2K" ? tier("layer_decomp_2k_hold", u("image_count") * 0.50) : u("mode") == "layer_decomposition" ? tier("layer_decomp_1k_hold", u("image_count") * 0.35) : ` + p.BillingExpr
+		qDual := pDual.BillingQuoteForGroups(map[string]float64{"nano-banana-3-ext": 1, "nano-banana-3-official": 1})
+		require.NotNil(t, qDual)
+		assert.Equal(t, BillingQuoteKindTiered, qDual.Kind)
+		assert.Equal(t, "image", qDual.Unit)
+		assert.Equal(t, "image_count", qDual.QuantityField)
+		assert.Equal(t, []string{"resolution", "route"}, qDual.Dimensions)
+		assert.Equal(t, q.Tiers, qDual.Tiers)
+		assert.Equal(t, q.Groups["nano-banana-3-ext"].Tiers, qDual.Groups["nano-banana-3-ext"].Tiers)
+		assert.Equal(t, q.Groups["nano-banana-3-official"].Tiers, qDual.Groups["nano-banana-3-official"].Tiers)
+
+		// Dual-mode expression whose standard branch depends on credits must remain dynamic.
+		pDualCredits := p
+		pDualCredits.BillingExpr = `u("mode") == "layer_decomposition" && u("stage") == "settled" ? tier("layer_decomp_settled", u("credits") * 1.5) : u("mode") == "layer_decomposition" ? tier("layer_decomp_hold", u("image_count") * 0.35) : u("stage") == "settled" ? tier("std_settled", u("credits") * 1.2) : tier("std_est", u("image_count") * 0.02)`
+		qDualCredits := pDualCredits.BillingQuoteForGroups(map[string]float64{"nano-banana-3-ext": 1, "nano-banana-3-official": 1})
+		require.NotNil(t, qDualCredits)
+		assert.Equal(t, BillingQuoteKindDynamic, qDualCredits.Kind)
+
+		zSchema, _, zOK := billing_setting.LookupNativeTaskUsage("zimage-makeup")
+		require.True(t, zOK)
+		qZ := (Pricing{
+			ModelName:          "zimage-makeup",
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("stage") == "settled" ? u("credits") * 2 : u("units") * 0.05`,
+			EnableGroup:        []string{"default"},
+			BillingUsageSchema: zSchema,
+		}).BillingQuoteForGroups(map[string]float64{"default": 1})
+		require.NotNil(t, qZ)
+		assert.Equal(t, BillingQuoteKindDynamic, qZ.Kind)
 	})
 }
 

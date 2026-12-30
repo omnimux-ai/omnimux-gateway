@@ -1329,3 +1329,20 @@ func TestTaskPollingOnTaskCompletedHook(t *testing.T) {
 	}))
 	assert.Equal(t, []string{"task_hook_success"}, completedIDs)
 }
+
+func TestCleanPersistableResultURLs(t *testing.T) {
+	got := cleanPersistableResultURLs([]string{
+		"  https://cdn.example/bg.png  ",
+		"DATA:image/png;base64,AAAA",
+		"data:image/png;base64,BBBB",
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC",
+		"ftp://cdn.example/layer.png",
+		"https:///no-host.png",
+		"http://cdn.example/fg.png",
+		"https://cdn.example/" + strings.Repeat("a", maxPersistableResultURLLen),
+	})
+	assert.Equal(t, []string{
+		"https://cdn.example/bg.png",
+		"http://cdn.example/fg.png",
+	}, got)
+}

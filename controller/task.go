@@ -122,6 +122,37 @@ func resolveTaskArtifacts(task *model.Task) ([]dto.TaskArtifactDto, string, erro
 	return resolveTaskArtifactsWithOptions(task, true)
 }
 
+type legacyImageArtifactSource struct {
+	key    string
+	rawURL string
+}
+
+func legacyImageArtifactKey(index int) string {
+	if index <= 0 {
+		return "image"
+	}
+	return fmt.Sprintf("image-%d", index+1)
+}
+
+func legacyImageArtifacts(task *model.Task, probeStored bool) []legacyImageArtifactSource {
+	if !legacyImageAvailableWithOptions(task, probeStored) {
+		return nil
+	}
+	urls := task.GetRawUpstreamURLs()
+	if len(urls) == 0 {
+		return []legacyImageArtifactSource{{key: "image"}}
+	}
+	limit := min(len(urls), 64)
+	sources := make([]legacyImageArtifactSource, 0, limit)
+	for i := range limit {
+		sources = append(sources, legacyImageArtifactSource{
+			key:    legacyImageArtifactKey(i),
+			rawURL: urls[i],
+		})
+	}
+	return sources
+}
+
 func resolveTaskArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]dto.TaskArtifactDto, string, error) {
 	artifacts, err := projectTaskArtifacts(task)
 	if err != nil {
@@ -153,19 +184,19 @@ func resolveTaskArtifactsWithOptions(task *model.Task, probeStoredMime bool) ([]
 		}
 		legacyContentURL = legacyURL
 	}
-	if legacyImageAvailableWithOptions(task, probeStoredMime) {
-		imageContentURL, buildErr := service.BuildTaskArtifactContentURL(task.TaskID, "image")
+	for _, img := range legacyImageArtifacts(task, probeStoredMime) {
+		imageContentURL, buildErr := service.BuildTaskArtifactContentURL(task.TaskID, img.key)
 		if buildErr != nil {
 			return nil, "", buildErr
 		}
-		mimeType := inferLegacyImageMimeType(task.GetRawUpstreamURL())
+		mimeType := inferLegacyImageMimeType(img.rawURL)
 		if probeStoredMime {
-			if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, "image"); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
+			if ref, resolveErr := service.GetTaskArtifactStore().Resolve(task, img.key); resolveErr == nil && ref != nil && strings.TrimSpace(ref.MimeType) != "" {
 				mimeType = ref.MimeType
 			}
 		}
 		items = append(items, dto.TaskArtifactDto{
-			Key:        "image",
+			Key:        img.key,
 			Type:       "image",
 			MimeType:   mimeType,
 			ContentURL: imageContentURL,
@@ -500,8 +531,17 @@ func TaskArtifactContent(c *gin.Context) {
 	artifactStore := service.GetTaskArtifactStore()
 	if !taskHasPluginExecution(task) {
 		isLegacyVideo := artifactKey == "video" && legacyVideoAvailable(task)
-		isLegacyImage := artifactKey == "image" && legacyImageAvailable(task)
-		if !isLegacyVideo && !isLegacyImage {
+		var matchedImage *legacyImageArtifactSource
+		if !isLegacyVideo {
+			for _, img := range legacyImageArtifacts(task, true) {
+				if img.key == artifactKey {
+					candidate := img
+					matchedImage = &candidate
+					break
+				}
+			}
+		}
+		if !isLegacyVideo && matchedImage == nil {
 			writeTaskArtifactError(c, http.StatusNotFound, "artifact_not_found", "Task or artifact not found")
 			return
 		}
@@ -512,14 +552,16 @@ func TaskArtifactContent(c *gin.Context) {
 			}
 			return
 		}
+		rawURL := task.GetRawUpstreamURL()
+		artifactType := "video"
+		if matchedImage != nil {
+			rawURL = matchedImage.rawURL
+			artifactType = "image"
+		}
 		descriptor := &relaychannel.TaskContentRequest{
-			URL:            task.GetRawUpstreamURL(),
+			URL:            rawURL,
 			Method:         c.Request.Method,
 			Credentialless: true,
-		}
-		artifactType := "image"
-		if isLegacyVideo {
-			artifactType = "video"
 		}
 		if persistAndServeTaskArtifact(c, task, descriptor, artifactKey, artifactType) {
 			return
@@ -624,7 +666,18 @@ func persistAndServeTaskArtifact(c *gin.Context, task *model.Task, descriptor *r
 	if err != nil || len(buffered.data) == 0 {
 		return false
 	}
-	ref, persistErr := service.PersistTaskArtifact(c.Request.Context(), task, artifactKey, buffered.mimeType, buffered.data)
+	mimeType := buffered.mimeType
+	if artifactType == "image" && !taskHasPluginExecution(task) {
+		safeMime, ok := resolveSafeLegacyImageMIME(buffered.mimeType, buffered.data)
+		if !ok {
+			logger.LogWarn(c.Request.Context(), fmt.Sprintf("task %s artifact %s rejected unsupported image mime %q", task.TaskID, artifactKey, buffered.mimeType))
+			// Never fall through to proxyTaskMedia, which would re-fetch and serve the rejected bytes.
+			writeTaskArtifactError(c, http.StatusBadGateway, "artifact_upstream_error", "Artifact upstream did not return a supported image")
+			return true
+		}
+		mimeType = safeMime
+	}
+	ref, persistErr := service.PersistTaskArtifact(c.Request.Context(), task, artifactKey, mimeType, buffered.data)
 	if persistErr != nil {
 		logger.LogWarn(c.Request.Context(), fmt.Sprintf("task %s artifact %s persist failed: %v", task.TaskID, artifactKey, persistErr))
 		return false

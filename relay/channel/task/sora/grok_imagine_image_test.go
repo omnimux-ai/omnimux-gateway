@@ -1327,7 +1327,21 @@ func TestNanoBanana3ContractAndBilling(t *testing.T) {
 		{"n=2 rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","n":2}`, true, ""},
 		{"nested metadata n=2 rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"a cat","metadata":{"n":2}}`, true, ""},
 		{"mask_url rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"a cat","image_urls":["https://cdn.example/1.png"],"mask_url":"https://cdn.example/m.png"}`, true, ""},
-		{"nested parameters layer_decomposition rejected", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"a cat","image_urls":["https://cdn.example/1.png"],"parameters":{"layer_decomposition":true}}`, true, ""},
+		{"layer_decomposition 1K default via generations", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"image_urls":["https://cdn.example/1.png"]}`, false, constant.TaskActionGenerate},
+		{"layer_decomposition 2K via edits with custom prompt", "/v1/images/edits", `{"model":"nano-banana-3","prompt":"split layers","layer_decomposition":true,"resolution":"2k","output_format":"png","image_urls":["https://cdn.example/1.png"]}`, false, constant.TaskActionImageEdit},
+		{"layer_decomposition nested parameters accepted", "/v1/images/edits", `{"model":"nano-banana-3","image_urls":["https://cdn.example/1.png"],"parameters":{"layer_decomposition":true}}`, false, constant.TaskActionImageEdit},
+		{"layer_decomposition via operation alias", "/v1/images/generations", `{"model":"nano-banana-3","operation":"image_layer_decomposition","image_urls":["https://cdn.example/1.png"]}`, false, constant.TaskActionGenerate},
+		{"layer_decomposition 4K rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"resolution":"4K","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition 8K rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"resolution":"8K","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition 0 images rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true}`, true, ""},
+		{"layer_decomposition 2 images rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"image_urls":["https://cdn.example/1.png","https://cdn.example/2.png"]}`, true, ""},
+		{"layer_decomposition jpeg rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"output_format":"jpeg","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition non-auto background rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"background":"transparent","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition non-auto size rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"size":"16:9","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition thinking_level rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"thinking_level":"high","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition media_resolution rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":true,"media_resolution":"low","image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition conflict with upscale rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"upscale","layer_decomposition":true,"image_urls":["https://cdn.example/1.png"]}`, true, ""},
+		{"layer_decomposition non-boolean rejected", "/v1/images/generations", `{"model":"nano-banana-3","layer_decomposition":"true","image_urls":["https://cdn.example/1.png"]}`, true, ""},
 		{"task svg rejected", "/v1/images/generations", `{"model":"nano-banana-3","task":"svg","prompt":"fox"}`, true, ""},
 		{"google_search rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"weather","google_search":true}`, true, ""},
 		{"image_search rejected", "/v1/images/generations", `{"model":"nano-banana-3","prompt":"tower","image_search":true}`, true, ""},
@@ -1373,7 +1387,7 @@ func TestNanoBanana3ContractAndBilling(t *testing.T) {
 
 		factsExt, err := adaptor.ExtractUsageFactsValidated(ctxExt, infoExt)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"image_count": float64(1), "resolution": "4K", "route": "ext"}, factsExt)
+		assert.Equal(t, map[string]any{"image_count": float64(1), "resolution": "4K", "route": "ext", "mode": "standard", "stage": "estimate", "credits": float64(0)}, factsExt)
 
 		rExt, err := adaptor.BuildRequestBody(ctxExt, infoExt)
 		require.NoError(t, err)
@@ -1404,7 +1418,7 @@ func TestNanoBanana3ContractAndBilling(t *testing.T) {
 
 		factsOff, err := adaptor.ExtractUsageFactsValidated(ctxOff, infoOff)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"image_count": float64(3), "resolution": "2K", "route": "official"}, factsOff)
+		assert.Equal(t, map[string]any{"image_count": float64(3), "resolution": "2K", "route": "official", "mode": "standard", "stage": "estimate", "credits": float64(0)}, factsOff)
 
 		rOff, err := adaptor.BuildRequestBody(ctxOff, infoOff)
 		require.NoError(t, err)
@@ -1436,7 +1450,100 @@ func TestNanoBanana3ContractAndBilling(t *testing.T) {
 		require.NotNil(t, parsed)
 		assert.Equal(t, string(model.TaskStatusSuccess), parsed.Status)
 		assert.Equal(t, "https://cdn.example/out1.png", parsed.Url)
+		assert.Equal(t, []string{"https://cdn.example/out1.png", "https://cdn.example/out2.png", "https://cdn.example/out3.png"}, parsed.Urls)
 		assert.Equal(t, map[string]any{"image_count": float64(3)}, parsed.UsageFacts)
+	})
+
+	t.Run("layer decomposition auto-routes to official model and extracts ordered layers and settled cost", func(t *testing.T) {
+		adaptor := &TaskAdaptor{}
+		rawLD := `{"model":"nano-banana-3","layer_decomposition":true,"resolution":"2k","image_urls":["https://cdn.example/src.png"]}`
+		ctxLD := newJSONImageContext(t, "/v1/images/generations", rawLD)
+		infoLD := newImageRelayInfo("nano-banana-3", "default")
+		infoLD.UpstreamModelName = "nano-banana-3-ext"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxLD, infoLD))
+		assert.Equal(t, "gemini-nano-banana-3", infoLD.UpstreamModelName)
+		assert.True(t, infoLD.IsModelMapped)
+
+		factsLD, err := adaptor.ExtractUsageFactsValidated(ctxLD, infoLD)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{
+			"image_count": float64(1),
+			"resolution":  "2K",
+			"route":       "official",
+			"mode":        "layer_decomposition",
+			"stage":       "estimate",
+			"credits":     float64(0),
+		}, factsLD)
+
+		rLD, err := adaptor.BuildRequestBody(ctxLD, infoLD)
+		require.NoError(t, err)
+		bLD, err := io.ReadAll(rLD)
+		require.NoError(t, err)
+		var gotLD map[string]any
+		require.NoError(t, common.Unmarshal(bLD, &gotLD))
+		assert.Equal(t, "gemini-nano-banana-3", gotLD["model"])
+		assert.Equal(t, true, gotLD["layer_decomposition"])
+		assert.Equal(t, "2K", gotLD["resolution"])
+		assert.Equal(t, float64(1), gotLD["n"])
+		assert.Equal(t, []any{"https://cdn.example/src.png"}, gotLD["image_urls"])
+		assert.NotEmpty(t, gotLD["prompt"])
+		assert.NotContains(t, gotLD, "background")
+		assert.NotContains(t, gotLD, "thinking_level")
+		assert.NotContains(t, gotLD, "media_resolution")
+		assert.NotContains(t, gotLD, "aspect_ratio")
+		assert.NotContains(t, gotLD, "size")
+
+		ldTask := &model.Task{
+			TaskID:     "task_nb3_ld",
+			Properties: model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{
+					TieredSnapshot: &billingexpr.BillingSnapshot{UsageFacts: factsLD},
+				},
+			},
+		}
+		pollSettled := []byte(`{"code":200,"data":{"id":"up_ld","status":"completed","billing_status":"settled","cost":0.200432,"progress":100,"result":{"images":[{"url":["https://cdn.example/bg.png","https://cdn.example/fg1.png","https://cdn.example/fg2.png"]}]}}}`)
+		parsedSettled, err := adaptor.ParseTaskResult(ldTask, &http.Response{StatusCode: http.StatusOK}, pollSettled)
+		require.NoError(t, err)
+		assert.Equal(t, "https://cdn.example/bg.png", parsedSettled.Url)
+		assert.Equal(t, []string{"https://cdn.example/bg.png", "https://cdn.example/fg1.png", "https://cdn.example/fg2.png"}, parsedSettled.Urls)
+		assert.Equal(t, map[string]any{"stage": "settled", "credits": 0.200432, "image_count": float64(3)}, parsedSettled.UsageFacts)
+
+		// Missing / held / zero cost must keep stage="estimate" and NOT overwrite image_count.
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{"held status ignored", `{"code":200,"data":{"id":"up_ld","status":"completed","billing_status":"held","cost":0.28224,"result":{"images":[{"url":["https://cdn.example/bg.png","https://cdn.example/fg1.png"]}]}}}`},
+			{"missing cost ignored", `{"code":200,"data":{"id":"up_ld","status":"completed","billing_status":"settled","result":{"images":[{"url":["https://cdn.example/bg.png","https://cdn.example/fg1.png"]}]}}}`},
+			{"zero cost ignored", `{"code":200,"data":{"id":"up_ld","status":"completed","billing_status":"settled","cost":0,"result":{"images":[{"url":["https://cdn.example/bg.png","https://cdn.example/fg1.png"]}]}}}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				parsed, err := adaptor.ParseTaskResult(ldTask, &http.Response{StatusCode: http.StatusOK}, []byte(tc.body))
+				require.NoError(t, err)
+				assert.Empty(t, parsed.UsageFacts)
+			})
+		}
+
+		// Oversized cost is capped cleanly to MaxQuota.
+		pollHuge := []byte(`{"code":200,"data":{"id":"up_ld","status":"completed","billing_status":"settled","cost":1e18,"result":{"images":[{"url":["https://cdn.example/bg.png","https://cdn.example/fg1.png"]}]}}}`)
+		parsedHuge, err := adaptor.ParseTaskResult(ldTask, &http.Response{StatusCode: http.StatusOK}, pollHuge)
+		require.NoError(t, err)
+		assert.Equal(t, float64(common.MaxQuota), parsedHuge.UsageFacts["credits"])
+
+		// Root billing_status="held" must still reject when nested data carries cost with empty billing_status.
+		pollMixedStatus := []byte(`{"code":200,"billing_status":"held","data":{"id":"up_ld","status":"completed","cost":0.20,"result":{"images":[{"url":["https://cdn.example/bg.png","https://cdn.example/fg1.png"]}]}}}`)
+		parsedMixed, err := adaptor.ParseTaskResult(ldTask, &http.Response{StatusCode: http.StatusOK}, pollMixedStatus)
+		require.NoError(t, err)
+		assert.Empty(t, parsedMixed.UsageFacts)
+
+		// Raw b64_json and uppercase DATA: URIs are excluded; dual-key map items pick only the first valid URL;
+		// top-level flat results/result_data are ignored when envelope.data is present.
+		pollSanitize := []byte(`{"code":200,"results":["https://cdn.example/flat-ignored.png"],"data":{"id":"up_ld","status":"completed","result":{"images":[{"url":"DATA:image/png;base64,AAAA"},{"url":"https://cdn.example/l0.png","image_url":"https://cdn.example/dup-ignored.png"},{"url":"https://cdn.example/l1.png"}],"b64_json":"iVBORw0KGgoAAAANSUhEUg=="}}}`)
+		parsedSanitize, err := adaptor.ParseTaskResult(ldTask, &http.Response{StatusCode: http.StatusOK}, pollSanitize)
+		require.NoError(t, err)
+		assert.Equal(t, "https://cdn.example/l0.png", parsedSanitize.Url)
+		assert.Equal(t, []string{"https://cdn.example/l0.png", "https://cdn.example/l1.png"}, parsedSanitize.Urls)
 	})
 }
 

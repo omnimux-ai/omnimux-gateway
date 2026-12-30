@@ -134,8 +134,8 @@ func taskImageArtifactKeys(task *model.Task) ([]string, error) {
 			keys = append(keys, artifact.Key)
 		}
 	}
-	if legacyImageAvailable(task) {
-		keys = append(keys, "image")
+	for _, img := range legacyImageArtifacts(task, false) {
+		keys = append(keys, img.key)
 	}
 	return keys, nil
 }
@@ -174,10 +174,17 @@ func prepareTaskImageThumbnail(ctx context.Context, task *model.Task, key string
 	if err != nil {
 		var descriptor *relaychannel.TaskContentRequest
 		if !taskHasPluginExecution(task) {
-			if key != "image" || !legacyImageAvailable(task) {
+			var rawURL string
+			for _, img := range legacyImageArtifacts(task, false) {
+				if img.key == key {
+					rawURL = img.rawURL
+					break
+				}
+			}
+			if rawURL == "" {
 				return errors.New("image artifact unavailable")
 			}
-			descriptor = &relaychannel.TaskContentRequest{URL: task.GetRawUpstreamURL(), Method: http.MethodGet, Credentialless: true}
+			descriptor = &relaychannel.TaskContentRequest{URL: rawURL, Method: http.MethodGet, Credentialless: true}
 		} else {
 			adaptor, initErr := initTaskArtifactAdaptor(task)
 			if initErr != nil {

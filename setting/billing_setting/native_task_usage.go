@@ -349,10 +349,42 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 					"official": {"en": "Official", "zh": "官方档"},
 				},
 			},
+			"mode": {
+				Enum: []string{"standard", "layer_decomposition"},
+				Description: jsplugin.LocalizedText{
+					"en": "Generation mode",
+					"zh": "生成模式",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"standard":            {"en": "Standard", "zh": "标准模式"},
+					"layer_decomposition": {"en": "Layer decomposition", "zh": "图层分离"},
+				},
+			},
+			"stage": {
+				Enum: []string{"estimate", "settled"},
+				Description: jsplugin.LocalizedText{
+					"en": "Billing stage",
+					"zh": "计费阶段",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"estimate": {"en": "Pre-charge estimate", "zh": "提交预扣"},
+					"settled":  {"en": "Completion settlement", "zh": "完成结算"},
+				},
+			},
+			"credits": {
+				Type: "number",
+				Unit: "credit",
+				Description: jsplugin.LocalizedText{
+					"en": "Upstream cost unit price",
+					"zh": "上游成本单价",
+				},
+			},
 		},
 		Examples: []jsplugin.UsageExample{
 			{Label: "Standard 1K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "1K", "route": "ext"}},
 			{Label: "Official 2K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "2K", "route": "official"}},
+			{Label: "Layer decomposition 1K hold", Facts: map[string]any{"image_count": 1, "resolution": "1K", "route": "official", "mode": "layer_decomposition", "stage": "estimate", "credits": 0}},
+			{Label: "Layer decomposition settled", Facts: map[string]any{"image_count": 3, "resolution": "1K", "route": "official", "mode": "layer_decomposition", "stage": "settled", "credits": 0.16}},
 		},
 	}, "nano-banana-3", "nano-banana-3-ext", "gemini-nano-banana-3")
 	register(NativeTaskUsageSpec{

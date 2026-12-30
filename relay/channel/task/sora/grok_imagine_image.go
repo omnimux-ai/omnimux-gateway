@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -1024,17 +1025,20 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 // (plus 2K/4K/8K batch upscale), up to 14 reference images (10 MiB each),
 // application/json only, n=1 on generation/editing, and 32000-rune prompts.
 const (
-	nanoBanana3ImageModelName    = "nano-banana-3"
-	nanoBanana3ExtUpstreamModel  = "nano-banana-3-ext"
-	nanoBanana3OfficialUpstream  = "gemini-nano-banana-3"
-	nanoBanana3MaxReferences     = 14
-	nanoBanana3MaxReferenceBytes = 10 * 1024 * 1024 // 10485760 bytes (10 MiB)
-	nanoBanana3MaxPromptChars    = 32000
-	ctxKeyNanoBanana3Params      = "nano_banana_3_params"
+	nanoBanana3ImageModelName           = "nano-banana-3"
+	nanoBanana3ExtUpstreamModel         = "nano-banana-3-ext"
+	nanoBanana3OfficialUpstream         = "gemini-nano-banana-3"
+	nanoBanana3ModeUpscale              = "upscale"
+	nanoBanana3ModeLayerDecomposition   = "layer_decomposition"
+	nanoBanana3DefaultLayerDecompPrompt = "Decompose this image into separate editable layers: clean background and individual foreground subject layers."
+	nanoBanana3MaxReferences            = 14
+	nanoBanana3MaxReferenceBytes        = 10 * 1024 * 1024 // 10485760 bytes (10 MiB)
+	nanoBanana3MaxPromptChars           = 32000
+	ctxKeyNanoBanana3Params             = "nano_banana_3_params"
 )
 
 type nanoBanana3Params struct {
-	Mode            string // "" (generate/edit) or "upscale"
+	Mode            string // "", "upscale", or "layer_decomposition"
 	Prompt          string
 	Resolution      string // canonical uppercase: 1K/2K/4K/8K
 	Size            string // "auto" or ratio
@@ -1051,6 +1055,9 @@ var (
 	}
 	nanoBanana3UpscaleResolutions = map[string]string{
 		"2k": "2K", "4k": "4K", "8k": "8K",
+	}
+	nanoBanana3LayerDecompResolutions = map[string]string{
+		"1k": "1K", "2k": "2K",
 	}
 	nanoBanana3SupportedBackgrounds = map[string]struct{}{
 		"auto": {}, "opaque": {}, "transparent": {},
@@ -1118,13 +1125,13 @@ func parseNanoBanana3ModeField(m map[string]any, key string) (string, error) {
 	}
 	rawStr, ok := value.(string)
 	if !ok {
-		return "", fmt.Errorf("nano-banana-3 %s must be upscale when set", key)
+		return "", fmt.Errorf("nano-banana-3 %s must be upscale or layer_decomposition when set", key)
 	}
 	norm := strings.ToLower(strings.TrimSpace(rawStr))
 	if norm == "" {
 		return "", nil
 	}
-	if norm != "upscale" {
+	if norm != nanoBanana3ModeUpscale && norm != nanoBanana3ModeLayerDecomposition {
 		return "", fmt.Errorf("nano-banana-3 does not support %s=%q", key, norm)
 	}
 	return norm, nil
@@ -1141,6 +1148,7 @@ func parseNanoBanana3Params(raw map[string]any, info *relaycommon.RelayInfo, req
 	raw = overridden
 
 	var taskMode, genMode string
+	layerDecompRequested := false
 	for _, m := range mvpPassthroughMaps(raw) {
 		if value, exists := m["n"]; exists && value != nil {
 			n, isNumber := value.(float64)
@@ -1163,7 +1171,16 @@ func parseNanoBanana3Params(raw map[string]any, info *relaycommon.RelayInfo, req
 				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 does not support %s on this route", unsupportedKey)
 			}
 		}
-		for _, boolKey := range []string{"layer_decomposition", "google_search", "google_image_search", "image_search", "official_fallback", "nsfw_check"} {
+		if value, exists := m["layer_decomposition"]; exists && value != nil {
+			enabled, ok := value.(bool)
+			if !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition must be a boolean")
+			}
+			if enabled {
+				layerDecompRequested = true
+			}
+		}
+		for _, boolKey := range []string{"google_search", "google_image_search", "image_search", "official_fallback", "nsfw_check"} {
 			if value, exists := m[boolKey]; exists && value != nil {
 				enabled, ok := value.(bool)
 				if !ok || enabled {
@@ -1190,11 +1207,22 @@ func parseNanoBanana3Params(raw map[string]any, info *relaycommon.RelayInfo, req
 		mode = genMode
 	}
 	if mode == "" {
-		if op, ok := raw["operation"].(string); ok && strings.EqualFold(strings.TrimSpace(op), "image_upscale") {
-			mode = "upscale"
+		if op, ok := raw["operation"].(string); ok {
+			switch strings.ToLower(strings.TrimSpace(op)) {
+			case "image_upscale":
+				mode = nanoBanana3ModeUpscale
+			case nanoBanana3ModeLayerDecomposition, "image_layer_decomposition":
+				mode = nanoBanana3ModeLayerDecomposition
+			}
 		}
 	}
-	if isEditPath && mode == "upscale" {
+	if layerDecompRequested {
+		if mode != "" && mode != nanoBanana3ModeLayerDecomposition {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition cannot be combined with %s", mode)
+		}
+		mode = nanoBanana3ModeLayerDecomposition
+	}
+	if isEditPath && mode == nanoBanana3ModeUpscale {
 		return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 upscale is only accepted on /v1/images/generations")
 	}
 
@@ -1379,6 +1407,48 @@ func parseNanoBanana3Params(raw map[string]any, info *relaycommon.RelayInfo, req
 		}, nil
 	}
 
+	if mode == nanoBanana3ModeLayerDecomposition {
+		if len(refs) != 1 {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition requires exactly 1 input image")
+		}
+		if size != "" && size != "auto" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition preserves input aspect ratio and does not accept size/aspect_ratio")
+		}
+		if rawBackground != "" && rawBackground != "auto" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition does not accept background")
+		}
+		if rawThinking != "" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition does not support thinking_level")
+		}
+		if rawMediaRes != "" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition does not support media_resolution")
+		}
+		if outputFormat != "" && outputFormat != "png" {
+			return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition requires png output_format")
+		}
+		resolution := "1K"
+		if rawResolution != "" {
+			canonicalRes, ok := nanoBanana3LayerDecompResolutions[rawResolution]
+			if !ok {
+				return nanoBanana3Params{}, fmt.Errorf("nano-banana-3 layer_decomposition only supports 1K and 2K resolutions")
+			}
+			resolution = canonicalRes
+		}
+		if strings.TrimSpace(prompt) == "" {
+			prompt = nanoBanana3DefaultLayerDecompPrompt
+		}
+		if !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > nanoBanana3MaxPromptChars {
+			return nanoBanana3Params{}, fmt.Errorf("prompt must contain at most 32000 Unicode characters")
+		}
+		return nanoBanana3Params{
+			Mode:         nanoBanana3ModeLayerDecomposition,
+			Prompt:       prompt,
+			Resolution:   resolution,
+			OutputFormat: outputFormat,
+			ImageURLs:    refs,
+		}, nil
+	}
+
 	if strings.TrimSpace(prompt) == "" {
 		return nanoBanana3Params{}, fmt.Errorf("prompt is required")
 	}
@@ -1469,6 +1539,12 @@ func validateNanoBanana3ImageRequest(c *gin.Context, info *relaycommon.RelayInfo
 			info.Action = constant.TaskActionGenerate
 		}
 	}
+	if params.Mode == nanoBanana3ModeLayerDecomposition && info != nil && info.ChannelMeta != nil {
+		// Layer decomposition requires the full official model endpoint; standard
+		// extension endpoints drop foreground alpha layers.
+		info.UpstreamModelName = nanoBanana3OfficialUpstream
+		info.IsModelMapped = true
+	}
 	c.Set(ctxKeyNanoBanana3Params, params)
 	c.Set("task_request", req)
 	return nil
@@ -1479,8 +1555,18 @@ func nanoBanana3UsageFacts(c *gin.Context, info *relaycommon.RelayInfo) (map[str
 	if err != nil {
 		return nil, err
 	}
+	if params.Mode == nanoBanana3ModeLayerDecomposition {
+		return map[string]any{
+			"image_count": float64(1),
+			"resolution":  strings.ToUpper(params.Resolution),
+			"route":       "official",
+			"mode":        nanoBanana3ModeLayerDecomposition,
+			"stage":       "estimate",
+			"credits":     float64(0),
+		}, nil
+	}
 	count := 1
-	if params.Mode == "upscale" {
+	if params.Mode == nanoBanana3ModeUpscale {
 		count = max(1, len(params.ImageURLs))
 	}
 	upstreamModel := ""
@@ -1491,6 +1577,9 @@ func nanoBanana3UsageFacts(c *gin.Context, info *relaycommon.RelayInfo) (map[str
 		"image_count": float64(count),
 		"resolution":  strings.ToUpper(params.Resolution),
 		"route":       billing_setting.NanoBanana3RouteForUpstreamModel(upstreamModel),
+		"mode":        "standard",
+		"stage":       "estimate",
+		"credits":     float64(0),
 	}, nil
 }
 
@@ -1523,6 +1612,17 @@ func buildNanoBanana3UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, m
 		if modelName == "" {
 			modelName = nanoBanana3ImageModelName
 		}
+	}
+	if params.Mode == nanoBanana3ModeLayerDecomposition {
+		payload := map[string]any{
+			"model":               nanoBanana3OfficialUpstream,
+			"prompt":              params.Prompt,
+			"image_urls":          params.ImageURLs,
+			"resolution":          strings.ToUpper(params.Resolution),
+			"layer_decomposition": true,
+			"n":                   1,
+		}
+		return common.Marshal(payload)
 	}
 	isExt := billing_setting.NanoBanana3RouteForUpstreamModel(modelName) == "ext"
 	payload := map[string]any{
@@ -2389,12 +2489,24 @@ func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 	info.Reason = rawErr
 	info.Progress = rawProgress
 
-	// Extract URL — only fill if not already set by flat results/result_data above.
+	// Extract ordered URLs — preserve flat results/result_data precedence for single URL while collecting all outputs.
+	var flatResults, flatResultData []any
+	if envelope.Data == nil {
+		flatResults = envelope.Results
+		flatResultData = envelope.ResultData
+	}
+	urls := extractImageMediaURLs(mediaResult, imageList, flatResults, flatResultData, fallbackResultURL)
+	if len(urls) > 0 {
+		info.Urls = urls
+	}
 	url := extractImageMediaURL(mediaResult, imageList)
 	if url == "" {
 		url = fallbackResultURL
 	}
-	if info.Url == "" && url != "" {
+	if info.Url == "" && len(urls) > 0 {
+		info.Url = urls[0]
+		info.RemoteUrl = urls[0]
+	} else if info.Url == "" && url != "" {
 		info.Url = url
 		info.RemoteUrl = url
 	}
@@ -2431,6 +2543,145 @@ func parseImageTaskPoll(respBody []byte) (*relaycommon.TaskInfo, error) {
 	}
 
 	return info, nil
+}
+
+func isDataURI(raw string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "data:")
+}
+
+func collectImageURLsFromAnyList(val any, seen map[string]struct{}, out *[]string) bool {
+	if val == nil || len(*out) >= kitdto.MaxImageN {
+		return false
+	}
+	appendURL := func(raw string) bool {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || isDataURI(trimmed) || len(*out) >= kitdto.MaxImageN {
+			return false
+		}
+		if _, exists := seen[trimmed]; !exists {
+			seen[trimmed] = struct{}{}
+			*out = append(*out, trimmed)
+		}
+		return true
+	}
+	matchedAny := false
+	switch list := val.(type) {
+	case []any:
+		for _, item := range list {
+			if len(*out) >= kitdto.MaxImageN {
+				return matchedAny
+			}
+			switch v := item.(type) {
+			case string:
+				if appendURL(v) {
+					matchedAny = true
+				}
+			case map[string]any:
+				for _, k := range []string{"url", "image_url", "image"} {
+					if s, ok := v[k].(string); ok {
+						if appendURL(s) {
+							matchedAny = true
+							break
+						}
+						continue
+					}
+					if subList, ok := v[k].([]any); ok {
+						if collectImageURLsFromAnyList(subList, seen, out) {
+							matchedAny = true
+							break
+						}
+					} else if subList, ok := v[k].([]string); ok {
+						if collectImageURLsFromAnyList(subList, seen, out) {
+							matchedAny = true
+							break
+						}
+					}
+				}
+			}
+		}
+	case []string:
+		for _, s := range list {
+			if len(*out) >= kitdto.MaxImageN {
+				return matchedAny
+			}
+			if appendURL(s) {
+				matchedAny = true
+			}
+		}
+	}
+	return matchedAny
+}
+
+func extractImageMediaURLs(result map[string]any, images []any, flatResults []any, flatResultData []any, fallbackURL string) []string {
+	var urls []string
+	seen := make(map[string]struct{})
+	if len(flatResults) > 0 {
+		collectImageURLsFromAnyList(flatResults, seen, &urls)
+	}
+	if len(flatResultData) > 0 {
+		collectImageURLsFromAnyList(flatResultData, seen, &urls)
+	}
+	if len(images) > 0 {
+		collectImageURLsFromAnyList(images, seen, &urls)
+	}
+	if result != nil {
+		collectImageURLsFromAnyList(result["images"], seen, &urls)
+		collectImageURLsFromAnyList(result["image_urls"], seen, &urls)
+		for _, k := range []string{"image_url", "url", "image"} {
+			if s, ok := result[k].(string); ok {
+				trimmed := strings.TrimSpace(s)
+				if trimmed != "" && !isDataURI(trimmed) && len(urls) < kitdto.MaxImageN {
+					if _, exists := seen[trimmed]; !exists {
+						seen[trimmed] = struct{}{}
+						urls = append(urls, trimmed)
+					}
+				}
+			}
+		}
+	}
+	if trimmed := strings.TrimSpace(fallbackURL); trimmed != "" && !isDataURI(trimmed) && len(urls) < kitdto.MaxImageN {
+		if _, exists := seen[trimmed]; !exists {
+			seen[trimmed] = struct{}{}
+			urls = append(urls, trimmed)
+		}
+	}
+	return urls
+}
+
+func isNanoBanana3LayerDecompositionTask(task *model.Task) bool {
+	if task == nil || task.PrivateData.BillingContext == nil || task.PrivateData.BillingContext.TieredSnapshot == nil {
+		return false
+	}
+	mode, _ := task.PrivateData.BillingContext.TieredSnapshot.UsageFacts["mode"].(string)
+	return strings.EqualFold(strings.TrimSpace(mode), nanoBanana3ModeLayerDecomposition)
+}
+
+func extractNanoBanana3SettledCostUSD(respBody []byte) (float64, bool) {
+	var envelope struct {
+		Data *struct {
+			Cost          *float64 `json:"cost"`
+			BillingStatus string   `json:"billing_status"`
+		} `json:"data"`
+		Cost          *float64 `json:"cost"`
+		BillingStatus string   `json:"billing_status"`
+	}
+	if err := common.Unmarshal(respBody, &envelope); err != nil {
+		return 0, false
+	}
+	cost := envelope.Cost
+	if envelope.Data != nil {
+		cost = envelope.Data.Cost
+		if normStatus := strings.ToLower(strings.TrimSpace(envelope.Data.BillingStatus)); normStatus != "" && normStatus != "settled" {
+			return 0, false
+		}
+	}
+	if normStatus := strings.ToLower(strings.TrimSpace(envelope.BillingStatus)); normStatus != "" && normStatus != "settled" {
+		return 0, false
+	}
+	if cost == nil || math.IsNaN(*cost) || math.IsInf(*cost, 0) || *cost <= 0 {
+		return 0, false
+	}
+	return min(*cost, float64(common.MaxQuota)), true
 }
 
 func extractImageMediaURL(result map[string]any, images []any) string {

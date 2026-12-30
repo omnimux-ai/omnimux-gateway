@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "b9034bb48b4b26f2",
+  "version": "661619f7ae915eba",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -13024,14 +13024,14 @@
       "model_id": "nano-banana-3",
       "display_name": "Nano Banana 3",
       "schemaVersion": "2.0",
-      "contractVersion": "bbf8493b230c5549",
+      "contractVersion": "6aac2ec78ebcf7b8",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
       "brand_name": "Google",
       "status": "documented",
       "basis": "line_restricted",
-      "service_notes": "标准与官方两条线路均仅使用 JSON 提交。支持文生图、1 至 14 张参考图编辑（分辨率 1K/2K/4K/8K，默认 1K；支持 auto 与 14 种比例，background 支持 auto/opaque/transparent，thinking_level 支持 minimal/medium/high，media_resolution 支持 low/medium/high，n 省略或固定为 1）以及 1 至 14 张批量超分（传入 task/generation_type=\"upscale\"，分辨率 2K/4K/8K 默认 2K，不传提示词）。输出格式支持 png 与 jpeg（透明背景须选 png），单张参考图不超过 10 MiB，提示词不超过 32000 个 Unicode 字符。multipart 上传、蒙版编辑、layer_decomposition、分层 SVG、Google 搜索、ultra_high、nsfw_check 与 n\u003e1 均明确拒绝。",
+      "service_notes": "标准与官方两条线路均仅使用 JSON 提交。支持文生图、1 至 14 张参考图编辑（分辨率 1K/2K/4K/8K，默认 1K；支持 auto 与 14 种比例，background 支持 auto/opaque/transparent，thinking_level 支持 minimal/medium/high，media_resolution 支持 low/medium/high，n 省略或固定为 1）、1 至 14 张批量超分（传入 task/generation_type=\"upscale\"，分辨率 2K/4K/8K 默认 2K，不传提示词），以及单图图层分离（传入 layer_decomposition=true 或 task/generation_type=\"layer_decomposition\"，仅支持 1K/2K 默认 1K，输出 png，不传 size/aspect_ratio/background/thinking_level/media_resolution，完成后按从底到顶顺序返回多图层产物）。单张参考图不超过 10 MiB，提示词不超过 32000 个 Unicode 字符。multipart 上传、蒙版编辑、图层分离 4K/8K、分层 SVG、Google 搜索、ultra_high、nsfw_check 与 n\u003e1 均明确拒绝。",
       "operation_ids": [
         "text_to_image",
         "image_to_image",
@@ -13414,8 +13414,8 @@
         },
         "pricing_basis": "image_count",
         "notes": {
-          "en": "Charged per delivered image by resolution tier (1K / 2K / 4K / 8K); batch upscales pre-authorize input image count and settle by actual delivered images on completion. Rates vary by serving route and group in /api/pricing shown before submission.",
-          "zh": "按实际交付图片张数与分辨率（1K / 2K / 4K / 8K）计费；批量超分按输入图片张数预扣并按完成态实际交付张数多退少补。不同线路分组执行对应阶梯价，具体以 /api/pricing 实时报价与提交前估算为准。"
+          "en": "Text-to-image, reference editing, and batch upscales are charged per delivered image by resolution tier (1K / 2K / 4K / 8K); batch upscales pre-authorize input image count and settle by actual delivered images on completion. Layer decomposition (layer_decomposition=true) supports 1K / 2K only, placing a conservative pre-authorization hold and settling against actual upstream usage on completion. Rates are shown in /api/pricing before submission.",
+          "zh": "文生图、参考图编辑与批量超分按实际交付图片张数与分辨率（1K / 2K / 4K / 8K）计费；批量超分按输入图片张数预扣并按完成态实际交付张数多退少补。图层分离（layer_decomposition=true）仅开放 1K / 2K，提交时按保守上限预冻，完成态按上游实际结算用量多退少补。具体价格以 /api/pricing 实时报价与提交前估算为准。"
         }
       }
     },

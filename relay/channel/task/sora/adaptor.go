@@ -1041,7 +1041,21 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 		}
 	}
 	if task != nil && isNanoBanana3ImageName(task.Properties.OriginModelName) && result != nil && result.Status == model.TaskStatusSuccess {
-		if delivered := countImageTaskPollOutputs(respBody); delivered > 0 {
+		delivered := countImageTaskPollOutputs(respBody)
+		if isNanoBanana3LayerDecompositionTask(task) {
+			if costUSD, ok := extractNanoBanana3SettledCostUSD(respBody); ok {
+				if result.UsageFacts == nil {
+					result.UsageFacts = make(map[string]any, 3)
+				}
+				result.UsageFacts["stage"] = "settled"
+				result.UsageFacts["credits"] = costUSD
+				if delivered > 0 {
+					result.UsageFacts["image_count"] = float64(delivered)
+				}
+			}
+			// When upstream omits settled cost, keep stage="estimate" and the
+			// reserved image_count=1 so the conservative pre-hold stays intact.
+		} else if delivered > 0 {
 			if result.UsageFacts == nil {
 				result.UsageFacts = make(map[string]any, 1)
 			}
