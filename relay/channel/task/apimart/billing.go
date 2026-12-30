@@ -80,12 +80,15 @@ var seedance26Rates = map[string]float64{
 	"4k-input":    0.62208,
 }
 
+// seedance-2-6-flash base = default (720p) 0.08122 (pricing table Gold USD/s, 2026-12-30).
 var seedance26FlashRates = map[string]float64{
-	"default":     0.152,
-	"720p":        0.152,
-	"720p-input":  0.091,
-	"1080p":       0.304,
-	"1080p-input": 0.182,
+	"default":     0.08122,
+	"480p":        0.03994,
+	"480p-input":  0.02458,
+	"720p":        0.08122,
+	"720p-input":  0.04838,
+	"1080p":       0.16326,
+	"1080p-input": 0.09722,
 }
 
 var klingV26Rates = map[string]float64{
@@ -195,10 +198,15 @@ func estimateVideoBillingWithPolicyAndAudio(policy, modelName, rateModel string,
 	}
 	autoDuration := false
 	isHappyWan := hasCanonical && canonical == "happywan"
+	isSeedance26Flash := hasCanonical && canonical == "seedance-2-6-flash"
 	if isHappyWan && sec == 0 {
 		// HappyWan's documented upstream default when duration is omitted is -1
 		// (smart duration up to 45s), so omitted-duration requests hold the 45s
 		// cap (or 90s with video input) with AutoDurationBilling enabled.
+		sec = -1
+	} else if isSeedance26Flash && sec == 0 && isSeedanceVideoEditRequest(raw) {
+		// Video edit follows source video duration up to 30s; hold the cap when
+		// duration is omitted and settle from actual upstream cost on completion.
 		sec = -1
 	}
 	if sec == -1 {
@@ -226,7 +234,7 @@ func estimateVideoBillingWithPolicyAndAudio(policy, modelName, rateModel string,
 	if isHappyWan && hasVideoInput(raw) {
 		sec += happywanMaxDurationSeconds
 		autoDuration = true
-	} else if hasCanonical && canonical == "magi-2-5" && hasVideoInput(raw) {
+	} else if hasCanonical && (canonical == "magi-2-5" || canonical == "seedance-2-6-flash") && hasVideoInput(raw) {
 		autoDuration = true
 	}
 	if sec > relaycommon.MaxTaskDurationSeconds {
@@ -249,6 +257,14 @@ func estimateVideoBillingWithPolicyAndAudio(policy, modelName, rateModel string,
 		out["tier"] = tier
 	}
 	return out, autoDuration, nil
+}
+
+func isSeedanceVideoEditRequest(raw map[string]any) bool {
+	if raw == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(asString(raw["operation"])), opVideoEdit) ||
+		strings.EqualFold(strings.TrimSpace(asString(raw["omni_reference_task_type"])), "edit")
 }
 
 func parseDurationSeconds(raw map[string]any) (int, error) {
@@ -433,11 +449,13 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 		if res == "" || res == "default" {
 			res = "720p"
 		}
-		if !slices.Contains([]string{"720p", "1080p"}, res) {
+		if !slices.Contains([]string{"480p", "720p", "1080p"}, res) {
 			return nil, fmt.Errorf("unsupported resolution %q for this model", res)
 		}
 		facts["resolution"] = res
 		facts["input_media"] = inputLabel(true)
+		facts["stage"] = "estimate"
+		facts["credits"] = float64(0)
 	case matchFamily("seedance-2-6", "seedance-2.6"):
 		if res == "" || res == "default" {
 			res = "720p"

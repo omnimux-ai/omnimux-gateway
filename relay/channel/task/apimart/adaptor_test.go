@@ -2685,3 +2685,158 @@ func TestOmniHuman20AdaptorFlowAndSettlement(t *testing.T) {
 		assert.True(t, taskErr.NoRetry)
 	})
 }
+
+func TestSeedance26FlashCompletionSettlementAndExpr(t *testing.T) {
+	const prodExpr = `u("input_media") == "with_input" ? (u("stage") == "settled" ? tier("video_ref_settled", u("credits") * 1.5) : (u("resolution") == "1080p" ? tier("1080p_ref_hold", 7.5 + u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p_ref_hold", 3.75 + u("seconds") * 0.2) : tier("480p_ref_hold", 2.0 + u("seconds") * 0.1))) : (u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.2) : tier("480p", u("seconds") * 0.1))`
+	makeSnap := func(groupRatio float64, facts map[string]any) *billingexpr.BillingSnapshot {
+		return &billingexpr.BillingSnapshot{
+			BillingMode:      "tiered_expr",
+			ModelName:        "seedance-2-6-flash",
+			ExprString:       prodExpr,
+			ExprHash:         billingexpr.ExprHashString(prodExpr),
+			GroupRatio:       groupRatio,
+			QuotaPerUnit:     500000,
+			TaskUsageBilling: true,
+			UsageFacts:       facts,
+		}
+	}
+	a := &TaskAdaptor{}
+
+	t.Run("sora facts with absent input_media/stage/credits evaluate flat economy tier", func(t *testing.T) {
+		snap := makeSnap(0.36, map[string]any{"seconds": float64(4), "resolution": "480p"})
+		pre, err := billingexpr.ComputeTieredQuotaWithRequest(snap, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: snap.UsageFacts})
+		require.NoError(t, err)
+		assert.Equal(t, "480p", pre.MatchedTier)
+		assert.Equal(t, 72000, pre.ActualQuotaAfterGroup)
+	})
+
+	t.Run("EvoLink video_extend settles from usage.cost.usd", func(t *testing.T) {
+		facts := map[string]any{"seconds": float64(4), "resolution": "480p", "input_media": "with_input", "stage": "estimate", "credits": float64(0)}
+		snap := makeSnap(1, facts)
+		pre, err := billingexpr.ComputeTieredQuotaWithRequest(snap, billingexpr.TokenParams{}, billingexpr.RequestInput{Usage: facts})
+		require.NoError(t, err)
+		assert.Equal(t, "480p_ref_hold", pre.MatchedTier)
+		assert.Equal(t, 1200000, pre.ActualQuotaAfterGroup)
+
+		task := &model.Task{
+			TaskID:     "evo_ext_1",
+			Status:     model.TaskStatusSuccess,
+			Quota:      pre.ActualQuotaAfterGroup,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2.6-flash-video-extend"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{OriginModelName: "seedance-2-6-flash", GroupRatio: 1, AutoDurationBilling: true, TieredSnapshot: snap},
+			},
+		}
+		parsed, err := a.ParseTaskResult(task, nil, []byte(`{"id":"evo_ext_1","status":"completed","duration":112,"results":["https://cdn.example.com/out.mp4"],"usage":{"cost":{"credits":20.6019,"usd":0.303}}}`))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"stage": "settled", "credits": 0.303}, parsed.UsageFacts)
+
+		settled, _, err := service.EvaluateTaskCompletionUsage(snap, parsed.UsageFacts)
+		require.NoError(t, err)
+		assert.Equal(t, "video_ref_settled", settled.MatchedTier)
+		assert.Equal(t, 227250, settled.ActualQuotaAfterGroup)
+	})
+
+	t.Run("EvoLink auto duration settles from video_duration", func(t *testing.T) {
+		facts := map[string]any{"seconds": float64(30), "resolution": "480p", "input_media": "none", "stage": "estimate", "credits": float64(0)}
+		snap := makeSnap(1, facts)
+		task := &model.Task{
+			TaskID:     "evo_auto_1",
+			Status:     model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2.6-flash-text-to-video"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{OriginModelName: "seedance-2-6-flash", GroupRatio: 1, AutoDurationBilling: true, TieredSnapshot: snap},
+			},
+		}
+		parsed, err := a.ParseTaskResult(task, nil, []byte(`{"id":"evo_auto_1","status":"completed","duration":87,"video_duration":10.041666666666666,"results":["https://cdn.example.com/out.mp4"],"usage":{"cost":{"usd":0.553}}}`))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"seconds": 10.041666666666666}, parsed.UsageFacts)
+	})
+
+	t.Run("APIMart video_extend settles from data.cost", func(t *testing.T) {
+		facts := map[string]any{"seconds": float64(4), "resolution": "480p", "input_media": "with_input", "stage": "estimate", "credits": float64(0)}
+		snap := makeSnap(1, facts)
+		task := &model.Task{
+			TaskID:     "api_ext_1",
+			Status:     model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2-6-flash"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{OriginModelName: "seedance-2-6-flash", GroupRatio: 1, AutoDurationBilling: true, TieredSnapshot: snap},
+			},
+		}
+		parsed, err := a.ParseTaskResult(task, nil, []byte(`{"code":200,"data":{"id":"api_ext_1","status":"completed","cost":0.196762,"credits_cost":1.96762,"result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]},"usage":{"completion_tokens":76860}}}`))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"stage": "settled", "credits": 0.196762}, parsed.UsageFacts)
+
+		settled, _, err := service.EvaluateTaskCompletionUsage(snap, parsed.UsageFacts)
+		require.NoError(t, err)
+		assert.Equal(t, 147572, settled.ActualQuotaAfterGroup)
+	})
+
+	t.Run("APIMart auto duration derives seconds from data.cost while explicit duration keeps reserved", func(t *testing.T) {
+		facts := map[string]any{"seconds": float64(30), "resolution": "480p", "input_media": "none", "stage": "estimate", "credits": float64(0)}
+		snap := makeSnap(1, facts)
+		autoTask := &model.Task{
+			TaskID:     "api_auto_1",
+			Status:     model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2-6-flash"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{OriginModelName: "seedance-2-6-flash", GroupRatio: 1, AutoDurationBilling: true, TieredSnapshot: snap},
+			},
+		}
+		parsed, err := a.ParseTaskResult(autoTask, nil, []byte(`{"code":200,"data":{"id":"api_auto_1","status":"completed","cost":0.401336,"result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]},"usage":{"completion_tokens":96475}}}`))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"seconds": 10.0}, parsed.UsageFacts)
+
+		explicitTask := &model.Task{
+			TaskID:     "api_exp_1",
+			Status:     model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2-6-flash"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{OriginModelName: "seedance-2-6-flash", GroupRatio: 1, AutoDurationBilling: false, TieredSnapshot: snap},
+			},
+		}
+		parsedExp, err := a.ParseTaskResult(explicitTask, nil, []byte(`{"code":200,"data":{"id":"api_exp_1","status":"completed","cost":0.161532,"result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]}}}`))
+		require.NoError(t, err)
+		assert.Nil(t, parsedExp.UsageFacts)
+	})
+
+	t.Run("missing or invalid cost fails closed to pre-charge hold", func(t *testing.T) {
+		facts := map[string]any{"seconds": float64(4), "resolution": "480p", "input_media": "with_input", "stage": "estimate", "credits": float64(0)}
+		snap := makeSnap(1, facts)
+		task := &model.Task{
+			TaskID:     "api_bad_1",
+			Status:     model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2-6-flash"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{OriginModelName: "seedance-2-6-flash", GroupRatio: 1, AutoDurationBilling: true, TieredSnapshot: snap},
+			},
+		}
+		for _, body := range []string{
+			`{"code":200,"data":{"id":"api_bad_1","status":"completed","result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]}}}`,
+			`{"code":200,"data":{"id":"api_bad_1","status":"completed","cost":-1,"result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]}}}`,
+			`{"code":200,"data":{"id":"api_bad_1","status":"completed","cost":"bad","result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]}}}`,
+		} {
+			parsed, err := a.ParseTaskResult(task, nil, []byte(body))
+			require.NoError(t, err)
+			assert.Nil(t, parsed.UsageFacts)
+		}
+
+		noInAuto := &model.Task{
+			TaskID:     "api_bad_2",
+			Status:     model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "seedance-2-6-flash", UpstreamModelName: "seedance-2-6-flash"},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{
+					OriginModelName:     "seedance-2-6-flash",
+					GroupRatio:          1,
+					AutoDurationBilling: true,
+					TieredSnapshot:      makeSnap(1, map[string]any{"seconds": float64(30), "resolution": "480p", "input_media": "none"}),
+				},
+			},
+		}
+		parsedTooBig, err := a.ParseTaskResult(noInAuto, nil, []byte(`{"code":200,"data":{"id":"api_bad_2","status":"completed","cost":99,"result":{"videos":[{"url":["https://cdn.example.com/out.mp4"]}]}}}`))
+		require.NoError(t, err)
+		assert.Nil(t, parsedTooBig.UsageFacts)
+	})
+}

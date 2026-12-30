@@ -56,9 +56,11 @@ const SEEDANCE_FIXED_RESOLUTION_MODELS = {
   "sd-2.5-720p-plus": "720p",
   "sd-2.5-1080p-plus": "1080p",
   "sd2.5-m9-720p": "720p",
+  "sd2.5-flash-m9-720p": "720p",
   "sd2.5-ab-720p": "720p",
   "tejiasd2-2.5-720p": "720p",
   "jiuyue-sd2.6-720p": "720p",
+  "jiuyue-sd2.6-flash": "480p",
   "jiuyue-sd2.6-flash-720p": "720p",
   "sd2.6-ca720p": "720p",
   "sd2.6-ca1080p": "1080p",
@@ -71,6 +73,7 @@ const SEEDANCE_FIXED_RESOLUTION_MODELS = {
   "sd2.6-m9-720p": "720p",
   "sd2.6-m9-1080p": "1080p",
   "sd2.6-m9-4k": "4k",
+  "sd2.6-flash-m9-480p": "480p",
   "sd2.6-flash-m9-720p": "720p",
   "sd2.6-flash-m9-1080p": "1080p",
   "sd2.6-vg-flash-720p": "720p",
@@ -2122,7 +2125,7 @@ function decodeSeedanceMultimodalVideo(ctx) {
   const allowedRes = normalizedModel === "seedance-2-6"
     ? ["720p", "1080p", "4k"]
     : normalizedModel === "seedance-2-6-flash"
-      ? ["720p", "1080p"]
+      ? ["480p", "720p", "1080p"]
       : normalizedModel === "seedance-2-5-flash"
         ? ["480p", "720p"]
         : ["480p", "720p", "1080p"];

@@ -41,6 +41,11 @@ const TIER_GROUPS: Record<string, Record<string, string>> = {
     '480p': 'seedance-2-5-flash-480p',
     '720p': 'seedance-2-5-flash-720p',
   },
+  'seedance-2-6-flash': {
+    '480p': 'seedance-2-6-flash-480p',
+    '720p': 'seedance-2-6-flash-720p',
+    '1080p': 'seedance-2-6-flash-1080p',
+  },
   'happywan-task': {
     '480p': 'happywan-task-480p',
     '720p': 'happywan-task-720p',
@@ -64,7 +69,9 @@ export function provisionedTierGroups(
   const canonicalName =
     model.model_name === 'seedance-2.5-flash'
       ? 'seedance-2-5-flash'
-      : model.model_name
+      : model.model_name === 'seedance-2.6-flash'
+        ? 'seedance-2-6-flash'
+        : model.model_name
   const declared = TIER_GROUPS[canonicalName]
   if (!declared) return undefined
 

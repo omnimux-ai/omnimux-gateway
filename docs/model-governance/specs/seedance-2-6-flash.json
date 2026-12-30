@@ -4,7 +4,7 @@
  "family": "video",
  "vendor": "Volcengine",
  "vendor_model_id": "doubao-seedance-2-6-flash-261215",
- "capability": "视频生成（Seedance 2.6 Flash 轻快版：文生视频 / 首帧生视频 / 首尾帧生视频 / 全模态参考生视频 / 视频编辑 / 视频延长，720p 与 1080p 原生有声）",
+ "capability": "视频生成（Seedance 2.6 Flash 轻快版：文生视频 / 首帧生视频 / 首尾帧生视频 / 全模态参考生视频 / 视频编辑 / 视频延长，480p、720p 与 1080p 原生有声）",
  "operations": [
   "text_to_video",
   "image_to_video",
@@ -34,13 +34,13 @@
   "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-6-flash 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend"
  },
  "status": "documented",
- "checked_at": "2026-12-20",
+ "checked_at": "2026-12-30",
  "sources": [
   {
-   "claim": "火山方舟官方定价表确认 Doubao-Seedance-2.6-flash 支持 720p 与 1080p（不支持 4K 与 480p），按实际 token 结算：720p 无参考视频 28 元/M tokens、含参考视频 17 元/M tokens；1080p 25 / 15（5s 16:9 折合 3.02 / 6.08 元）",
-   "url": "https://www.volcengine.com/docs/82379/1544106",
-   "quote": "Doubao-Seedance-2.6-flash 720p 28.00 17.00 1080p 25.00 15.00",
-   "retrieved_at": "2026-12-20"
+   "claim": "网关执行档案：video_contract.go 对 seedance-2-6-flash 开放 480p、720p 与 1080p 分辨率",
+   "url": "repo:relay/channel/task/apimart/video_contract.go",
+   "quote": "resolutions := []string{\"720p\", \"1080p\", \"4k\"}\n\t\tif modelID == \"seedance-2-6-flash\" {\n\t\t\tresolutions = []string{\"480p\", \"720p\", \"1080p\"}\n\t\t}",
+   "retrieved_at": "2026-12-30"
   },
   {
    "claim": "Seedance 2.6 Flash 延续 4–30 秒输出时长与全模态参考上限：参考图片 0–10 张、参考视频 0–5 段、参考音频 0–5 段",
@@ -49,13 +49,19 @@
    "retrieved_at": "2026-12-20"
   },
   {
+   "claim": "网关能力档案：video_capabilities.go 对 seedance-2-6-flash 声明 10 张参考图、5 段参考视频、5 段参考音频与最多 5 段源视频（编辑/延长）",
+   "url": "repo:modelcontracts/video_capabilities.go",
+   "quote": "case seedance26FlashVideoRequestModel:\n\t\t\tinputLimits = map[string]int{\n\t\t\t\t\"first_frame\": 1, \"last_frame\": 1, \"reference_images\": 10,\n\t\t\t\t\"reference_videos\": 5, \"reference_audios\": 5, \"source_videos\": 5,\n\t\t\t}",
+   "retrieved_at": "2026-12-30"
+  },
+  {
    "claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-6-flash 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend",
    "url": "repo:relay/channel/task/apimart/video_contract.go",
    "quote": "\"seedance-2-6-flash\": {\n\t\t\topTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,\n\t\t\topVideoEdit: true, opVideoExtend: true,\n\t\t},",
    "retrieved_at": "2026-12-20"
   }
  ],
- "notes": "火山方舟官方已发布 Doubao-Seedance-2.6-flash（参考 ID：doubao-seedance-2-6-flash-261215）。仅支持 720p 与 1080p 输出（不支持 480p 与 4K），时长 4–30 秒或 -1（智能选择），输出格式 mp4 / mov；全模态参考素材上限为参考图 0–10 张、参考视频 0–5 段、参考音频 0–5 段。首帧、首尾帧、视频编辑与视频延长任务固定使用 adaptive 宽高比；视频编辑任务要求 duration=-1。部分分档经济线路仅接受显式 4–30 秒整数时长或不支持参考视频输入，请以分组说明与提交前报价为准。",
+ "notes": "火山方舟 Doubao-Seedance-2.6-flash（参考 ID：doubao-seedance-2-6-flash-261215）。支持 480p、720p 与 1080p 输出（不支持 4K），时长 4–30 秒或 -1（自动时长，仅标准线路支持），输出格式 mp4 / mov；全模态参考素材上限为参考图 0–10 张、参考视频 0–5 段、参考音频 0–5 段。视频编辑与视频延长支持同时输入最多 5 段源视频（总时长不超过 30 秒），且视频延长仅返回新生成的片段（如需完整连贯视频请由调用方与原视频拼接）。首帧、首尾帧、视频编辑与视频延长任务固定使用 adaptive 宽高比；文生视频与多模态参考生视频在标准线路支持 adaptive 宽高比；视频编辑任务要求 duration=-1（省略时按 30 秒上限预扣并按实际用量结算）。部分分档经济线路仅接受显式 4–30 秒整数时长、6 种固定画幅比例，暂不支持视频编辑与延长，请以分组说明与提交前报价为准。",
  "reference_images": {
   "max": 10,
   "min": 0,
@@ -99,6 +105,7 @@
   "max": 30
  },
  "resolutions": [
+  "480p",
   "720p",
   "1080p"
  ],
@@ -122,6 +129,7 @@
    "name": "resolution",
    "type": "enum",
    "enum": [
+    "480p",
     "720p",
     "1080p"
    ],
@@ -144,10 +152,10 @@
    "en": "per second"
   },
   "pricing_basis": "duration_seconds",
-  "unit_price_usd": 0.168889,
+  "unit_price_usd": 0.2,
   "notes": {
-   "zh": "按输出时长与分辨率档位计费：720p（默认）0.168889 USD/秒、1080p 0.337778 USD/秒。实际每秒费用受分辨率档位、分组和会员倍率影响，以提交前报价为准。",
-   "en": "Charged by requested video duration and resolution tier: USD 0.168889/s (720p default) and USD 0.337778/s (1080p). Final cost reflects resolution tier, group ratio, and membership multipliers; use the platform quote before submission."
+   "zh": "无参考视频请求按输出时长与分辨率档位计费：480p 0.10 USD/秒、720p（默认）0.20 USD/秒、1080p 0.40 USD/秒；含参考视频请求（参考生视频/视频编辑/视频延长）提交时按保守上限预扣，完成后按实际用量结算并退还差额。实际费用受分组和会员倍率影响，以提交前报价为准。",
+   "en": "Requests without reference videos are charged by duration and resolution tier: USD 0.10/s (480p), USD 0.20/s (720p default), and USD 0.40/s (1080p). Requests with reference videos reserve a conservative upper bound at submission and settle against actual usage upon completion with the excess refunded. Final cost reflects group and membership multipliers; use the platform quote before submission."
   }
  }
 }

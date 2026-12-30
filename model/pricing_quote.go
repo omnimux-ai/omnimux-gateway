@@ -455,7 +455,7 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 		if !probeOK {
 			return dynamicBillingQuote(visible)
 		}
-		if fixedDims["mode"] == "standard" {
+		if fixedDims["mode"] == "standard" || fixedDims["input_media"] == "none" {
 			settledDims := make(map[string]any, len(probeDims))
 			maps.Copy(settledDims, probeDims)
 			settledDims["stage"] = "settled"
@@ -637,27 +637,37 @@ func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyK
 		}
 	}
 	_, hasModeDim := dimValues["mode"]
+	_, hasInputMediaDim := dimValues["input_media"]
 	_, hasStageDim := dimValues["stage"]
 	if len(qtyKeys) == 2 &&
-		hasModeDim &&
 		hasStageDim &&
 		slices.Contains(qtyKeys, "credits") &&
 		p.BillingUsageSchema["credits"].Unit == "credit" &&
-		slices.Contains(p.BillingUsageSchema["mode"].Enum, "standard") &&
 		slices.Contains(p.BillingUsageSchema["stage"].Enum, "estimate") &&
 		slices.Contains(p.BillingUsageSchema["stage"].Enum, "settled") {
 		primary := qtyKeys[0]
 		if primary == "credits" {
 			primary = qtyKeys[1]
 		}
-		qtyKeys = []string{primary}
-		fixedDims = map[string]any{
-			"mode":    "standard",
-			"stage":   "estimate",
-			"credits": float64(0),
+		if hasModeDim && slices.Contains(p.BillingUsageSchema["mode"].Enum, "standard") {
+			qtyKeys = []string{primary}
+			fixedDims = map[string]any{
+				"mode":    "standard",
+				"stage":   "estimate",
+				"credits": float64(0),
+			}
+			delete(dimValues, "mode")
+			delete(dimValues, "stage")
+		} else if hasInputMediaDim && slices.Contains(p.BillingUsageSchema["input_media"].Enum, "none") {
+			qtyKeys = []string{primary}
+			fixedDims = map[string]any{
+				"input_media": "none",
+				"stage":       "estimate",
+				"credits":     float64(0),
+			}
+			delete(dimValues, "input_media")
+			delete(dimValues, "stage")
 		}
-		delete(dimValues, "mode")
-		delete(dimValues, "stage")
 	}
 	if len(qtyKeys) != 1 {
 		return "", "", nil, nil, false

@@ -993,6 +993,9 @@ func TestSeedance26AndFlashVideoContract(t *testing.T) {
 	assert.Equal(t, "seedance-2-6", phaseOneWireModels["seedance-2-6"])
 	assert.Equal(t, "seedance-2-6-flash", phaseOneWireModels["seedance-2-6-flash"])
 
+	_, err := validatePhaseOneVideoRequest("seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "480p"}))
+	require.NoError(t, err)
+
 	invalidCases := []struct {
 		name  string
 		model string
@@ -1000,7 +1003,6 @@ func TestSeedance26AndFlashVideoContract(t *testing.T) {
 		want  string
 	}{
 		{"2.6 rejects 480p", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "480p"}), "resolution"},
-		{"2.6-flash rejects 480p", "seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "480p"}), "resolution"},
 		{"2.6-flash rejects 4k", "seedance-2-6-flash", request(opTextToVideo, map[string]any{"prompt": "x", "duration": 5, "resolution": "4k"}), "resolution"},
 		{"2.6-flash rejects 11 images", "seedance-2-6-flash", request(opVideoMultiRef, map[string]any{"prompt": "x", "resolution": "720p", "image_urls": []any{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}}), "10 image"},
 		{"2.6 rejects draft", "seedance-2-6", request(opTextToVideo, map[string]any{"prompt": "x", "resolution": "720p", "draft": true}), "draft"},

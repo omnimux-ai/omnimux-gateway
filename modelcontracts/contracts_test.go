@@ -1811,6 +1811,8 @@ func TestVolcMediaKitProfileProjectsOpenAIVideoUpscale(t *testing.T) {
 	assert.Equal(t, "source_videos", op.Inputs[0].Slot)
 	assert.Equal(t, "video", op.Inputs[0].Type)
 	assert.True(t, op.Inputs[0].Required)
+	require.NotNil(t, op.Inputs[0].Max)
+	assert.Equal(t, 1, *op.Inputs[0].Max)
 	assert.Equal(t, []string{"mp4"}, op.Output.Formats)
 	paramNames := make([]string, 0, len(op.Parameters))
 	for _, p := range op.Parameters {
@@ -1915,4 +1917,34 @@ func TestVolcImageUpscalePublishesImageUpscaleOperation(t *testing.T) {
 	require.Len(t, op.Parameters, 1)
 	assert.Equal(t, "n", op.Parameters[0].Name)
 	assert.EqualValues(t, 1, op.Parameters[0].Fixed)
+}
+
+func TestSeedance26FlashSupports480pAndFiveSourceVideos(t *testing.T) {
+	c, ok := For("seedance-2-6-flash")
+	require.True(t, ok)
+	for _, opID := range []string{"text_to_video", "first_frame", "first_last_frame", "video_multi_ref", "video_edit", "video_extend"} {
+		op := operationByID(t, c, opID)
+		var resParam *Parameter
+		for i := range op.Parameters {
+			if op.Parameters[i].Name == "resolution" {
+				resParam = &op.Parameters[i]
+				break
+			}
+		}
+		require.NotNil(t, resParam, opID)
+		assert.Equal(t, []any{"480p", "720p", "1080p"}, resParam.Enum, opID)
+	}
+	for _, opID := range []string{"video_edit", "video_extend"} {
+		op := operationByID(t, c, opID)
+		var sourceInput *Input
+		for i := range op.Inputs {
+			if op.Inputs[i].Slot == "source_videos" {
+				sourceInput = &op.Inputs[i]
+				break
+			}
+		}
+		require.NotNil(t, sourceInput, opID)
+		require.NotNil(t, sourceInput.Max, opID)
+		assert.Equal(t, 5, *sourceInput.Max, opID)
+	}
 }

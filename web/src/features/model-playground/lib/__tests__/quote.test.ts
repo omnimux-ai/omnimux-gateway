@@ -508,4 +508,64 @@ describe('estimateQuote', () => {
       )?.usd
     ).toBeCloseTo(0.4, 6)
   })
+
+  test('quotes seedance-2-6-flash across economy flat groups and standard video-ref hold', () => {
+    const s26f = model({
+      model_name: 'seedance-2-6-flash',
+      tags: 'Video Generation,async,task',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'u("input_media") == "with_input" ? (u("stage") == "settled" ? tier("video_ref_settled", u("credits") * 1.5) : (u("resolution") == "1080p" ? tier("1080p_ref_hold", 7.5 + u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p_ref_hold", 3.75 + u("seconds") * 0.2) : tier("480p_ref_hold", 2.0 + u("seconds") * 0.1))) : (u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.2) : tier("480p", u("seconds") * 0.1))',
+      billing_usage_schema: {
+        seconds: { type: 'number', unit: 'second' },
+        resolution: { enum: ['480p', '720p', '1080p'] },
+        input_media: { enum: ['none', 'with_input'] },
+        stage: { enum: ['estimate', 'settled'] },
+        credits: { type: 'number', unit: 'credit' },
+      },
+    })
+    const schema = buildParamSchema(s26f)
+    // Image-only input does NOT trigger video_ref_hold.
+    expect(
+      estimateQuote(
+        s26f,
+        {
+          duration: '4',
+          resolution: '480p',
+          first_frame: 'https://cdn.example/frame.png',
+        },
+        schema,
+        1,
+        'default'
+      )?.usd
+    ).toBeCloseTo(0.4, 6)
+    // Video input on standard default triggers conservative hold.
+    expect(
+      estimateQuote(
+        s26f,
+        {
+          duration: '4',
+          resolution: '480p',
+          video_urls: ['https://cdn.example/ref.mp4'],
+        },
+        schema,
+        1,
+        'default'
+      )?.usd
+    ).toBeCloseTo(2.4, 6)
+    // Video input on economy flat tier stays flat per-second.
+    expect(
+      estimateQuote(
+        s26f,
+        {
+          duration: '4',
+          resolution: '480p',
+          video_urls: ['https://cdn.example/ref.mp4'],
+        },
+        schema,
+        0.36,
+        'seedance-2-6-flash-480p'
+      )?.usd
+    ).toBeCloseTo(0.144, 6)
+  })
 })

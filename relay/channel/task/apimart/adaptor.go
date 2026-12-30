@@ -1165,6 +1165,7 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 			Progress            int            `json:"progress"`
 			Result              map[string]any `json:"result"`
 			Usage               map[string]any `json:"usage"`
+			Cost                any            `json:"cost"`
 			ActualDuration      any            `json:"actual_duration"`
 			VideoDuration       any            `json:"video_duration"`
 			BilledDuration      any            `json:"billed_duration"`
@@ -1185,6 +1186,7 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 		Results             []any          `json:"results"`
 		ResultData          any            `json:"result_data"`
 		Usage               map[string]any `json:"usage"`
+		Cost                any            `json:"cost"`
 		ActualDuration      any            `json:"actual_duration"`
 		VideoDuration       any            `json:"video_duration"`
 		BilledDuration      any            `json:"billed_duration"`
@@ -1390,6 +1392,43 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 						info.UsageFacts = map[string]any{
 							"stage":   "settled",
 							"credits": costUSD,
+						}
+					}
+				}
+			} else if isSeedance26FlashTask(task) {
+				var dataCost any = envelope.Cost
+				if envelope.Data != nil && envelope.Data.Cost != nil {
+					dataCost = envelope.Data.Cost
+				}
+				if isSeedance26FlashVideoInputTask(task) {
+					var resultUsage, resultDataUsage map[string]any
+					if resultMap != nil {
+						resultUsage, _ = resultMap["usage"].(map[string]any)
+					}
+					if useResultData && resultDataMap != nil {
+						resultDataUsage, _ = resultDataMap["usage"].(map[string]any)
+					}
+					if costUSD, ok := extractUpstreamTaskCostUSD(dataCost, dataUsage, resultUsage, resultDataUsage, envelope.Usage); ok {
+						info.UsageFacts = map[string]any{
+							"stage":   "settled",
+							"credits": costUSD,
+						}
+					}
+				} else if sec, ok := extractActualVideoDuration(durationResultMap, dataUsage, dataDirect, envelope.Usage, flatDirect); ok {
+					info.UsageFacts = map[string]any{"seconds": sec}
+				} else if bc := task.PrivateData.BillingContext; bc != nil && bc.AutoDurationBilling && envelope.Data != nil {
+					if costUSD, ok := parsePositiveBoundedCostUSD(dataCost); ok {
+						res := "720p"
+						if bc.TieredSnapshot != nil {
+							if r, _ := bc.TieredSnapshot.UsageFacts["resolution"].(string); strings.TrimSpace(r) != "" {
+								res = strings.ToLower(strings.TrimSpace(r))
+							}
+						}
+						if rate := seedance26FlashRates[res]; rate > 0 {
+							sec := math.Round((costUSD/rate)*10) / 10
+							if sec >= 0.5 && sec <= 30 {
+								info.UsageFacts = map[string]any{"seconds": sec}
+							}
 						}
 					}
 				}
@@ -1629,6 +1668,75 @@ func isMagi25VideoInputTask(task *model.Task) bool {
 		return false
 	}
 	return task.PrivateData.BillingContext.TieredSnapshot.UsageFacts["input_media"] == "with_input"
+}
+
+func isSeedance26FlashTask(task *model.Task) bool {
+	if task == nil {
+		return false
+	}
+	for _, name := range []string{task.Properties.OriginModelName, task.Properties.UpstreamModelName} {
+		if canonical, ok := canonicalPhaseOneVideoModel(name); ok && canonical == "seedance-2-6-flash" {
+			return true
+		}
+		if lower := strings.ToLower(strings.TrimSpace(name)); strings.HasPrefix(lower, "seedance-2.6-flash") || strings.HasPrefix(lower, "seedance-2-6-flash") {
+			return true
+		}
+	}
+	if bc := task.PrivateData.BillingContext; bc != nil {
+		if canonical, ok := canonicalPhaseOneVideoModel(bc.OriginModelName); ok && canonical == "seedance-2-6-flash" {
+			return true
+		}
+	}
+	return false
+}
+
+func isSeedance26FlashVideoInputTask(task *model.Task) bool {
+	if !isSeedance26FlashTask(task) || task == nil || task.PrivateData.BillingContext == nil || task.PrivateData.BillingContext.TieredSnapshot == nil {
+		return false
+	}
+	return task.PrivateData.BillingContext.TieredSnapshot.UsageFacts["input_media"] == "with_input"
+}
+
+func parsePositiveBoundedCostUSD(raw any) (float64, bool) {
+	if raw == nil {
+		return 0, false
+	}
+	var val float64
+	switch t := raw.(type) {
+	case float64:
+		val = t
+	case float32:
+		val = float64(t)
+	case int:
+		val = float64(t)
+	case int64:
+		val = float64(t)
+	case json.Number:
+		parsed, err := t.Float64()
+		if err != nil {
+			return 0, false
+		}
+		val = parsed
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+		if err != nil {
+			return 0, false
+		}
+		val = parsed
+	default:
+		return 0, false
+	}
+	if math.IsNaN(val) || math.IsInf(val, 0) || val <= 0 || val > float64(common.MaxQuota) {
+		return 0, false
+	}
+	return val, true
+}
+
+func extractUpstreamTaskCostUSD(dataCost any, candidates ...map[string]any) (float64, bool) {
+	if costUSD, ok := extractUpstreamUsageCostUSD(candidates...); ok {
+		return costUSD, true
+	}
+	return parsePositiveBoundedCostUSD(dataCost)
 }
 
 func extractUpstreamUsageCostUSD(candidates ...map[string]any) (float64, bool) {

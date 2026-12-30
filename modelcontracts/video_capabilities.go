@@ -1567,7 +1567,7 @@ func validateManagedVideoOperation(operation *Operation, protocol, nativeRequest
 			enums = map[string][]string{
 				"aspect_ratio":  {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"},
 				"output_format": {"mp4", "mov"},
-				"resolution":    {"720p", "1080p"},
+				"resolution":    {"480p", "720p", "1080p"},
 			}
 			minDuration, maxDuration = 4, 30
 		case seedance26VideoRequestModel:

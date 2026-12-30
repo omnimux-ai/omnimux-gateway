@@ -942,6 +942,35 @@ func TestPricingBillingQuoteForGroups(t *testing.T) {
 		}).BillingQuoteForGroups(map[string]float64{"default": 1})
 		require.NotNil(t, qZ)
 		assert.Equal(t, BillingQuoteKindDynamic, qZ.Kind)
+
+		// Seedance 2.6 Flash collapses input_media="none" + stage + credits into structured per-group quotes.
+		s26fSchema, _, s26fOK := billing_setting.LookupNativeTaskUsage("seedance-2-6-flash")
+		require.True(t, s26fOK)
+		qS26F := (Pricing{
+			ModelName:          "seedance-2-6-flash",
+			BillingMode:        billing_setting.BillingModeTieredExpr,
+			BillingExpr:        `u("input_media") == "with_input" ? (u("stage") == "settled" ? tier("video_ref_settled", u("credits") * 1.5) : (u("resolution") == "1080p" ? tier("1080p_ref_hold", 7.5 + u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p_ref_hold", 3.75 + u("seconds") * 0.2) : tier("480p_ref_hold", 2.0 + u("seconds") * 0.1))) : (u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.2) : tier("480p", u("seconds") * 0.1))`,
+			EnableGroup:        []string{"default", "seedance-2-6-flash-480p", "seedance-2-6-flash-720p", "seedance-2-6-flash-1080p"},
+			BillingUsageSchema: s26fSchema,
+		}).BillingQuoteForGroups(map[string]float64{
+			"default":                  1,
+			"seedance-2-6-flash-480p":  0.36,
+			"seedance-2-6-flash-720p":  0.33,
+			"seedance-2-6-flash-1080p": 1,
+		})
+		require.NotNil(t, qS26F)
+		assert.Equal(t, BillingQuoteKindTiered, qS26F.Kind)
+		assert.Equal(t, "second", qS26F.Unit)
+		assert.Equal(t, "seconds", qS26F.QuantityField)
+		assert.Equal(t, []string{"resolution"}, qS26F.Dimensions)
+		require.Len(t, qS26F.Tiers, 3)
+		assert.Equal(t, "480p", qS26F.Tiers[0].Tier)
+		assert.InDelta(t, 0.1, qS26F.Tiers[0].BaseUSD, 1e-9)
+		assert.Equal(t, "720p", qS26F.Tiers[1].Tier)
+		assert.InDelta(t, 0.2, qS26F.Tiers[1].BaseUSD, 1e-9)
+		assert.Equal(t, "1080p", qS26F.Tiers[2].Tier)
+		assert.InDelta(t, 0.4, qS26F.Tiers[2].BaseUSD, 1e-9)
+		assert.InDelta(t, 0.036, qS26F.Groups["seedance-2-6-flash-480p"].Tiers[0].UnitUSD, 1e-9)
 	})
 }
 
