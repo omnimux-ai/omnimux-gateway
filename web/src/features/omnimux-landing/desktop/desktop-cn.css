@@ -802,3 +802,6 @@ dialog.dl {margin:auto;width:min(520px,100% - 32px);border:1px solid var(--hair-
 .omc .chiprow {animation:none!important;flex-wrap:wrap;width:auto}
 .omc .tool-beam-pulse {animation:none!important;display:none}
 }
+body:has(.omc header.nav) [data-sonner-toaster][data-y-position='top'] {
+  top: 82px;
+}

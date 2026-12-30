@@ -220,15 +220,49 @@ export function drawSafeZoneOverlay(
     }
 
     if (templateMode) {
-      ctx.fillStyle = 'rgba(98, 212, 157, 0.95)'
-      ctx.font = '600 32px ui-monospace, Menlo, Consolas, monospace'
-      ctx.fillText(`${box.w} x ${box.h} px`, box.x + box.w / 2, box.y + 44)
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)'
-      ctx.font = '600 26px ui-monospace, Menlo, Consolas, monospace'
-      ctx.fillText(
+      const drawBadge = (
+        text: string,
+        centerY: number,
+        font: string,
+        textColor: string,
+        height: number
+      ) => {
+        ctx.font = font
+        const rawWidth =
+          typeof ctx.measureText === 'function'
+            ? ctx.measureText(text).width
+            : text.length * 18
+        const pillW = Math.min(box.w - 32, rawWidth + 40)
+        const pillX = box.x + (box.w - pillW) / 2
+        const pillY = centerY - height / 2
+
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.82)'
+        ctx.beginPath()
+        traceRoundedRect(ctx, pillX, pillY, pillW, height, 18)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'
+        ctx.lineWidth = 2
+        ctx.stroke()
+
+        ctx.fillStyle = textColor
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(text, box.x + box.w / 2, centerY, Math.max(1, pillW - 40))
+      }
+
+      drawBadge(
+        `${box.w} x ${box.h} px`,
+        box.y + 48,
+        '600 32px ui-monospace, Menlo, Consolas, monospace',
+        '#62D49D',
+        56
+      )
+      drawBadge(
         (presetExportLabel ?? spec.exportLabel).toUpperCase(),
-        box.x + box.w / 2,
-        box.y + box.h - 38
+        box.y + box.h - 48,
+        '600 26px ui-monospace, Menlo, Consolas, monospace',
+        '#FFFFFF',
+        50
       )
     }
     ctx.restore()
