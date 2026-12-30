@@ -47,6 +47,7 @@ export const en: LandingCopy = {
       photo: 'TikTok photo download',
       transcript: 'TikTok transcript',
       avatar: 'TikTok profile picture',
+      safeZone: 'TikTok safe zone checker',
       aiImageGenerator: 'AI image generator',
       virtualTryOn: 'AI virtual try-on',
       aiInfluencer: 'AI influencer',

@@ -56,6 +56,7 @@ import {
 } from '../../tools/catalog-paths'
 import { TOOL_PAGES } from '../../tools/locales'
 import { TOOL_PATHS } from '../../tools/paths'
+import { SAFE_ZONE_PAGES } from '../../tools/safe-zone-content'
 
 afterEach(cleanup)
 
@@ -376,6 +377,7 @@ describe('DesktopLanding language links and headings', () => {
     collectMissing('tagger.zh-CN', COMPLIANCE_TAGGER_PAGES['zh-CN'], missing)
     collectMissing('imggen.zh-CN', IMAGE_GENERATOR_PAGES['zh-CN'], missing)
     collectMissing('tryon.zh-CN', VIRTUAL_TRY_ON_PAGES['zh-CN'], missing)
+    collectMissing('safezone.zh-CN', SAFE_ZONE_PAGES['zh-CN'], missing)
 
     expect(missing).toEqual([])
   })

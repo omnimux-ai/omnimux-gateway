@@ -47,4 +47,8 @@ export {
   type ToolsHubPageCopy,
   type VirtualTryOnPageContent,
 } from './catalog-content'
+export {
+  SAFE_ZONE_PAGES,
+  type SafeZonePageContent,
+} from './safe-zone-content'
 export { TOOL_PAGES } from './locales'

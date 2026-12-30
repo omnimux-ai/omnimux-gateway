@@ -25,6 +25,7 @@ export type StandaloneToolKind =
   | 'complianceTagger'
   | 'aiImageGenerator'
   | 'virtualTryOn'
+  | 'safeZone'
 
 export const TOOLS_HUB_PATHS: Record<ToolLocale, string> = {
   en: '/tools',
@@ -43,30 +44,36 @@ export const STANDALONE_TOOL_PATHS: Record<
     complianceTagger: '/tools/synthetic-performer-tagger',
     aiImageGenerator: '/tools/ai-image-generator',
     virtualTryOn: '/tools/virtual-try-on',
+    safeZone: '/tools/tiktok-safe-zone-checker',
   },
   'zh-CN': {
     complianceTagger: '/zh/tools/synthetic-performer-tagger',
     aiImageGenerator: '/zh/tools/ai-image-generator',
     virtualTryOn: '/zh/tools/virtual-try-on',
+    safeZone: '/zh/tools/tiktok-safe-zone-checker',
   },
   'zh-TW': {
     complianceTagger: '/zh-tw/tools/synthetic-performer-tagger',
     aiImageGenerator: '/zh-tw/tools/ai-image-generator',
     virtualTryOn: '/zh-tw/tools/virtual-try-on',
+    safeZone: '/zh-tw/tools/tiktok-safe-zone-checker',
   },
   ja: {
     complianceTagger: '/ja/tools/synthetic-performer-tagger',
     aiImageGenerator: '/ja/tools/ai-image-generator',
     virtualTryOn: '/ja/tools/virtual-try-on',
+    safeZone: '/ja/tools/tiktok-safe-zone-checker',
   },
   es: {
     complianceTagger: '/es/tools/synthetic-performer-tagger',
     aiImageGenerator: '/es/tools/ai-image-generator',
     virtualTryOn: '/es/tools/virtual-try-on',
+    safeZone: '/es/tools/tiktok-safe-zone-checker',
   },
   id: {
     complianceTagger: '/id/tools/synthetic-performer-tagger',
     aiImageGenerator: '/id/tools/ai-image-generator',
     virtualTryOn: '/id/tools/virtual-try-on',
+    safeZone: '/id/tools/tiktok-safe-zone-checker',
   },
 }

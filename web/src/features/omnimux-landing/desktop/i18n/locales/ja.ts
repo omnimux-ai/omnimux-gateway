@@ -44,6 +44,7 @@ export const ja: LandingCopy = {
       photo: 'TikTok 画像ダウンロード',
       transcript: 'TikTok 字幕抽出',
       avatar: 'TikTok 高画質アイコン保存',
+      safeZone: 'TikTok セーフゾーン',
       aiImageGenerator: 'AI 画像生成',
       virtualTryOn: 'AI バーチャル試着',
       aiInfluencer: 'AI インフルエンサー',
