@@ -365,4 +365,46 @@ describe('SafeZoneCheckerPage interactions', () => {
     unmount()
     expect(revokeUrl).toHaveBeenCalledWith('blob:unmount-check')
   })
+
+  it('renders the bundled sample image by default and validates decode readiness on preview export', () => {
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined)
+
+    renderPage()
+    const mediaLayer = document.querySelector('.sz-media-layer') as HTMLElement
+    expect(mediaLayer.querySelector('canvas')).toBeNull()
+    const sampleImg = mediaLayer.querySelector('img') as HTMLImageElement
+    expect(sampleImg).toBeTruthy()
+
+    // Undecoded sample image fails closed instead of exporting a blank frame.
+    fireEvent.click(screen.getByRole('button', { name: 'Download Preview' }))
+    expect(mockToastError).toHaveBeenCalledWith(
+      SAFE_ZONE_PAGES.en.toastExportFailed
+    )
+    expect(clickSpy).not.toHaveBeenCalled()
+
+    Object.defineProperty(sampleImg, 'complete', {
+      value: true,
+      configurable: true,
+    })
+    Object.defineProperty(sampleImg, 'naturalWidth', {
+      value: 1080,
+      configurable: true,
+    })
+    Object.defineProperty(sampleImg, 'naturalHeight', {
+      value: 1920,
+      configurable: true,
+    })
+
+    let downloadedName = ''
+    clickSpy.mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedName = this.download
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Download Preview' }))
+    expect(downloadedName).toBe('tiktok-organic-preview-1080x1920.png')
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      SAFE_ZONE_PAGES.en.toastPreviewDone
+    )
+  })
 })
