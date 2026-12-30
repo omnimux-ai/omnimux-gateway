@@ -1183,7 +1183,7 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 		Error               any            `json:"error"`
 		Result              map[string]any `json:"result"`
 		Results             []any          `json:"results"`
-		ResultData          []any          `json:"result_data"`
+		ResultData          any            `json:"result_data"`
 		Usage               map[string]any `json:"usage"`
 		ActualDuration      any            `json:"actual_duration"`
 		VideoDuration       any            `json:"video_duration"`
@@ -1256,9 +1256,20 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 			}
 		}
 	}
+	var resultDataMap map[string]any
+	var resultDataList []any
+	switch rd := envelope.ResultData.(type) {
+	case map[string]any:
+		resultDataMap = rd
+	case []any:
+		resultDataList = rd
+	}
+	var mediaSource map[string]any
+	usedResultDataForMedia := false
 	if u := extractMediaURL(resultMap); u != "" {
 		info.Url = u
 		info.RemoteUrl = u
+		mediaSource = resultMap
 	}
 	if info.Url == "" && len(envelope.Results) > 0 {
 		if u := firstURLFromList(envelope.Results, []string{"url", "video_url", "audio_url", "image_url"}); u != "" {
@@ -1266,10 +1277,18 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 			info.RemoteUrl = u
 		}
 	}
-	if info.Url == "" && len(envelope.ResultData) > 0 {
-		if u := firstURLFromList(envelope.ResultData, []string{"url", "video_url", "audio_url", "image_url"}); u != "" {
+	if info.Url == "" && len(resultDataList) > 0 {
+		if u := firstURLFromList(resultDataList, []string{"url", "video_url", "audio_url", "image_url"}); u != "" {
 			info.Url = u
 			info.RemoteUrl = u
+		}
+	}
+	if info.Url == "" && len(resultDataMap) > 0 {
+		if u := extractMediaURL(resultDataMap); u != "" {
+			info.Url = u
+			info.RemoteUrl = u
+			mediaSource = resultDataMap
+			usedResultDataForMedia = true
 		}
 	}
 	if info.TaskID == "" {
@@ -1280,7 +1299,71 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 	case "completed", "success", "succeeded", "done":
 		info.Status = string(model.TaskStatusSuccess)
 		info.Progress = taskcommon.ProgressComplete
-		if !isNonVideoResult(task, resultMap) {
+		resultHasVideo := false
+		if resultMap != nil {
+			resultVideoURL := false
+			if vo, ok := resultMap["video"].(map[string]any); ok {
+				resultVideoURL = asURLString(vo["url"]) != "" || asURLString(vo["video_url"]) != ""
+			} else {
+				resultVideoURL = asURLString(resultMap["video"]) != ""
+			}
+			resultHasVideo = firstURLFromList(resultMap["videos"], []string{"url", "video_url"}) != "" ||
+				resultVideoURL ||
+				asURLString(resultMap["video_url"]) != ""
+		}
+		useResultData := false
+		if len(resultDataMap) > 0 {
+			if len(resultMap) == 0 || usedResultDataForMedia {
+				useResultData = true
+			} else {
+				hasResultMeta := resultHasVideo
+				if !hasResultMeta {
+					if u, ok := resultMap["usage"].(map[string]any); ok {
+						for _, uv := range u {
+							if uv == nil {
+								continue
+							}
+							if s, isStr := uv.(string); isStr && strings.TrimSpace(s) == "" {
+								continue
+							}
+							hasResultMeta = true
+							break
+						}
+					}
+				}
+				if !hasResultMeta {
+					for _, k := range []string{"actual_duration", "video_duration", "duration", "seconds", "billed_duration", "billable_duration", "total_duration", "input_video_duration", "output_video_duration"} {
+						v, ok := resultMap[k]
+						if !ok || v == nil {
+							continue
+						}
+						if s, isStr := v.(string); isStr && strings.TrimSpace(s) == "" {
+							continue
+						}
+						hasResultMeta = true
+						break
+					}
+				}
+				useResultData = !hasResultMeta
+			}
+		}
+		nonVideo := isNonVideoResult(task, mediaSource)
+		if !nonVideo && (mediaSource == nil || useResultData || !resultHasVideo) {
+			nonVideo = isNonVideoResult(task, resultMap) || isNonVideoResult(task, resultDataMap)
+		}
+		if !nonVideo {
+			durationResultMap := resultMap
+			if useResultData {
+				// result_data is an outer task envelope, so strip bare duration/seconds
+				// before passing to mediaDurationKeys; unambiguous keys and nested usage remain.
+				durationResultMap = make(map[string]any, len(resultDataMap))
+				for k, v := range resultDataMap {
+					if k == "duration" || k == "seconds" {
+						continue
+					}
+					durationResultMap[k] = v
+				}
+			}
 			flatDirect := map[string]any{
 				"actual_duration":       envelope.ActualDuration,
 				"video_duration":        envelope.VideoDuration,
@@ -1296,11 +1379,14 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 				}
 			} else if isMagi25Task(task) {
 				if isMagi25VideoInputTask(task) {
-					var resultUsage map[string]any
+					var resultUsage, resultDataUsage map[string]any
 					if resultMap != nil {
 						resultUsage, _ = resultMap["usage"].(map[string]any)
 					}
-					if costUSD, ok := extractUpstreamUsageCostUSD(dataUsage, resultUsage, envelope.Usage); ok {
+					if useResultData && resultDataMap != nil {
+						resultDataUsage, _ = resultDataMap["usage"].(map[string]any)
+					}
+					if costUSD, ok := extractUpstreamUsageCostUSD(dataUsage, resultUsage, resultDataUsage, envelope.Usage); ok {
 						info.UsageFacts = map[string]any{
 							"stage":   "settled",
 							"credits": costUSD,
@@ -1311,9 +1397,9 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, res
 				var sec float64
 				var ok bool
 				if isHappyWanTask(task) {
-					sec, ok = extractHappyWanActualDuration(task, resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+					sec, ok = extractHappyWanActualDuration(task, durationResultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
 				} else {
-					sec, ok = extractActualVideoDuration(resultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
+					sec, ok = extractActualVideoDuration(durationResultMap, dataUsage, dataDirect, envelope.Usage, flatDirect)
 				}
 				if ok {
 					info.UsageFacts = map[string]any{"seconds": sec}
@@ -1434,23 +1520,27 @@ func isNonVideoResult(task *model.Task, result map[string]any) bool {
 	if result == nil {
 		return false
 	}
-	if _, hasVideos := result["videos"]; hasVideos {
-		return false
+	candidates := []map[string]any{result}
+	if output, ok := result["output"].(map[string]any); ok && len(output) > 0 {
+		candidates = append(candidates, output)
 	}
-	if _, hasVideo := result["video"]; hasVideo {
-		return false
-	}
-	if _, hasVideoURL := result["video_url"]; hasVideoURL {
-		return false
-	}
-	if _, hasMusic := result["music"]; hasMusic {
-		return true
-	}
-	if _, hasImages := result["images"]; hasImages {
-		return true
-	}
-	if _, hasImageURLs := result["image_urls"]; hasImageURLs {
-		return true
+	for _, m := range candidates {
+		hasVideoObj := false
+		if vo, ok := m["video"].(map[string]any); ok {
+			hasVideoObj = asURLString(vo["url"]) != "" || asURLString(vo["video_url"]) != ""
+		} else {
+			hasVideoObj = asURLString(m["video"]) != ""
+		}
+		if firstURLFromList(m["videos"], []string{"url", "video_url"}) != "" ||
+			hasVideoObj ||
+			asURLString(m["video_url"]) != "" {
+			return false
+		}
+		if firstURLFromList(m["music"], []string{"audio_url", "url", "video_url"}) != "" ||
+			firstURLFromList(m["images"], []string{"url", "image_url"}) != "" ||
+			firstURLFromList(m["image_urls"], []string{"url", "image_url"}) != "" {
+			return true
+		}
 	}
 	return false
 }
@@ -1678,27 +1768,38 @@ func extractMediaURL(result map[string]any) string {
 	if result == nil {
 		return ""
 	}
-	// videos
-	if u := firstURLFromList(result["videos"], []string{"url", "video_url"}); u != "" {
-		return u
+	candidates := []map[string]any{result}
+	if output, ok := result["output"].(map[string]any); ok && len(output) > 0 {
+		candidates = append(candidates, output)
 	}
-	// images (MJ / image gen) — url may be string or []string
-	if u := firstURLFromList(result["images"], []string{"url", "image_url"}); u != "" {
-		return u
-	}
-	// music
-	if u := firstURLFromList(result["music"], []string{"audio_url", "url", "video_url"}); u != "" {
-		return u
-	}
-	// flat
-	for _, k := range []string{"video_url", "audio_url", "url", "grid_image_url"} {
-		if u := asURLString(result[k]); u != "" {
+	// Prefer explicit media keys across result and output before falling back
+	// to generic url fields so an outer status link cannot preempt output.video_url.
+	for _, m := range candidates {
+		if u := firstURLFromList(m["videos"], []string{"url", "video_url"}); u != "" {
 			return u
 		}
-	}
-	if arr, ok := result["image_urls"].([]any); ok && len(arr) > 0 {
-		if u := asURLString(arr[0]); u != "" {
+		if u := firstURLFromList(m["images"], []string{"url", "image_url"}); u != "" {
 			return u
+		}
+		if u := firstURLFromList(m["music"], []string{"audio_url", "url", "video_url"}); u != "" {
+			return u
+		}
+		for _, k := range []string{"video_url", "audio_url"} {
+			if u := asURLString(m[k]); u != "" {
+				return u
+			}
+		}
+		if arr, ok := m["image_urls"].([]any); ok && len(arr) > 0 {
+			if u := asURLString(arr[0]); u != "" {
+				return u
+			}
+		}
+	}
+	for _, m := range candidates {
+		for _, k := range []string{"url", "grid_image_url"} {
+			if u := asURLString(m[k]); u != "" {
+				return u
+			}
 		}
 	}
 	return ""
