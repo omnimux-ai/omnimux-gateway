@@ -27,8 +27,20 @@ import {
 } from '../lib/upscale-quote'
 import type { UpscaleImageModelOption, UpscaleVideoModelOption } from '../types'
 
+function getDefaultImageUpscaleModel(
+  id: 'volc-image-upscale' | 'nano-banana-3'
+): UpscaleImageModelOption {
+  const found = DEFAULT_UPSCALE_OPTIONS.upscale.image.models.find(
+    (model) => model.id === id
+  )
+  if (!found) {
+    throw new Error(`Missing default image upscale model: ${id}`)
+  }
+  return found
+}
+
 const VOLC_IMAGE_MODEL: UpscaleImageModelOption = {
-  ...DEFAULT_UPSCALE_OPTIONS.upscale.image.models[1],
+  ...getDefaultImageUpscaleModel('volc-image-upscale'),
   available: true,
   billing_quote: {
     kind: 'linear',
@@ -84,6 +96,7 @@ const VOLC_VIDEO_STANDARD: UpscaleVideoModelOption = {
 
 describe('upscale-quote', () => {
   it('quotes fixed per-image upscale models and formats sub-credit values cleanly', () => {
+    expect(VOLC_IMAGE_MODEL.id).toBe('volc-image-upscale')
     const q = quoteImageUpscaleCredits(VOLC_IMAGE_MODEL, { imageCount: 1 })
     expect(q).not.toBeNull()
     expect(formatCredits(q ? q.credits : 0)).toBe('0.0088')
@@ -93,7 +106,7 @@ describe('upscale-quote', () => {
 
   it('quotes multi-image tiered models accurately', () => {
     const nb3: UpscaleImageModelOption = {
-      ...DEFAULT_UPSCALE_OPTIONS.upscale.image.models[0],
+      ...getDefaultImageUpscaleModel('nano-banana-3'),
       available: true,
       billing_quote: {
         kind: 'tiered',
@@ -110,6 +123,7 @@ describe('upscale-quote', () => {
       },
     }
     const q = quoteImageUpscaleCredits(nb3, { resolution: '4K', imageCount: 3 })
+    expect(nb3.id).toBe('nano-banana-3')
     expect(q).not.toBeNull()
     expect(q?.usd).toBeCloseTo(0.3, 12)
     expect(q?.credits).toBeCloseTo(3, 12)
@@ -151,7 +165,7 @@ describe('upscale-quote', () => {
     expect(fixedVidQuote?.credits).toBeCloseTo(1, 12)
 
     const ambiguousNb3: UpscaleImageModelOption = {
-      ...DEFAULT_UPSCALE_OPTIONS.upscale.image.models[0],
+      ...getDefaultImageUpscaleModel('nano-banana-3'),
       available: true,
       billing_quote: {
         kind: 'tiered',
@@ -242,7 +256,7 @@ describe('upscale-quote', () => {
     expect(
       quoteImageUpscaleCredits(
         {
-          ...DEFAULT_UPSCALE_OPTIONS.upscale.image.models[0],
+          ...getDefaultImageUpscaleModel('nano-banana-3'),
           available: true,
           billing_quote: {
             kind: 'tiered',

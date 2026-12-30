@@ -41,6 +41,7 @@ import type {
   StylingTaxonomy,
   StylingViewModeId,
 } from '../types'
+import { PRIMARY_IMAGE_MODEL } from './catalog'
 
 export const STYLING_MODELS = [
   'gpt-image-2.6',
@@ -308,12 +309,8 @@ export function resolveStylingRoute(
   preferredGroup?: string
 ): StylingRouteQuote | null {
   const rows = pricing?.data ?? []
-  const candidates = preferredModel
-    ? [
-        preferredModel,
-        ...STYLING_MODELS.filter((model) => model !== preferredModel),
-      ]
-    : [...STYLING_MODELS]
+  const targetModel = preferredModel?.trim() || PRIMARY_IMAGE_MODEL
+  const candidates = [targetModel]
 
   for (const modelName of candidates) {
     const row = rows.find((item) => item.model_name === modelName)

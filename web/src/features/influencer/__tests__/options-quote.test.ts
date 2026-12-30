@@ -31,6 +31,7 @@ import {
   resolveOptionsImageRoute,
   resolveOptionsStylingRoute,
 } from '../lib/options-quote'
+import { resolveStylingRoute } from '../lib/styling'
 import type {
   InfluencerWebOptions,
   PricingResponse,
@@ -189,9 +190,30 @@ describe('options-quote convergence helpers', () => {
       USER_GROUPS,
       'gpt-image-2.6'
     )
-    expect(fallback?.model).toBe('nano-banana-3')
-    expect(fallback?.group).toBe('default')
-    expect(fallback?.quote?.credits).toBeCloseTo(0.3, 8)
+    expect(fallback).toBeNull()
+
+    const defaultWithoutPrimary = resolveOptionsStylingRoute(
+      fallbackOptions,
+      FALLBACK_PRICING,
+      USER_GROUPS
+    )
+    expect(defaultWithoutPrimary).toBeNull()
+
+    const legacyFallbackOnly = resolveStylingRoute(
+      FALLBACK_PRICING,
+      USER_GROUPS
+    )
+    expect(legacyFallbackOnly).toBeNull()
+
+    const explicitNano = resolveOptionsStylingRoute(
+      fallbackOptions,
+      FALLBACK_PRICING,
+      USER_GROUPS,
+      'nano-banana-3'
+    )
+    expect(explicitNano?.model).toBe('nano-banana-3')
+    expect(explicitNano?.group).toBe('default')
+    expect(explicitNano?.quote?.credits).toBeCloseTo(0.3, 8)
   })
 
   it('prefers recreate_billing_quote for recreate video mode and billing_quote otherwise', () => {
@@ -402,7 +424,6 @@ describe('options-quote convergence helpers', () => {
       USER_GROUPS,
       'gpt-image-2.6'
     )
-    expect(resolvedFallback?.model).toBe('nano-banana-3')
-    expect(resolvedFallback?.group).toBe('default')
+    expect(resolvedFallback).toBeNull()
   })
 })

@@ -57,9 +57,17 @@ type influencerCLICharacterModelSpec struct {
 	AspectRatios       []string
 }
 
+const influencerDefaultDesignImageModel = "gpt-image-2.6"
+
+func isNanoBananaImageModel(modelName string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "nano-banana")
+}
+
 var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 	{
-		ID:                 "nano-banana-3",
+		ID:                 "gpt-image-2.6",
+		Versions:           []string{"flare", "sunburst"},
+		DefaultVersion:     "flare",
 		SupportsReference:  true,
 		MaxReferenceImages: 4,
 		Resolutions:        []string{"1K", "2K"},
@@ -67,9 +75,7 @@ var influencerCLICharacterModelSpecs = []influencerCLICharacterModelSpec{
 		AspectRatios:       []string{"16:9", "3:4", "9:16", "1:1", "3:2", "4:3"},
 	},
 	{
-		ID:                 "gpt-image-2.6",
-		Versions:           []string{"flare", "sunburst"},
-		DefaultVersion:     "flare",
+		ID:                 "nano-banana-3",
 		SupportsReference:  true,
 		MaxReferenceImages: 4,
 		Resolutions:        []string{"1K", "2K"},
@@ -666,6 +672,9 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 	} else {
 		anyCatalogMatch := false
 		for _, spec := range influencerCLICharacterModelSpecs {
+			if isNanoBananaImageModel(spec.ID) {
+				continue
+			}
 			if characterModelMatchesDesign(spec, viewMode, aspectRatio, normalizedReqRes, normalizedModelVersion, len(refs)) {
 				anyCatalogMatch = true
 				break
@@ -732,24 +741,36 @@ func PostInfluencerCLICharacter(c *gin.Context) {
 		}
 	} else {
 		foundRoute := false
-		for _, candidate := range influencerCLICharacterModelSpecs {
-			if !characterModelMatchesDesign(candidate, viewMode, aspectRatio, normalizedReqRes, normalizedModelVersion, len(refs)) {
-				continue
+		if gptSpec, ok := findInfluencerCLICharacterModelSpec(influencerDefaultDesignImageModel); ok &&
+			characterModelMatchesDesign(gptSpec, viewMode, aspectRatio, normalizedReqRes, normalizedModelVersion, len(refs)) {
+			if group, routeOK := resolveInfluencerCLIImageModelGroupForSurface(c, gptSpec.ID, surface); routeOK {
+				selectedSpec = gptSpec
+				resolvedGroup = group
+				foundRoute = true
 			}
-			if candidate.ID == influencerImageModel {
-				if influencerCLIImageRouteAvailable(c, len(refs) > 0) {
+		} else {
+			for _, candidate := range influencerCLICharacterModelSpecs {
+				if candidate.ID == influencerDefaultDesignImageModel || isNanoBananaImageModel(candidate.ID) {
+					continue
+				}
+				if !characterModelMatchesDesign(candidate, viewMode, aspectRatio, normalizedReqRes, normalizedModelVersion, len(refs)) {
+					continue
+				}
+				if candidate.ID == influencerImageModel {
+					if influencerCLIImageRouteAvailable(c, len(refs) > 0) {
+						selectedSpec = candidate
+						resolvedGroup = influencerImageGroup
+						foundRoute = true
+						break
+					}
+					continue
+				}
+				if group, ok := resolveInfluencerCLIImageModelGroupForSurface(c, candidate.ID, surface); ok {
 					selectedSpec = candidate
-					resolvedGroup = influencerImageGroup
+					resolvedGroup = group
 					foundRoute = true
 					break
 				}
-				continue
-			}
-			if group, ok := resolveInfluencerCLIImageModelGroupForSurface(c, candidate.ID, surface); ok {
-				selectedSpec = candidate
-				resolvedGroup = group
-				foundRoute = true
-				break
 			}
 		}
 		if !foundRoute {
@@ -1772,14 +1793,8 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			return
 		}
 	} else {
-		anyMatch := false
-		for _, spec := range influencerCLIStylingModelSpecs {
-			if stylingModelMatchesRequest(spec, normalizedModelVersion, normalizedReqRes, aspectRatio, totalImages) {
-				anyMatch = true
-				break
-			}
-		}
-		if !anyMatch {
+		gptSpec, ok := findInfluencerCLIStylingModelSpec(influencerDefaultDesignImageModel)
+		if !ok || !stylingModelMatchesRequest(gptSpec, normalizedModelVersion, normalizedReqRes, aspectRatio, totalImages) {
 			influencerError(c, http.StatusBadRequest, "invalid_request", "no styling model supports the requested combination of resolution, model_version, aspect_ratio, and reference images")
 			return
 		}
@@ -1829,22 +1844,18 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 			return
 		}
 	} else {
-		foundRoute := false
-		for _, candidate := range influencerCLIStylingModelSpecs {
-			if !stylingModelMatchesRequest(candidate, normalizedModelVersion, normalizedReqRes, aspectRatio, totalImages) {
-				continue
-			}
-			if group, ok := resolveInfluencerCLIImageModelGroupForSurface(c, candidate.ID, surface); ok {
-				selectedSpec = candidate
-				resolvedGroup = group
-				foundRoute = true
-				break
-			}
-		}
-		if !foundRoute {
+		gptSpec, foundSpec := findInfluencerCLIStylingModelSpec(influencerDefaultDesignImageModel)
+		if !foundSpec {
 			influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "styling image route is unavailable")
 			return
 		}
+		group, routeOK := resolveInfluencerCLIImageModelGroupForSurface(c, gptSpec.ID, surface)
+		if !routeOK {
+			influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "styling image route is unavailable")
+			return
+		}
+		selectedSpec = gptSpec
+		resolvedGroup = group
 	}
 
 	resolvedResolution := selectedSpec.DefaultResolution

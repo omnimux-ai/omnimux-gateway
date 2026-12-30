@@ -42,14 +42,13 @@ const PRICING_ENDPOINT = '/api/pricing'
 
 const PREFERRED_IMAGE_MODEL_ORDER = [
   'gpt-image-2.6',
-  'nano-banana-3',
-  'nano-banana-2-lite',
-  'nano-banana-2',
-  'nano-banana-pro',
-  'nano-banana-2-1',
   'seedream-5-5',
   'mj-v8-2',
 ] as const
+
+function isNanoBananaImageModel(modelName: string): boolean {
+  return modelName.trim().toLowerCase().startsWith('nano-banana')
+}
 
 export interface LiveImageCatalog {
   models: PricingModel[]
@@ -150,6 +149,10 @@ function hasExplicitImageCapability(model: PricingModel): boolean {
 }
 
 function comparePreferredModels(a: PricingModel, b: PricingModel): number {
+  const isNanoA = isNanoBananaImageModel(a.model_name)
+  const isNanoB = isNanoBananaImageModel(b.model_name)
+  if (isNanoA !== isNanoB) return isNanoA ? 1 : -1
+
   const indexA = PREFERRED_IMAGE_MODEL_ORDER.indexOf(
     a.model_name as (typeof PREFERRED_IMAGE_MODEL_ORDER)[number]
   )

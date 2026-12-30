@@ -26,7 +26,6 @@ import type {
 import { PRIMARY_IMAGE_MODEL, type ImageRoute } from './catalog'
 import {
   resolveStylingRoute,
-  STYLING_MODELS,
   type StylingRouteQuote,
 } from './styling'
 
@@ -139,12 +138,8 @@ export function resolveOptionsStylingRoute(
   userGroups: Record<string, { ratio: number; desc?: string }> | undefined,
   preferredModel?: string
 ): StylingRouteQuote | null {
-  const candidates = preferredModel
-    ? [
-        preferredModel,
-        ...STYLING_MODELS.filter((model) => model !== preferredModel),
-      ]
-    : [...STYLING_MODELS]
+  const targetModel = preferredModel?.trim() || PRIMARY_IMAGE_MODEL
+  const candidates = [targetModel]
 
   for (const modelName of candidates) {
     const entry = options?.styling?.models?.find(

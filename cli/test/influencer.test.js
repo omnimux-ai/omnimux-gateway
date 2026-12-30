@@ -1303,6 +1303,16 @@ test("influencer process: upscale create validates image/video constraints and s
     output_format: "png",
   });
 
+  const plainImgRes = await fx.run([
+    "influencer", "upscale", "create",
+    "--media-type", "image", "--image", img,
+    "--request-id", "upscale-img-plain-001", "--yes",
+  ]);
+  assert.equal(plainImgRes.code, 0, plainImgRes.stderr);
+  assert.equal(submitted[1].model, "volc-image-upscale");
+  assert.equal(submitted[1].media_type, "image");
+  assert.equal(submitted[1].request_id, "upscale-img-plain-001");
+
   const vidRes = await fx.run([
     "influencer", "upscale", "create",
     "--media-type", "video", "--model", "volc-video-upscale-standard",
@@ -1310,11 +1320,11 @@ test("influencer process: upscale create validates image/video constraints and s
     "--request-id", "upscale-vid-001", "--yes",
   ]);
   assert.equal(vidRes.code, 0, vidRes.stderr);
-  assert.deepEqual(submitted[1], {
+  assert.deepEqual(submitted[2], {
     request_id: "upscale-vid-001",
     media_type: "video",
     model: "volc-video-upscale-standard",
-    video_url: "https://files.example.test/upscale-1.dat",
+    video_url: "https://files.example.test/upscale-2.dat",
     scene: "ugc",
     enhance_style: "hd",
     fps: 60,

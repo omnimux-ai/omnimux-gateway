@@ -996,7 +996,7 @@ LEAVES.push(
   { name: "influencer.upscale.create", description: "Upscale an image or video from a URL, local file, or owned task; consumes account credits", auth: "full", risk: "high-risk-write", dryRun: true, flags: [
     ...creationCommon,
     influencerFlag("--media-type", "string", "image or video (auto-inferred when unambiguous)"),
-    influencerFlag("--model", "string", "Image: nano-banana-3 (default) or volc-image-upscale; Video: volc-video-upscale-gen (default), volc-video-upscale-standard, or volc-video-upscale-fast"),
+    influencerFlag("--model", "string", "Image: volc-image-upscale (default) or nano-banana-3 (auto for --resolution/--output-format/multi-image); Video: volc-video-upscale-gen (default), volc-video-upscale-standard, or volc-video-upscale-fast"),
     influencerFlag("--source-task", "string", "Owned succeeded task ID to upscale"),
     influencerFlag("--image", "file-or-https[]", "Image file(s) or HTTPS URL(s) for media-type=image"),
     influencerFlag("--video", "file-or-https", "Video file or HTTPS URL for media-type=video"),

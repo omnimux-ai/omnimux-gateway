@@ -54,18 +54,8 @@ export const DEFAULT_UPSCALE_OPTIONS: UpscaleOptionsPayload = {
   },
   upscale: {
     image: {
-      default_model: 'nano-banana-3',
+      default_model: 'volc-image-upscale',
       models: [
-        {
-          id: 'nano-banana-3',
-          available: true,
-          max_images: 14,
-          resolutions: ['2K', '4K', '8K'],
-          default_resolution: '2K',
-          output_formats: ['png', 'jpeg'],
-          max_bytes: TEN_MIB,
-          formats: ['png', 'jpg', 'jpeg', 'webp'],
-        },
         {
           id: 'volc-image-upscale',
           available: true,
@@ -77,6 +67,16 @@ export const DEFAULT_UPSCALE_OPTIONS: UpscaleOptionsPayload = {
           max_height: 4064,
           max_bytes: 5 * 1024 * 1024,
           formats: ['jpeg', 'png', 'bmp'],
+        },
+        {
+          id: 'nano-banana-3',
+          available: true,
+          max_images: 14,
+          resolutions: ['2K', '4K', '8K'],
+          default_resolution: '2K',
+          output_formats: ['png', 'jpeg'],
+          max_bytes: TEN_MIB,
+          formats: ['png', 'jpg', 'jpeg', 'webp'],
         },
       ],
     },

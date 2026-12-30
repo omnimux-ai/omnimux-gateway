@@ -1571,6 +1571,7 @@ func TestInfluencerCLIOptionsIncludesDesignModelsAndViewModes(t *testing.T) {
 	assert.Equal(t, true, availability["reference_image"])
 
 	character := data["character"].(map[string]any)
+	assert.Equal(t, "gpt-image-2.6", character["default_model"])
 	assert.Equal(t, "dual_sheet", character["default_view_mode"])
 	assert.Equal(t, float64(4), character["max_reference_images"])
 	assert.Equal(t, []any{
@@ -1589,6 +1590,8 @@ func TestInfluencerCLIOptionsIncludesDesignModelsAndViewModes(t *testing.T) {
 	assert.Equal(t, []any{"closeup", "half_body", "full_body"}, character["framings"])
 
 	modelsRaw := character["models"].([]any)
+	require.NotEmpty(t, modelsRaw)
+	assert.Equal(t, "gpt-image-2.6", modelsRaw[0].(map[string]any)["id"])
 	modelByID := map[string]map[string]any{}
 	for _, entry := range modelsRaw {
 		item := entry.(map[string]any)
@@ -1698,19 +1701,20 @@ func TestInfluencerCLICharacterDesignViewsModelsReferencesAndReplay(t *testing.T
 				},
 			},
 			{
-				name: "multiview_8 auto-picks nano-banana-3 at 2K",
+				name: "multiview_8 auto-picks gpt-image-2.6 at 2K",
 				payload: gin.H{
 					"request_id": "design-mv8-5",
 					"view_mode":  "multiview_8",
 					"prompt":     "silk evening look",
 				},
-				wantModel:      "nano-banana-3",
+				wantModel:      "gpt-image-2.6",
 				wantResolution: "2K",
 				wantPath:       "/pg/images/generations",
 				wantPromptPart: "8-panel 360-degree",
 				checkBody: func(t *testing.T, out map[string]any) {
-					assert.Equal(t, "16:9", out["aspect_ratio"])
-					assert.Equal(t, "2K", out["resolution"])
+					assert.Equal(t, "16:9", out["size"])
+					assert.Equal(t, "2k", out["resolution"])
+					assert.Equal(t, "flare", out["version"])
 					assert.Contains(t, out["prompt"], "HEADLESS")
 				},
 			},
@@ -3418,4 +3422,87 @@ func TestInfluencerCLIVideoImageTagsAndEmptyPrompt(t *testing.T) {
 		"video_url":  motionTestVideo,
 	})
 	assert.Equal(t, http.StatusBadRequest, recTooLong.Code, recTooLong.Body.String())
+}
+
+func TestInfluencerCLIDefaultModelNeverFallsBackToNanoBanana(t *testing.T) {
+	engine := setupInfluencerCharacterDesignAPI(t)
+	require.NoError(t, model.DB.Where("model = ?", "gpt-image-2.6").Delete(&model.Ability{}).Error)
+	for _, nanoModel := range []string{"nano-banana-2-lite", "nano-banana-2", "nano-banana-pro"} {
+		require.NoError(t, model.DB.Create(&model.Ability{
+			Group:     "default",
+			Model:     nanoModel,
+			ChannelId: 2,
+			Enabled:   true,
+		}).Error)
+	}
+	pngData := influencerPresetTestPNG(t, 16, 9)
+	subjectURL := createInfluencerCLIImageUpload(t, 41, "uploads/no-nano-fallback.png", pngData)
+
+	t.Run("character design without model returns 503 instead of falling back to nano-banana", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "char-no-nano-fallback-1",
+			"view_mode":  "multiview_8",
+			"prompt":     "studio evening look",
+		})
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		assert.Equal(t, "generation_route_unavailable", resp["code"])
+
+		recRef, respRef := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "char-no-nano-fallback-ref",
+			"view_mode":  "turnaround_3",
+			"reference_images": []gin.H{
+				{"url": subjectURL, "slot": "front"},
+			},
+			"prompt": "studio evening look",
+		})
+		assert.Equal(t, http.StatusServiceUnavailable, recRef.Code, recRef.Body.String())
+		assert.Equal(t, "reference_route_unavailable", respRef["code"])
+	})
+
+	t.Run("character design resolution uncovered by gpt-image-2.6 still auto-picks non-nano seedream-5-5", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "char-uncovered-res-seedream",
+			"view_mode":  "portrait",
+			"resolution": "1.5K",
+			"prompt":     "studio portrait",
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		input := resp["data"].(map[string]any)["input"].(map[string]any)
+		assert.Equal(t, "seedream-5-5", input["model"])
+		assert.Equal(t, "1.5K", input["resolution"])
+	})
+
+	t.Run("explicit nano-banana-3 character design request still succeeds", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/characters", gin.H{
+			"request_id": "char-explicit-nb3",
+			"model":      "nano-banana-3",
+			"view_mode":  "multiview_8",
+			"prompt":     "studio evening look",
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		input := resp["data"].(map[string]any)["input"].(map[string]any)
+		assert.Equal(t, "nano-banana-3", input["model"])
+	})
+
+	t.Run("styling without model returns 503 instead of falling back to nano-banana", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "styling-no-nano-fallback",
+			"subject_images": []string{subjectURL},
+			"prompt":         "Soft warm studio lighting",
+		})
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		assert.Equal(t, "reference_route_unavailable", resp["code"])
+	})
+
+	t.Run("explicit nano-banana-3 styling request still succeeds", func(t *testing.T) {
+		rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, "/styling", gin.H{
+			"request_id":     "styling-explicit-nb3",
+			"model":          "nano-banana-3",
+			"subject_images": []string{subjectURL},
+			"prompt":         "Soft warm studio lighting",
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		input := resp["data"].(map[string]any)["input"].(map[string]any)
+		assert.Equal(t, "nano-banana-3", input["model"])
+	})
 }
