@@ -28,7 +28,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Switch } from '@/components/ui/switch'
 
-import { fetchMotionOptions } from '../api'
+import { fetchMotionOptions, fetchMotionVisualStyles } from '../api'
 import {
   MOTION_MAX_IMAGES,
   MOTION_RESOLUTIONS,
@@ -244,13 +244,37 @@ export function MotionPanel(props: Props) {
     }
   }, [isGuest, setOutputCapabilities])
 
-  const presets = useMemo(
-    () =>
-      motion.mode === 'motion'
-        ? MOTION_VISUAL_STYLES
-        : presetsForMode(MOTION_PRESETS, 'replace'),
-    [motion.mode]
-  )
+  const [liveStyles, setLiveStyles] = useState<
+    typeof MOTION_VISUAL_STYLES | null
+  >(null)
+  useEffect(() => {
+    if (motion.mode !== 'motion') return
+    let active = true
+    const load =
+      typeof fetchMotionVisualStyles === 'function'
+        ? fetchMotionVisualStyles()
+        : Promise.resolve([])
+    void Promise.resolve(load)
+      .then((styles) => {
+        if (active && styles && styles.length > 0) {
+          setLiveStyles(styles)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [motion.mode])
+
+  const presets = useMemo(() => {
+    if (motion.mode !== 'motion') {
+      return presetsForMode(MOTION_PRESETS, 'replace')
+    }
+    if (liveStyles && liveStyles.length > 0) {
+      return liveStyles
+    }
+    return MOTION_VISUAL_STYLES
+  }, [motion.mode, liveStyles])
 
   const pickVideo = async (file: File) => {
     try {

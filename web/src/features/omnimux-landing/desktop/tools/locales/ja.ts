@@ -100,6 +100,7 @@ export const ja: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 写真ダウンローダー', href: TOOL_PATHS.ja.photo },
       { label: 'TikTok 字幕抽出', href: TOOL_PATHS.ja.transcript },
+      { label: 'TikTok 高画質アイコン保存', href: TOOL_PATHS.ja.avatar },
       { label: 'AI インフルエンサースタジオ', href: '/ai-influencer-studio' },
     ],
   },
@@ -130,6 +131,7 @@ export const ja: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 動画ダウンローダー', href: TOOL_PATHS.ja.video },
       { label: 'TikTok 字幕抽出', href: TOOL_PATHS.ja.transcript },
+      { label: 'TikTok 高画質アイコン保存', href: TOOL_PATHS.ja.avatar },
       { label: 'AI インフルエンサースタジオ', href: '/ai-influencer-studio' },
     ],
   },
@@ -161,6 +163,61 @@ export const ja: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 動画ダウンローダー', href: TOOL_PATHS.ja.video },
       { label: 'TikTok 写真ダウンローダー', href: TOOL_PATHS.ja.photo },
+      { label: 'TikTok 高画質アイコン保存', href: TOOL_PATHS.ja.avatar },
+      { label: 'AI インフルエンサースタジオ', href: '/ai-influencer-studio' },
+    ],
+  },
+  avatar: {
+    path: TOOL_PATHS.ja.avatar,
+    title: 'TikTok アイコン保存 — 原寸 | OmniMux',
+    description:
+      '公開 TikTok の @ユーザー名、プロフィール URL、短縮リンクから未トリミングの高画質プロフィール画像を保存できます。',
+    h1: 'TikTok 高画質アイコン保存',
+    subtitle:
+      '公開 @ユーザー名、URL、短縮リンクから元サイズの高画質アイコンを保存',
+    stepsTitle: '3 ステップで TikTok アイコンを保存',
+    steps: [
+      {
+        title: 'ユーザー名かリンクをコピー',
+        body: 'クリエイターの @ユーザー名、プロフィール URL、または vm.tiktok.com 短縮リンクをコピーします。',
+      },
+      {
+        title: '高画質画像を取得',
+        body: '上の入力欄に貼り付けて「アイコンを取得」を押すと元の正方形画像を読み込みます。',
+      },
+      {
+        title: '元画像を保存',
+        body: 'ブラウザで拡大確認し、そのまま端末に保存できます。',
+      },
+    ],
+    faqTitle: 'よくある質問',
+    faq: [
+      {
+        q: '登録やアプリのインストールは必要ですか？',
+        a: '不要です。公開プロフィールの確認はブラウザ上で完了し、初回のみ Cloudflare 認証を行います。日次上限は他の TikTok ツールと共有し 00:00 UTC にリセットされます。',
+      },
+      {
+        q: '非公開アカウントのアイコンは保存できますか？',
+        a: 'いいえ。公開されている TikTok アカウントのみ取得でき、非公開、削除済み、制限付きアカウントには対応していません。',
+      },
+      {
+        q: '1080×1080 より小さい画像になることがあるのはなぜですか？',
+        a: '投稿者がアップロードした最大解像度の元画像をそのまま返すため、小さい画像が登録されている場合は強制拡大しません。',
+      },
+      {
+        q: '保存した画像の権利は誰にありますか？',
+        a: '著作権および肖像権は元のアカウント所有者に帰属します。許諾を得た用途または参考目的に限り利用し、無断でのなりすましや人物複製は行わないでください。',
+      },
+      {
+        q: '検索したリンクや画像は保存されますか？',
+        a: '画像ファイルは保存しません。不正利用防止のため、公開メタデータのみ最大 30 分キャッシュし日次リクエスト数を記録します。詳細はプライバシーポリシーをご確認ください。',
+      },
+    ],
+    related: [
+      { label: 'TikTok 写真ダウンローダー', href: TOOL_PATHS.ja.photo },
+      { label: 'TikTok 動画ダウンローダー', href: TOOL_PATHS.ja.video },
+      { label: 'TikTok 字幕抽出', href: TOOL_PATHS.ja.transcript },
+      { label: 'すべてのツール', href: '/ja/tools' },
       { label: 'AI インフルエンサースタジオ', href: '/ai-influencer-studio' },
     ],
   },

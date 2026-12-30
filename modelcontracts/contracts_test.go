@@ -1818,3 +1818,101 @@ func TestVolcMediaKitProfileProjectsOpenAIVideoUpscale(t *testing.T) {
 	}
 	assert.Equal(t, []string{"resolution", "fps"}, paramNames)
 }
+
+func TestImagePlatformParametersDoNotInjectBackground(t *testing.T) {
+	dir := t.TempDir()
+	specJSON := `{
+  "model_id": "synthetic-image-test",
+  "display_name": "Synthetic Image Test",
+  "family": "image",
+  "vendor": "Google",
+  "operations": ["text_to_image", "image_to_image"],
+  "reference_images": {
+    "min": 0,
+    "max": 2,
+    "formats": ["image/png"]
+  }
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "synthetic-image-test.json"), []byte(specJSON), 0o600))
+	doc, err := Build(dir)
+	require.NoError(t, err)
+	synthetic, ok := doc.Models["synthetic-image-test"]
+	require.True(t, ok)
+	require.Len(t, synthetic.Operations, 2)
+	for _, op := range synthetic.Operations {
+		names := make([]string, 0, len(op.Parameters))
+		for _, p := range op.Parameters {
+			names = append(names, p.Name)
+		}
+		assert.Equal(t, []string{"seed", "n", "quality"}, names, op.ID)
+		assert.NotContains(t, names, "background", op.ID)
+	}
+
+	legacyModels := []string{
+		"nano-banana-2-lite",
+		"volc-image-upscale",
+		"gpt-image-2.5-sunburst",
+		"gemini-3.1-flash-image",
+		"mj-v7",
+		"mj-v8-1",
+		"nano-banana-2",
+		"nano-banana-pro",
+		"qwen-image-3-0",
+		"seedream-5-0-pro",
+	}
+	shipped := All().Models
+	for _, id := range legacyModels {
+		contract, ok := shipped[id]
+		require.True(t, ok, id)
+		for _, op := range contract.Operations {
+			for _, p := range op.Parameters {
+				assert.NotEqual(t, "background", p.Name, "%s.%s must not inherit background", id, op.ID)
+			}
+		}
+	}
+
+	var withBackground []string
+	for id, contract := range shipped {
+		if contract.Family != "image" {
+			continue
+		}
+		for _, op := range contract.Operations {
+			if slices.ContainsFunc(op.Parameters, func(p Parameter) bool { return p.Name == "background" }) {
+				withBackground = append(withBackground, id+"."+op.ID)
+			}
+		}
+	}
+	slices.Sort(withBackground)
+	assert.Equal(t, []string{"nano-banana-3.image_to_image", "nano-banana-3.text_to_image"}, withBackground)
+}
+
+func TestVolcImageUpscalePublishesImageUpscaleOperation(t *testing.T) {
+	c, ok := For("volc-image-upscale")
+	require.True(t, ok, "volc-image-upscale contract must be published")
+	assert.Equal(t, ExecutionStatusLive, c.ExecutionStatus)
+	assert.Equal(t, lineRestrictedBasis, c.Basis)
+	assert.Equal(t, []string{"image_upscale"}, c.OperationIDs)
+	assert.Equal(t, []Endpoint{
+		{Name: "images_edits", Method: "POST", Path: "/v1/images/edits"},
+	}, c.Endpoints)
+
+	require.Len(t, c.Operations, 1)
+	op := c.Operations[0]
+	assert.Equal(t, "image_upscale", op.ID)
+	assert.True(t, op.Executable)
+	assert.Equal(t, []string{"jpeg", "png", "bmp"}, op.Output.Formats)
+
+	require.Len(t, op.Inputs, 1)
+	assert.Equal(t, "reference_image", op.Inputs[0].Slot)
+	assert.True(t, op.Inputs[0].Required)
+	require.NotNil(t, op.Inputs[0].Min)
+	require.NotNil(t, op.Inputs[0].Max)
+	require.NotNil(t, op.Inputs[0].MaxSizeMb)
+	assert.Equal(t, 1, *op.Inputs[0].Min)
+	assert.Equal(t, 1, *op.Inputs[0].Max)
+	assert.Equal(t, float64(5), *op.Inputs[0].MaxSizeMb)
+
+	require.Len(t, op.Parameters, 1)
+	assert.Equal(t, "n", op.Parameters[0].Name)
+	assert.EqualValues(t, 1, op.Parameters[0].Fixed)
+}

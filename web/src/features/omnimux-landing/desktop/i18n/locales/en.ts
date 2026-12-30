@@ -22,7 +22,7 @@ import { enFaq } from './en-faq'
 
 export const en: LandingCopy = {
   meta: {
-    title: 'OmniMux — Your Local AI Content Commerce Team',
+    title: 'OmniMux — AI Content Studio for Creators & Enterprises',
   },
   skip: 'Skip to content',
 
@@ -33,6 +33,7 @@ export const en: LandingCopy = {
     tools: 'Tools',
     ext: 'Extension',
     pricing: 'Pricing',
+    crossBorder: 'TikTok Hub',
     resources: 'Resources',
     download: 'Get Beta',
     login: 'Log in',
@@ -46,6 +47,8 @@ export const en: LandingCopy = {
       video: 'TikTok video download',
       photo: 'TikTok photo download',
       transcript: 'TikTok transcript',
+      avatar: 'TikTok profile picture',
+      safeZone: 'TikTok safe zone checker',
       aiImageGenerator: 'AI image generator',
       virtualTryOn: 'AI virtual try-on',
       aiInfluencer: 'AI influencer',
@@ -91,13 +94,13 @@ export const en: LandingCopy = {
   },
 
   hero: {
-    titleA: 'Find, recreate & scale',
-    titleB: 'viral shoppable videos',
+    titleA: 'AI Content Studio for',
+    titleB: 'Creators & Enterprises',
     subPre:
-      "One content commerce system that carries your product's selling points through every video. Use ",
+      'One local AI studio that carries your brand and visual assets through every video. Use ',
     subHighlight: 'the Agents you already know',
     subPost:
-      ' to create ads, shoppable videos, and product reviews—all in one place.',
+      ' to create campaigns, product videos, and creator clips—all in one place.',
     tabsAria: 'Creation mode',
     tabs: { agent: 'Agent', video: 'Video', image: 'Image' },
     inputLabel: 'Describe what you want to make',
@@ -869,7 +872,7 @@ export const en: LandingCopy = {
 
   footer: {
     brand: 'Desktop',
-    tagline: 'Find, recreate & scale viral shoppable videos.',
+    tagline: 'AI Content Studio for creators and enterprises.',
     columns: [
       {
         title: 'Explore',
@@ -877,6 +880,11 @@ export const en: LandingCopy = {
           { label: 'Pricing', href: '/pricing' },
           { label: 'Inspiration', href: '/inspiration' },
           { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+          {
+            label: 'Starmiro TikTok Hub',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
+          },
           { label: 'Download Desktop', href: '#download' },
         ],
       },
@@ -956,13 +964,16 @@ export const en: LandingCopy = {
     kindVideo: 'Video',
     kindPhoto: 'Photo',
     kindTranscript: 'Transcript',
+    kindAvatar: 'Profile Picture',
     inputLabel: 'TikTok link',
     placeholderVideo: 'Paste a TikTok video link or share text',
     placeholderPhoto: 'Paste a TikTok photo post link or share text',
     placeholderTranscript: 'Paste a public TikTok video link or share text',
+    placeholderAvatar: '@username, tiktok.com/@username, or vm.tiktok.com/...',
     paste: 'Paste',
     parse: 'Parse',
     extractTranscript: 'Get transcript',
+    getAvatar: 'Get avatar',
     parsing: 'Parsing',
     verifying: 'Verifying',
     turnstileAria: 'Cloudflare verification',
@@ -977,6 +988,23 @@ export const en: LandingCopy = {
     downloadZip: 'Download all as ZIP',
     zipLocked: 'Sign in to use',
     recreatePhotos: 'Recreate this photo set',
+    downloadAvatar: 'Download HD Avatar',
+    fullSize: 'Full size',
+    close: 'Close',
+    statFollowers: 'Followers',
+    statFollowing: 'Following',
+    statVideos: 'Videos',
+    avatarBridgePrompt: 'Need creator profiles and metrics in bulk?',
+    avatarBridgeApi: 'Social Data API',
+    avatarBridgeCli: 'OmniMux CLI',
+    avatarApiTitle: 'Query TikTok creator data at scale',
+    avatarApiBody:
+      'Fetch public profiles, follower counts, and post metrics across TikTok, Instagram, YouTube, and X with pay-per-use credits.',
+    avatarApiPrimary: 'Explore Social Data API',
+    avatarApiSecondary: 'Install CLI',
+    avatarInvalidInput:
+      'Enter a valid TikTok @username, profile link, or share URL',
+    avatarUnavailable: 'Private or unavailable account cannot be loaded',
     transcriptTracksAria: 'Caption languages',
     transcriptViewAria: 'Transcript format',
     transcriptAutoLabel: 'Auto',

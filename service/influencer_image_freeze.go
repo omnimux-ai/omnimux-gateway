@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
@@ -97,6 +98,11 @@ func ResolveInfluencerImageSourceExpiry(ctx context.Context, userID int, rawURL 
 	}
 	if driver != nil {
 		if _, managed := influencerManagedImagePath(candidate, driver.GetPublicURL("")); managed {
+			if err := referencetemplates.CheckAssetURL(ctx, rawURL); err == nil {
+				if _, _, ok := referencetemplates.IsTrustedTemplateAssetURL(rawURL); ok || referencetemplates.IsCatalogTemplateAssetURL(ctx, rawURL) {
+					return time.Now().Add(model.DefaultFileExpireDuration), nil
+				}
+			}
 			return time.Time{}, errors.New("managed image material has no active owned file record")
 		}
 	}

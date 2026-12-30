@@ -169,10 +169,19 @@ func tierLead(tier string) string {
 // mirrored by PROMPT_TAIL in the workbench preview.
 const promptTail = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
-- LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with clean white margins, preserving selected proportions without cropping.
+- LEFT HALF: front-facing chest-up close-up looking at the camera (full head).
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with generous empty white headroom above the neck base and clean margin below the shoes, preserving natural selected proportions.
 - FULL-BODY RULE: ` + headlessFullBodyRule + `
-- CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
+- CONSISTENCY: both views depict the exact same single character with identical skin tone, selected proportions, and outfit (facial identity and hairstyle shown in the left close-up only; right full-body view remains headless).`
+
+const normalHumanPromptTail = promptTail + "\n- TEXTURE: " + defaultHumanRealismTexture + "."
+
+func humanPromptTail(tier string) string {
+	if isDefaultHumanRealismTier(tier) {
+		return normalHumanPromptTail
+	}
+	return promptTail
+}
 
 // BuildPrompt assembles the generation prompt.
 func BuildPrompt(tier string, sel Selection, brief string) string {
@@ -197,7 +206,7 @@ func BuildPrompt(tier string, sel Selection, brief string) string {
 		b.WriteString(". ")
 		b.WriteString(brief)
 	}
-	b.WriteString(promptTail)
+	b.WriteString(humanPromptTail(tier))
 	return b.String()
 }
 
@@ -216,7 +225,7 @@ func BuildReferencePrompt(tier string, sel Selection, brief string) string {
 	if brief = strings.TrimSpace(brief); brief != "" {
 		prompt += ". " + brief
 	}
-	return referenceInstruction + prompt + promptTail
+	return referenceInstruction + prompt + humanPromptTail(tier)
 }
 
 // multiViewLayout is the fixed human 8-panel turnaround-sheet layout with
@@ -228,7 +237,7 @@ Top row (5 full-body standing panels at identical scale along one continuous clo
 2. Three-quarter front view (45 degrees left, HEADLESS)
 3. Side profile view (strict left-facing 90-degree silhouette, HEADLESS)
 4. Three-quarter back view (135 degrees, distinct from panel 3 and never repeating the same side profile, HEADLESS)
-5. Back view (facing directly away, do not turn head toward camera, HEADLESS)
+5. Back view (facing directly away, HEADLESS)
 FULL-BODY RULE: ` + headlessFullBodyRule + `
 Bottom row (3 chest-up close-up portraits):
 6. Front headshot, eyes gently closed, serene closed-lip smile
@@ -273,7 +282,7 @@ func BuildMultiViewPrompt(sel Selection, brief string) string {
 	b.WriteString(multiViewLayout)
 	b.WriteString("\n\nCHARACTER (must match reference image exactly in every panel):\n")
 	b.WriteString(character)
-	b.WriteString("\n\nCONSISTENCY: keep identical face, body proportions, hairstyle, and outfit across every panel; no text or logos.")
+	b.WriteString("\n\nCONSISTENCY: keep identical facial identity and hairstyle across all head-shot panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels; no text, panel labels, or logos.")
 	return b.String()
 }
 

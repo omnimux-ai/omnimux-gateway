@@ -14,10 +14,17 @@ func TestStylingTaxonomyAndValidation(t *testing.T) {
 	assert.Equal(t, []string{"3:4", "9:16", "1:1", "16:9", "3:2", "4:3"}, tax.AspectRatios)
 	assert.Len(t, tax.ViewModes, 10)
 	assert.Len(t, tax.Framings, 3)
-	assert.Len(t, tax.Categories, 11)
+	assert.Len(t, tax.Categories, 12)
 	assert.NotNil(t, StylingCategoryByID("hair_colour"))
+	assert.NotNil(t, StylingCategoryByID("lighting"))
 	assert.NotNil(t, StylingCategoryByID("furniture"))
 	assert.NotNil(t, StylingCategoryByID("animal"))
+	hairCat := StylingCategoryByID("hair")
+	require.NotNil(t, hairCat)
+	assert.Equal(t, "hair", hairCat.TemplateSlot)
+	lightingCat := StylingCategoryByID("lighting")
+	require.NotNil(t, lightingCat)
+	assert.Equal(t, "lighting", lightingCat.TemplateSlot)
 	assert.Nil(t, StylingOptionByID("body_type", "keep_original"))
 	for _, ratio := range []string{"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"} {
 		assert.True(t, ValidStylingAspectRatio(ratio), "expected aspect ratio %s to be valid", ratio)
@@ -121,13 +128,22 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		References:   []StylingReferenceSlot{{Slot: "pose", Title: "IMG_9912.png"}},
 		AspectRatio:  "9:16",
 	})
-	assert.Equal(t, "Generate a single image.\n- Subject: Reference image 1 (keep the same person's identity).\n- Pose: follow only the body posture, limb positions, head orientation, and camera angle from Reference image 2; do not copy its rendering style, face, outfit, or background.", customPosePrompt)
+	assert.Equal(t, "Generate a single image.\n- Subject: Reference image 1 (keep the same person's identity).\n- Pose: follow only the body posture, limb positions, head orientation, and camera angle from Reference image 2; do not copy its rendering style, face, outfit, or background.\n- Texture: "+defaultHumanRealismTexture+".", customPosePrompt)
 	assert.NotContains(t, customPosePrompt, "3D clay mannequin")
 	assert.NotContains(t, customPosePrompt, "IMG_9912.png")
 	assert.NotContains(t, customPosePrompt, "editorial portrait")
 	assert.NotContains(t, customPosePrompt, "natural balanced editorial")
 	assert.NotContains(t, customPosePrompt, "centered single subject")
 	assert.NotContains(t, customPosePrompt, "Styling details:")
+
+	makeupRefPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References:   []StylingReferenceSlot{{Slot: "makeup", TemplateID: "makeup-pure-peach", Variant: "front"}},
+		AspectRatio:  "3:4",
+	})
+	assert.Contains(t, makeupRefPrompt, "- Makeup: apply ONLY the facial makeup look (")
+	assert.Contains(t, makeupRefPrompt, "aegyo-sal")
+	assert.Contains(t, makeupRefPrompt, "without copying the reference person's face, hair, clothing, or jewelry.")
 
 	clayPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -174,7 +190,9 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		SubjectCount: 1,
 		AspectRatio:  "3:4",
 	})
-	assert.Equal(t, "Generate a single image.\n- Subject: Reference image 1 (keep the same person's identity).", minimalPrompt)
+	assert.Equal(t, "Generate a single image.\n- Subject: Reference image 1 (keep the same person's identity).\n- Texture: "+defaultHumanRealismTexture+".", minimalPrompt)
+	assert.NotContains(t, minimalPrompt, "lived-in everyday background")
+	assert.NotContains(t, minimalPrompt, "wide-angle lens distortion")
 	assert.NotContains(t, minimalPrompt, "SUBJECT IDENTITY LOCK")
 	assert.NotContains(t, minimalPrompt, "IDENTITY PRIORITY")
 	assert.NotContains(t, minimalPrompt, "REFERENCE IMAGE ROLES")
@@ -229,7 +247,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		AspectRatio:  "16:9",
 	})
 	assert.Contains(t, dualPrompt, "- Left: front chest-up close-up (full head).")
-	assert.Contains(t, dualPrompt, "- Right: front full-body standing view from neck base to shoes (HEADLESS).")
+	assert.Contains(t, dualPrompt, "- Right: front full-body standing view from neck base to shoes (HEADLESS)")
 	assert.Contains(t, dualPrompt, headlessFullBodyRule)
 
 	multi8Prompt := BuildStylingPrompt(StylingPromptInput{
@@ -269,8 +287,58 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		},
 	})
 	assert.Contains(t, sceneStylePrompt, "- Scene: use the environment and lighting from Reference image 2 (low angle).")
-	assert.Contains(t, sceneStylePrompt, "- Style: apply only the visual style, color tone, lighting mood, and texture from Reference image 3 (high angle).")
+	assert.Contains(t, sceneStylePrompt, "- Style: apply only the visual art style, rendering medium, color grading, and surface texture from Reference image 3 (high angle); do not copy subject identity or pose.")
 	assert.Contains(t, sceneStylePrompt, "- Accessory: include the item from Reference image 4 on the subject.")
+	assert.NotContains(t, sceneStylePrompt, "- Texture:")
+
+	// Smartphone candid style adds lived-in scene, lens distortion, grain, and imperfect makeup on top of the baseline.
+	candidOpt := StylingOptionByID("style", "smartphone_candid")
+	require.NotNil(t, candidOpt)
+	assert.Equal(t, "Smartphone candid", candidOpt.LabelEN)
+	assert.Equal(t, "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-jp-clean-film/90486e8486789136bc79f61614843f735088bc68f0468318fe32687dec8f3d95.webp", candidOpt.ImageURL)
+	candidSel, err := ValidateStylingSelection(Selection{"style": {"smartphone_candid"}})
+	require.NoError(t, err)
+	candidPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		Selection:    candidSel,
+	})
+	assert.Contains(t, candidPrompt, "lived-in everyday background atmosphere")
+	assert.Contains(t, candidPrompt, "subtle wide-angle lens distortion")
+	assert.Contains(t, candidPrompt, "understated imperfect daily makeup")
+	assert.Contains(t, candidPrompt, "CMOS digital grain")
+	assert.Contains(t, candidPrompt, "- Texture: "+defaultHumanRealismTexture+".")
+
+	// Built-in editorial/natural styles keep the default realism texture without smartphone lens or lived-in background overrides.
+	for _, styleID := range []string{"magazine_editorial", "natural_photo", "high_key_fashion"} {
+		p := BuildStylingPrompt(StylingPromptInput{
+			SubjectCount: 1,
+			Selection:    Selection{"style": {styleID}},
+		})
+		assert.Contains(t, p, "- Texture: "+defaultHumanRealismTexture+".")
+		assert.NotContains(t, p, "lived-in everyday background")
+		assert.NotContains(t, p, "subtle wide-angle lens distortion")
+	}
+
+	orthogonalPrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount: 1,
+		References: []StylingReferenceSlot{
+			{Slot: "lighting", TemplateID: "shisei-light-l038", Variant: "diag"},
+		},
+		StyleDescription:    "Japanese translucent cel animation with clean ink linework",
+		StyleIsNonPhotoreal: true,
+	})
+	assert.Contains(t, orthogonalPrompt, "- Visual style: Japanese translucent cel animation with clean ink linework.")
+	assert.Contains(t, orthogonalPrompt, "- Lighting: match the light direction, shadow contrast, color temperature, and illumination atmosphere from Reference image 2")
+	assert.Contains(t, orthogonalPrompt, "harmonize with the chosen visual style's rendering medium rather than reverting to studio photography.")
+	assert.NotContains(t, orthogonalPrompt, "- Texture:")
+
+	photorealStylePrompt := BuildStylingPrompt(StylingPromptInput{
+		SubjectCount:        1,
+		StyleDescription:    "clean natural daylight editorial portrait photography",
+		StyleIsNonPhotoreal: false,
+	})
+	assert.Contains(t, photorealStylePrompt, "- Visual style: clean natural daylight editorial portrait photography.")
+	assert.Contains(t, photorealStylePrompt, "- Texture: "+defaultHumanRealismTexture+".")
 
 	autoStylingPrompt := BuildStylingPrompt(StylingPromptInput{
 		SubjectCount: 1,
@@ -289,6 +357,7 @@ func TestBuildStylingPromptPrecedenceAndModalities(t *testing.T) {
 		UserPrompt:   "提取服饰",
 	})
 	assert.Equal(t, "提取服饰", retouchDirectPrompt)
+	assert.NotContains(t, retouchDirectPrompt, "- Texture:")
 
 	retouchWithRefPrompt := BuildStylingPrompt(StylingPromptInput{
 		Mode:         StylingPromptModeRetouch,
@@ -311,7 +380,7 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 		ViewMode: IdentityViewModePortrait,
 		Prompt:   "minimal studio look",
 	})
-	assert.Equal(t, "Generate a single image.\n- Prompt: minimal studio look", portraitNoFraming)
+	assert.Equal(t, "Generate a single image.\n- Texture: "+defaultHumanRealismTexture+".\n- Prompt: minimal studio look", portraitNoFraming)
 
 	portraitWithFraming := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
 		ViewMode: IdentityViewModePortrait,
@@ -346,6 +415,7 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 	assert.Contains(t, lockedRefs, "- Reference image 4: side-profile full-body posture and silhouette reference.")
 	assert.Contains(t, lockedRefs, "- Traits: Female.")
 	assert.Contains(t, lockedRefs, "- Consistency: keep the exact same character")
+	assert.Contains(t, lockedRefs, "- Texture: "+defaultHumanRealismTexture+".")
 	assert.Contains(t, lockedRefs, "- Prompt: keep outfit")
 	assert.NotContains(t, lockedRefs, "Style tier:")
 
@@ -356,7 +426,7 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 		IdentityLock: false,
 	})
 	assert.Contains(t, inspiration, "- Left: front chest-up close-up (full head).")
-	assert.Contains(t, inspiration, "- Right: front full-body standing view from neck base to shoes (HEADLESS).")
+	assert.Contains(t, inspiration, "- Right: front full-body standing view from neck base to shoes (HEADLESS)")
 	assert.Contains(t, inspiration, "- Reference mode: style inspiration only")
 	assert.Contains(t, inspiration, "- Style tier: extreme caricature, exaggerated proportions.")
 
@@ -384,16 +454,29 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 	}
 	for _, tc := range headlessCases {
 		p := BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: tc.mode})
-		assert.Contains(t, p, tc.want, tc.mode)
-		assert.Contains(t, p, "HEADLESS", tc.mode)
-		assert.Contains(t, p, headlessFullBodyRule, tc.mode)
+		sp := BuildStylingPrompt(StylingPromptInput{SubjectCount: 1, ViewMode: tc.mode})
+		for _, candidate := range []string{p, sp} {
+			assert.Contains(t, candidate, tc.want, tc.mode)
+			assert.Contains(t, candidate, "HEADLESS", tc.mode)
+			assert.Contains(t, candidate, headlessFullBodyRule, tc.mode)
+			assert.Contains(t, candidate, "generous empty backdrop headroom", tc.mode)
+			assert.Contains(t, candidate, "never vertically stretch", tc.mode)
+			assert.Contains(t, candidate, "No on-image text or panel labels.", tc.mode)
+			assert.NotContains(t, candidate, "do not turn head toward camera", tc.mode)
+			assert.NotContains(t, candidate, "head-to-shoes", tc.mode)
+			assert.NotContains(t, candidate, "head to shoes", tc.mode)
+			assert.NotContains(t, candidate, "never cropping", tc.mode)
+			assert.NotContains(t, candidate, "skin-tone cut", tc.mode)
+		}
+		assert.Contains(t, p, "- Texture: "+defaultHumanRealismTexture+".", tc.mode)
 		assert.NotContains(t, p, "photorealistic", tc.mode)
 		assert.NotContains(t, p, "full-frame camera", tc.mode)
-		assert.NotContains(t, p, "pores", tc.mode)
 		assert.NotContains(t, p, "SUBJECT IDENTITY LOCK", tc.mode)
 		assert.NotContains(t, p, "QUALITY AND CONSISTENCY", tc.mode)
 	}
 	assert.NotContains(t, BuildIdentityDesignPrompt(IdentityDesignPromptInput{ViewMode: IdentityViewModePortrait}), "HEADLESS")
+	assert.NotContains(t, BuildStylingPrompt(StylingPromptInput{SubjectCount: 1, ViewMode: IdentityViewModePortrait}), "HEADLESS")
+	assert.NotContains(t, BuildStylingPrompt(StylingPromptInput{SubjectCount: 1, ViewMode: IdentityViewModeExpression4}), "HEADLESS")
 
 	animal := BuildIdentityDesignPrompt(IdentityDesignPromptInput{
 		ViewMode:  IdentityViewModeDualSheet,
@@ -415,10 +498,19 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 		}
 	}
 
+	// Default realism texture applies to normal human tiers and identity-locked human refs, never stylized non-locked or animal tiers.
+	for _, p := range []string{portraitNoFraming, lockedRefs, expr4, mv8} {
+		assert.Contains(t, p, "- Texture: "+defaultHumanRealismTexture+".")
+		assert.NotContains(t, p, "lived-in everyday background")
+		assert.NotContains(t, p, "wide-angle lens distortion")
+	}
+	for _, p := range []string{portraitWithFraming, inspiration, animal} {
+		assert.NotContains(t, p, "- Texture:")
+		assert.NotContains(t, p, "pores")
+	}
 	for _, p := range []string{portraitNoFraming, portraitWithFraming, lockedRefs, inspiration, expr4, mv8, animal} {
 		assert.NotContains(t, p, "photorealistic")
 		assert.NotContains(t, p, "full-frame camera")
-		assert.NotContains(t, p, "pores")
 		assert.NotContains(t, p, "SUBJECT IDENTITY LOCK")
 		assert.NotContains(t, p, "QUALITY AND CONSISTENCY")
 	}

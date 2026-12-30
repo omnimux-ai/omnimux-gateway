@@ -294,4 +294,31 @@ describe('style reference slot', () => {
     )
     expect(container.querySelector('img')).toBeNull()
   })
+
+  it('renders BuilderReferencePicker source tabs when opened', async () => {
+    const { BuilderReferencePicker } = await import(
+      '../components/builder-reference-picker'
+    )
+    const { QueryClientProvider } = await import('@tanstack/react-query')
+    const { createAppQueryClient } = await import('@/lib/query-client')
+    const queryClient = createAppQueryClient()
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BuilderReferencePicker
+          open
+          uploadedCharacters={[]}
+          historyItems={[]}
+          onClose={vi.fn()}
+          onUploadFile={vi.fn()}
+          onSelectUrl={vi.fn()}
+        />
+      </QueryClientProvider>
+    )
+    expect(screen.getByText('My assets')).toBeInTheDocument()
+    expect(screen.getByText('Reference templates')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Lighting' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: 'Character reference' })
+    ).toBeInTheDocument()
+  })
 })

@@ -1,5 +1,11 @@
 import { Loader2, Maximize2, Search, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -61,12 +67,15 @@ function resolveItemTitle(
   lang: string
 ): string {
   if (item.title_key) {
-    return t(item.title_key)
+    const translated = t(item.title_key)
+    if (translated && translated !== item.title_key) {
+      return translated
+    }
   }
   if (lang.toLowerCase().startsWith('zh') && item.title_zh) {
     return item.title_zh
   }
-  return item.title || item.title_zh || item.id
+  return item.title || item.title_key || item.title_zh || item.id
 }
 
 function resolveVariantLabel(
@@ -138,6 +147,25 @@ const ASPECT_CLASSES: Record<string, string> = {
 
 const COMPACT_SKELETON_KEYS = ['s1', 's2', 's3', 's4', 's5', 's6']
 const FULL_SKELETON_KEYS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']
+const EAGER_TEMPLATE_CARDS = 8
+const MAX_WARMED_THUMB_URLS = 500
+const warmedThumbUrls = new Set<string>()
+
+function warmThumbUrls(urls: readonly string[]): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return
+  for (const raw of urls) {
+    const url = raw.trim()
+    if (!url || warmedThumbUrls.has(url)) continue
+    warmedThumbUrls.add(url)
+    if (warmedThumbUrls.size > MAX_WARMED_THUMB_URLS) {
+      const oldest = warmedThumbUrls.values().next().value
+      if (oldest !== undefined) warmedThumbUrls.delete(oldest)
+    }
+    const img = new window.Image()
+    img.decoding = 'async'
+    img.src = url
+  }
+}
 
 export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
   const { t, i18n } = useTranslation()
@@ -186,7 +214,9 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     return () => window.clearTimeout(timer)
   }, [effectiveSearch])
 
-  const { data: catalog } = useReferenceTemplateCatalog(props.slot === 'scene')
+  const { data: catalog } = useReferenceTemplateCatalog(
+    props.slot === 'scene' || props.slot === 'style'
+  )
   const query = useMemo(
     () => ({
       slot: props.slot,
@@ -194,7 +224,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
       shuffleSeed: debouncedQuery ? undefined : props.shuffleSeed,
       modality: serverModality,
       facets,
-      category: subcategory ? 'scene' : undefined,
+      category: subcategory ? props.slot : undefined,
       subcategory,
     }),
     [
@@ -254,16 +284,21 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     [firstPage?.slots, props.slot]
   )
   const taxonomySubcategories = useMemo(() => {
-    if (props.slot !== 'scene' || catalog?.version !== firstPage?.version) {
+    if (
+      (props.slot !== 'scene' && props.slot !== 'style') ||
+      catalog?.version !== firstPage?.version
+    ) {
       return []
     }
     return (
-      catalog?.categories.find((entry) => entry.id === 'scene')
+      catalog?.categories.find((entry) => entry.id === props.slot)
         ?.sub_categories ?? []
     )
   }, [props.slot, catalog, firstPage?.version])
   const filterGroups = useMemo<ReferenceTemplateFacetGroup[]>(() => {
-    const groups = slotSpec?.facets ?? []
+    const groups = (slotSpec?.facets ?? []).filter(
+      (group) => group.key !== 'style_kind'
+    )
     if (taxonomySubcategories.length < 2) return groups
     return [
       ...groups.filter((group) => group.key !== 'category'),
@@ -343,11 +378,22 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
           void fetchNextPage()
         }
       },
-      { rootMargin: '120px' }
+      { rootMargin: '480px' }
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+
+  useEffect(() => {
+    if (items.length <= EAGER_TEMPLATE_CARDS) return
+    const candidates = items
+      .slice(EAGER_TEMPLATE_CARDS, EAGER_TEMPLATE_CARDS + 16)
+      .map((item) => item.thumb_url)
+      .filter((url): url is string => Boolean(url))
+    if (candidates.length === 0) return
+    const rafId = window.requestAnimationFrame(() => warmThumbUrls(candidates))
+    return () => window.cancelAnimationFrame(rafId)
+  }, [items])
 
   const handleReset = () => {
     setSearchText('')
@@ -418,7 +464,7 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
     bodyContent = (
       <div className='flex flex-col gap-3'>
         <div className={gridClassName}>
-          {items.map((item) => {
+          {items.map((item, index) => {
             const activeVariant = activeVariantForItem(
               item,
               activePoseMode,
@@ -462,6 +508,10 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                         revision: item.revision,
                         variant: activeVariant.key,
                         url: activeVariant.url,
+                        thumbUrl:
+                          activeVariant.key === item.default_variant
+                            ? item.thumb_url || activeVariant.url
+                            : activeVariant.url,
                         title,
                       })
                     }}
@@ -471,16 +521,19 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
                   >
                     <div
                       className={cn(
-                        'bg-muted w-full overflow-hidden',
+                        'bg-muted relative w-full overflow-hidden',
                         aspectClass
                       )}
                     >
                       {cardImage ? (
-                        <img
-                          src={cardImage}
+                        <TemplateCardImage
+                          primarySrc={cardImage}
+                          fallbackSrc={activeVariant.url}
                           alt={title}
-                          loading='lazy'
-                          className='h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'
+                          eager={index < EAGER_TEMPLATE_CARDS}
+                          fetchPriority={
+                            index < EAGER_TEMPLATE_CARDS ? 'high' : undefined
+                          }
                         />
                       ) : (
                         <span className='text-foreground flex h-full items-center justify-center gap-1 text-xs'>
@@ -601,6 +654,10 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
             revision: previewItem.revision,
             variant: activeLightboxVariant.key,
             url: activeLightboxVariant.url,
+            thumbUrl:
+              activeLightboxVariant.key === previewItem.default_variant
+                ? previewItem.thumb_url || activeLightboxVariant.url
+                : activeLightboxVariant.url,
             title: lightboxTitle,
           })
           setPreviewSelection(null)
@@ -863,5 +920,99 @@ export function ReferenceTemplateBrowser(props: ReferenceTemplateBrowserProps) {
         )}
       </Dialog>
     </div>
+  )
+}
+
+interface TemplateCardImageProps {
+  primarySrc: string
+  fallbackSrc?: string
+  alt: string
+  eager?: boolean
+  fetchPriority?: 'high' | 'auto'
+}
+
+function TemplateCardImageInner(props: TemplateCardImageProps) {
+  const imgRef = useRef<HTMLImageElement>(null)
+  const [usedFallback, setUsedFallback] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  const activeSrc =
+    usedFallback && props.fallbackSrc ? props.fallbackSrc : props.primarySrc
+
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    if (!img || !img.complete) return
+    if (img.naturalWidth > 0) {
+      setLoaded(true)
+      return
+    }
+    if (
+      !usedFallback &&
+      props.fallbackSrc &&
+      props.fallbackSrc !== props.primarySrc
+    ) {
+      setUsedFallback(true)
+      setLoaded(false)
+      return
+    }
+    setFailed(true)
+  }, [activeSrc, usedFallback, props.fallbackSrc, props.primarySrc])
+
+  if (failed) {
+    return (
+      <span className='text-muted-foreground flex h-full w-full items-center justify-center'>
+        <Sparkles className='size-4' aria-hidden='true' />
+      </span>
+    )
+  }
+
+  return (
+    <>
+      {!loaded ? (
+        <Skeleton
+          aria-hidden='true'
+          className='absolute inset-0 h-full w-full rounded-none'
+        />
+      ) : null}
+      <img
+        ref={imgRef}
+        src={activeSrc}
+        alt={props.alt}
+        loading={props.eager ? 'eager' : 'lazy'}
+        fetchPriority={props.fetchPriority}
+        decoding='async'
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          if (
+            !usedFallback &&
+            props.fallbackSrc &&
+            props.fallbackSrc !== props.primarySrc
+          ) {
+            setUsedFallback(true)
+            setLoaded(false)
+            return
+          }
+          setFailed(true)
+        }}
+        className={cn(
+          'h-full w-full object-cover transition-all duration-200 group-hover:scale-[1.02]',
+          loaded ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+    </>
+  )
+}
+
+function TemplateCardImage(props: TemplateCardImageProps) {
+  return (
+    <TemplateCardImageInner
+      key={`${props.primarySrc}\0${props.fallbackSrc ?? ''}`}
+      primarySrc={props.primarySrc}
+      fallbackSrc={props.fallbackSrc}
+      alt={props.alt}
+      eager={props.eager}
+      fetchPriority={props.fetchPriority}
+    />
   )
 }

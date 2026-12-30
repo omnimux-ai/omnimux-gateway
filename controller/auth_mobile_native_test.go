@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -54,6 +55,9 @@ func newMobileNativeAuthRouter() *gin.Engine {
 		user.POST("/auth/sms/send", SendSMSAuthCode)
 		user.POST("/auth/sms/verify", VerifySMSAuthLogin)
 		user.POST("/auth/sms/bind", middleware.UserAuth(), BindSMSPhone)
+		user.POST("/auth/email/send", SendEmailAuthCode)
+		user.POST("/auth/email/verify", VerifyEmailAuthLogin)
+		user.POST("/auth/google", GoogleAuthLogin)
 		user.POST("/auth/wechat-open/web/start", StartWeChatOpenWebAuth)
 		user.POST("/auth/wechat-open/app", WeChatOpenAppLogin)
 		user.POST("/auth/wechat-open/bind", middleware.UserAuth(), BindWeChatOpen)
@@ -644,4 +648,531 @@ func TestMobileNativeAuthAppleJWKSAndValidation(t *testing.T) {
 			assert.Equal(t, http.StatusUnauthorized, w.Code)
 		})
 	}
+}
+
+func extractSixDigitCode(t *testing.T, body string) string {
+	t.Helper()
+	re := regexp.MustCompile(`>\s*(\d{6})\s*<`)
+	m := re.FindStringSubmatch(body)
+	require.Len(t, m, 2, "expected 6-digit OTP code in email body")
+	return m[1]
+}
+
+func TestEmailAuthLifecycleRateLimitsLockoutAndLinking(t *testing.T) {
+	db := setupDesktopEmbedSSOTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}, &model.TwoFA{}, &model.PasskeyCredential{}))
+	prevReg := common.RegisterEnabled
+	prevTurnstile := common.TurnstileCheckEnabled
+	prevDomainRestrict := common.EmailDomainRestrictionEnabled
+	prevDomainWhitelist := common.EmailDomainWhitelist
+	common.RegisterEnabled = true
+	common.TurnstileCheckEnabled = true
+	common.EmailDomainRestrictionEnabled = false
+	t.Cleanup(func() {
+		common.RegisterEnabled = prevReg
+		common.TurnstileCheckEnabled = prevTurnstile
+		common.EmailDomainRestrictionEnabled = prevDomainRestrict
+		common.EmailDomainWhitelist = prevDomainWhitelist
+	})
+
+	var sentCount int
+	var lastCode, lastReceiver string
+	var sendErr error
+	t.Cleanup(service.SetEmailAuthSenderOverride(func(_ context.Context, _, receiver, content string) error {
+		sentCount++
+		lastReceiver = receiver
+		if sendErr != nil {
+			return sendErr
+		}
+		lastCode = extractSixDigitCode(t, content)
+		return nil
+	}))
+	service.ResetEmailRateLimitState()
+	t.Cleanup(service.ResetEmailRateLimitState)
+
+	// Disabled returns 503.
+	t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+		EmailAuthEnabled:       false,
+		EmailOTPTTLSeconds:     300,
+		EmailTurnstileRequired: true,
+	}))
+	router := newMobileNativeAuthRouter()
+	disabledRes := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "alice@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusServiceUnavailable, disabledRes.Code)
+
+	// Enable email auth with Turnstile required; self-declared client_type=mobile_app cannot bypass Turnstile.
+	system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+		EmailAuthEnabled:       true,
+		EmailOTPTTLSeconds:     300,
+		EmailTurnstileRequired: true,
+	})
+	turnstileRes := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "alice@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusOK, turnstileRes.Code)
+	assert.Contains(t, turnstileRes.Body.String(), "Turnstile token is empty")
+	assert.Equal(t, 0, sentCount)
+
+	common.TurnstileCheckEnabled = false
+
+	// Invalid email and restricted domain rejected.
+	invalidRes := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email": "not-an-email",
+	}, nil)
+	assert.Equal(t, http.StatusOK, invalidRes.Code)
+	assert.Contains(t, invalidRes.Body.String(), "Invalid parameters")
+
+	common.EmailDomainRestrictionEnabled = true
+	common.EmailDomainWhitelist = []string{"allowed.example"}
+	restrictedRes := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email": "alice@blocked.example",
+	}, nil)
+	assert.Equal(t, http.StatusOK, restrictedRes.Code)
+	assert.Contains(t, restrictedRes.Body.String(), "not allowed by the administrator")
+	common.EmailDomainRestrictionEnabled = false
+
+	// Delivery failure consumes auth flow and returns 502.
+	sendErr = errors.New("relay down")
+	failSend := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email": "failmail@example.com",
+	}, nil)
+	assert.Equal(t, http.StatusBadGateway, failSend.Code)
+	var unconsumedCount int64
+	require.NoError(t, db.Model(&model.AuthFlow{}).Where("purpose = ? AND consumed_at IS NULL", model.AuthFlowPurposeEmailOTP).Count(&unconsumedCount).Error)
+	assert.Equal(t, int64(0), unconsumedCount)
+	sendErr = nil
+
+	// Unknown challenge token returns generic error.
+	unknownVerify := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "alice@example.com",
+		"challenge_token": "unknown-token",
+		"code":            "123456",
+		"client_type":     "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusOK, unknownVerify.Code)
+	assert.Contains(t, unknownVerify.Body.String(), "Verification code is incorrect or has expired")
+
+	// Send succeeds and cooldown triggers 429 on immediate resend.
+	sendOK := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "  Alice@Example.COM ",
+		"client_type": "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, sendOK.Code)
+	var sendBody struct {
+		Success bool `json:"success"`
+		Data    struct {
+			ChallengeToken string `json:"challenge_token"`
+			ExpiresIn      int    `json:"expires_in"`
+			Cooldown       int    `json:"cooldown"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(sendOK.Body.Bytes(), &sendBody))
+	require.True(t, sendBody.Success, sendOK.Body.String())
+	assert.Equal(t, "alice@example.com", lastReceiver)
+	assert.Equal(t, 300, sendBody.Data.ExpiresIn)
+	assert.Equal(t, 60, sendBody.Data.Cooldown)
+	assert.NotContains(t, sendOK.Body.String(), lastCode)
+
+	cooldownRes := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email": "alice@example.com",
+	}, nil)
+	assert.Equal(t, http.StatusTooManyRequests, cooldownRes.Code)
+
+	// Wrong code locks out challenge after 5 failed attempts.
+	wrongCode := "000000"
+	if lastCode == wrongCode {
+		wrongCode = "999999"
+	}
+	for range 5 {
+		w := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+			"email":           "alice@example.com",
+			"challenge_token": sendBody.Data.ChallengeToken,
+			"code":            wrongCode,
+			"client_type":     "mobile_app",
+		}, nil)
+		assert.Contains(t, w.Body.String(), "Verification code is incorrect or has expired")
+	}
+	lockedEvenWithRightCode := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "alice@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	assert.Contains(t, lockedEvenWithRightCode.Body.String(), "Verification code is incorrect or has expired")
+
+	// Valid OTP creates user with omx_ token and masked email; replay is rejected.
+	service.ResetEmailRateLimitState()
+	sendOK2 := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "creator@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	require.NoError(t, common.Unmarshal(sendOK2.Body.Bytes(), &sendBody))
+	verifyOK := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "creator@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, verifyOK.Code)
+	var loginBody struct {
+		Success bool `json:"success"`
+		Data    struct {
+			AccessToken string `json:"access_token"`
+			User        struct {
+				ID          int    `json:"id"`
+				Email       string `json:"email"`
+				EmailMasked string `json:"email_masked"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(verifyOK.Body.Bytes(), &loginBody))
+	require.True(t, loginBody.Success, verifyOK.Body.String())
+	assert.True(t, strings.HasPrefix(loginBody.Data.AccessToken, model.AccessTokenPrefix))
+	assert.Equal(t, "creator@example.com", loginBody.Data.User.Email)
+	assert.Equal(t, "cr***@example.com", loginBody.Data.User.EmailMasked)
+
+	replayRes := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "creator@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	assert.Contains(t, replayRes.Body.String(), "Verification code is incorrect or has expired")
+
+	// Empty email emits email_masked="" (never "***masked***").
+	noEmailUser := createDesktopEmbedTestUser(t, db, "noemailuser", common.RoleCommonUser)
+	data := buildSelfUserData(noEmailUser)
+	assert.Equal(t, "", data["email_masked"])
+
+	// Existing unique email user links cleanly instead of creating a duplicate.
+	existing := createDesktopEmbedTestUser(t, db, "legacyemail", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", existing.Id).Update("email", "legacy@example.com").Error)
+	service.ResetEmailRateLimitState()
+	sendLegacy := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "legacy@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	require.NoError(t, common.Unmarshal(sendLegacy.Body.Bytes(), &sendBody))
+	verifyLegacy := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "legacy@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	var legacyLogin struct {
+		Success bool `json:"success"`
+		Data    struct {
+			User struct {
+				ID int `json:"id"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(verifyLegacy.Body.Bytes(), &legacyLogin))
+	require.True(t, legacyLogin.Success)
+	assert.Equal(t, existing.Id, legacyLogin.Data.User.ID)
+
+	// Duplicate ambiguous email fails closed with 409.
+	dup1 := createDesktopEmbedTestUser(t, db, "dupone", common.RoleCommonUser)
+	dup2 := createDesktopEmbedTestUser(t, db, "duptwo", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", dup1.Id).Update("email", "dup@example.com").Error)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", dup2.Id).Update("email", "dup@example.com").Error)
+	service.ResetEmailRateLimitState()
+	sendDup := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "dup@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	require.NoError(t, common.Unmarshal(sendDup.Body.Bytes(), &sendBody))
+	verifyDup := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "dup@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusConflict, verifyDup.Code)
+
+	// Stale email identity left behind after users.email change must not grant access to old owner.
+	staleUser := createDesktopEmbedTestUser(t, db, "staleowner", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", staleUser.Id).Update("email", "newaddr@example.com").Error)
+	require.NoError(t, model.BindUserAuthIdentityWithTx(db, staleUser.Id, model.AuthIdentityProviderEmail, "oldaddr@example.com", "email"))
+	service.ResetEmailRateLimitState()
+	sendStale := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "oldaddr@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	require.NoError(t, common.Unmarshal(sendStale.Body.Bytes(), &sendBody))
+	verifyStale := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "oldaddr@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, verifyStale.Code)
+	var staleLogin struct {
+		Data struct {
+			User struct {
+				ID int `json:"id"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(verifyStale.Body.Bytes(), &staleLogin))
+	assert.NotEqual(t, staleUser.Id, staleLogin.Data.User.ID)
+
+	// MaskEmailDisplay masks local parts containing '*' unconditionally (first 2 runes kept).
+	assert.Equal(t, "a****@example.com", model.MaskEmailDisplay("a*b@example.com"))
+
+	// MFA-enabled user receives MFA challenge instead of access_token.
+	require.NoError(t, db.Create(&model.TwoFA{UserId: loginBody.Data.User.ID, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}).Error)
+	service.ResetEmailRateLimitState()
+	sendMFA := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+		"email":       "creator@example.com",
+		"client_type": "mobile_app",
+	}, nil)
+	require.NoError(t, common.Unmarshal(sendMFA.Body.Bytes(), &sendBody))
+	verifyMFA := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+		"email":           "creator@example.com",
+		"challenge_token": sendBody.Data.ChallengeToken,
+		"code":            lastCode,
+		"client_type":     "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, verifyMFA.Code)
+	assert.Contains(t, verifyMFA.Body.String(), `"require_verification":true`)
+	assert.NotContains(t, verifyMFA.Body.String(), `"access_token"`)
+}
+
+func TestGoogleAuthJWKSValidationLinkingAndMFA(t *testing.T) {
+	db := setupDesktopEmbedSSOTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}, &model.TwoFA{}, &model.PasskeyCredential{}))
+	prevReg := common.RegisterEnabled
+	common.RegisterEnabled = true
+	t.Cleanup(func() { common.RegisterEnabled = prevReg })
+
+	// Point OIDC settings at Google so oidc_id linking activates.
+	prevOIDC := system_setting.GetOIDCSettings()
+	system_setting.GetOIDCSettings().AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth"
+	t.Cleanup(func() {
+		system_setting.GetOIDCSettings().AuthorizationEndpoint = prevOIDC.AuthorizationEndpoint
+	})
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	const kid = "test-google-kid-1"
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := base64.RawURLEncoding.EncodeToString(rsaKey.PublicKey.N.Bytes())
+		e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(rsaKey.PublicKey.E)).Bytes())
+		body, _ := common.Marshal(map[string]any{
+			"keys": []map[string]string{
+				{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256", "n": n, "e": e},
+			},
+		})
+		_, _ = w.Write(body)
+	}))
+	defer jwksSrv.Close()
+
+	service.ResetGoogleJWKSCache()
+	t.Cleanup(service.ResetGoogleJWKSCache)
+	router := newMobileNativeAuthRouter()
+
+	// Disabled returns 503.
+	t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+		GoogleAuthEnabled: false,
+	}))
+	disabledRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    "anything",
+		"client_type": "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusServiceUnavailable, disabledRes.Code)
+
+	system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+		GoogleAuthEnabled:      true,
+		GoogleAllowedAudiences: []string{"ios-client.apps.googleusercontent.com"},
+		GoogleJWKSURL:          jwksSrv.URL,
+	})
+
+	signGoogle := func(iss, aud, sub, email string, emailVerified bool, nonce string, exp time.Time) string {
+		claims := jwt.MapClaims{
+			"iss":            iss,
+			"aud":            aud,
+			"sub":            sub,
+			"email":          email,
+			"email_verified": emailVerified,
+			"name":           "Grace",
+			"nonce":          nonce,
+			"exp":            exp.Unix(),
+			"iat":            time.Now().Unix(),
+		}
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+		tok.Header["kid"] = kid
+		signed, signErr := tok.SignedString(rsaKey)
+		require.NoError(t, signErr)
+		return signed
+	}
+
+	rawNonce := "google-nonce-1"
+	nonceSum := sha256.Sum256([]byte(rawNonce))
+	hashedNonce := hex.EncodeToString(nonceSum[:])
+
+	// Valid RS256 token creates user, sets google_bound, email_masked, and oidc_id.
+	validTok := signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-001", "grace@example.com", true, hashedNonce, time.Now().Add(time.Hour))
+	okRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    validTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, okRes.Code)
+	var okBody struct {
+		Success bool `json:"success"`
+		Data    struct {
+			User struct {
+				ID          int    `json:"id"`
+				OidcID      string `json:"oidc_id"`
+				EmailMasked string `json:"email_masked"`
+				GoogleBound bool   `json:"google_bound"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(okRes.Body.Bytes(), &okBody))
+	require.True(t, okBody.Success, okRes.Body.String())
+	assert.True(t, okBody.Data.User.GoogleBound)
+	assert.Equal(t, "gr***@example.com", okBody.Data.User.EmailMasked)
+	assert.Equal(t, "google-sub-001", okBody.Data.User.OidcID)
+
+	// Replaying the same ID token returns 401.
+	replayRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    validTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusUnauthorized, replayRes.Code)
+
+	// Invalid issuer, audience, nonce, and expiry return 401.
+	badCases := []struct {
+		name     string
+		tok      string
+		rawNonce string
+	}{
+		{"wrong issuer", signGoogle("https://evil.example", "ios-client.apps.googleusercontent.com", "google-sub-bad1", "x@example.com", true, hashedNonce, time.Now().Add(time.Hour)), rawNonce},
+		{"wrong audience", signGoogle("https://accounts.google.com", "other-client.apps.googleusercontent.com", "google-sub-bad2", "x@example.com", true, hashedNonce, time.Now().Add(time.Hour)), rawNonce},
+		{"wrong nonce", signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-bad3", "x@example.com", true, hashedNonce, time.Now().Add(time.Hour)), "wrong"},
+		{"expired", signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-bad4", "x@example.com", true, hashedNonce, time.Now().Add(-5*time.Minute)), rawNonce},
+	}
+	// Multi-audience token without an allowed azp must be rejected per OIDC Core 1.0 §3.1.3.7.
+	multiAudClaims := jwt.MapClaims{
+		"iss":            "https://accounts.google.com",
+		"aud":            []string{"ios-client.apps.googleusercontent.com", "other-client.apps.googleusercontent.com"},
+		"azp":            "other-client.apps.googleusercontent.com",
+		"sub":            "google-sub-bad-azp",
+		"email":          "azp@example.com",
+		"email_verified": true,
+		"nonce":          hashedNonce,
+		"exp":            time.Now().Add(time.Hour).Unix(),
+		"iat":            time.Now().Unix(),
+	}
+	multiAudTok := jwt.NewWithClaims(jwt.SigningMethodRS256, multiAudClaims)
+	multiAudTok.Header["kid"] = kid
+	multiAudSigned, signErr := multiAudTok.SignedString(rsaKey)
+	require.NoError(t, signErr)
+	badCases = append(badCases, struct {
+		name     string
+		tok      string
+		rawNonce string
+	}{"disallowed multi-aud azp", multiAudSigned, rawNonce})
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+				"id_token":    tc.tok,
+				"raw_nonce":   tc.rawNonce,
+				"client_type": "mobile_app",
+			}, nil)
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
+		})
+	}
+
+	// Unverified email must NOT link to an existing user with that email.
+	victim := createDesktopEmbedTestUser(t, db, "victimuser", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", victim.Id).Update("email", "victim@example.com").Error)
+	unverifiedTok := signGoogle("accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-unv", "victim@example.com", false, hashedNonce, time.Now().Add(time.Hour))
+	unvRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    unverifiedTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, unvRes.Code)
+	var unvBody struct {
+		Data struct {
+			User struct {
+				ID int `json:"id"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(unvRes.Body.Bytes(), &unvBody))
+	assert.NotEqual(t, victim.Id, unvBody.Data.User.ID)
+
+	// Existing legacy oidc_id user resolves to same account.
+	legacyOidc := createDesktopEmbedTestUser(t, db, "legacyoidc", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", legacyOidc.Id).Update("oidc_id", "google-sub-legacy").Error)
+	legacyTok := signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-legacy", "other@example.com", true, hashedNonce, time.Now().Add(time.Hour))
+	legacyRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    legacyTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, legacyRes.Code)
+	var legacyBody struct {
+		Data struct {
+			User struct {
+				ID int `json:"id"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(legacyRes.Body.Bytes(), &legacyBody))
+	assert.Equal(t, legacyOidc.Id, legacyBody.Data.User.ID)
+
+	// Existing unique verified email user links cleanly.
+	emailUser := createDesktopEmbedTestUser(t, db, "linkemail", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", emailUser.Id).Update("email", "linkme@example.com").Error)
+	linkTok := signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-link", "linkme@example.com", true, hashedNonce, time.Now().Add(time.Hour))
+	linkRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    linkTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, linkRes.Code)
+	var linkBody struct {
+		Data struct {
+			User struct {
+				ID int `json:"id"`
+			} `json:"user"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(linkRes.Body.Bytes(), &linkBody))
+	assert.Equal(t, emailUser.Id, linkBody.Data.User.ID)
+
+	// Ambiguous duplicate email fails closed with 409.
+	gdup1 := createDesktopEmbedTestUser(t, db, "gdupone", common.RoleCommonUser)
+	gdup2 := createDesktopEmbedTestUser(t, db, "gduptwo", common.RoleCommonUser)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", gdup1.Id).Update("email", "gdup@example.com").Error)
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", gdup2.Id).Update("email", "gdup@example.com").Error)
+	dupTok := signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-dup", "gdup@example.com", true, hashedNonce, time.Now().Add(time.Hour))
+	dupRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    dupTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	assert.Equal(t, http.StatusConflict, dupRes.Code)
+
+	// MFA-enabled Google user gets MFA challenge instead of access_token.
+	require.NoError(t, db.Create(&model.TwoFA{UserId: okBody.Data.User.ID, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}).Error)
+	mfaTok := signGoogle("https://accounts.google.com", "ios-client.apps.googleusercontent.com", "google-sub-001", "grace@example.com", true, hashedNonce, time.Now().Add(2*time.Hour))
+	mfaRes := postMobileJSON(router, "/api/user/auth/google", map[string]string{
+		"id_token":    mfaTok,
+		"raw_nonce":   rawNonce,
+		"client_type": "mobile_app",
+	}, nil)
+	require.Equal(t, http.StatusOK, mfaRes.Code)
+	assert.Contains(t, mfaRes.Body.String(), `"require_verification":true`)
+	assert.NotContains(t, mfaRes.Body.String(), `"access_token"`)
 }

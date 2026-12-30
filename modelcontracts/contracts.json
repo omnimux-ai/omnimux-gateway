@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "d520b46f5bf81542",
+  "version": "b9034bb48b4b26f2",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -390,6 +390,102 @@
       "context_window_tokens": 200000,
       "max_output_tokens": 64000
     },
+    "claude-haiku-5-5": {
+      "model_id": "claude-haiku-5-5",
+      "display_name": "Claude Haiku 5.5",
+      "schemaVersion": "2.0",
+      "contractVersion": "d75c4142db29cce8",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "anthropic",
+      "brand_name": "Anthropic",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/gif",
+                "image/webp"
+              ]
+            },
+            {
+              "slot": "pdf",
+              "type": "pdf",
+              "required": false
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image",
+        "pdf"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/jpeg",
+          "image/png",
+          "image/gif",
+          "image/webp"
+        ]
+      },
+      "context_window_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "xhigh": "xhigh"
+      },
+      "default_reasoning_effort": "medium",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 0.1,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing (\u003c= 100K input tokens): USD 0.10 per 1M input tokens, USD 0.01 per 1M cache reads, USD 0.125 per 1M 5-minute cache writes, and USD 0.50 per 1M output tokens; requests above 100K input tokens bill at long-context rates (USD 0.50 / 0.05 / 0.625 / 2.50). Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价（输入 ≤ 100K tokens）：输入 $0.10 / 1M、缓存读取 $0.01 / 1M、5 分钟缓存写入 $0.125 / 1M、输出 $0.50 / 1M；输入超过 100K 按长上下文费率计费（输入 $0.50 / 缓存读取 $0.05 / 5 分钟缓存写入 $0.625 / 输出 $2.50）。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
     "claude-opus-4-6": {
       "model_id": "claude-opus-4-6",
       "display_name": "Claude Opus 4.6",
@@ -690,6 +786,102 @@
       "context_window_tokens": 1000000,
       "max_output_tokens": 128000
     },
+    "claude-opus-5-6": {
+      "model_id": "claude-opus-5-6",
+      "display_name": "Claude Opus 5.6",
+      "schemaVersion": "2.0",
+      "contractVersion": "b6921bb3838951d6",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "anthropic",
+      "brand_name": "Anthropic",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/gif",
+                "image/webp"
+              ]
+            },
+            {
+              "slot": "pdf",
+              "type": "pdf",
+              "required": false
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image",
+        "pdf"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/jpeg",
+          "image/png",
+          "image/gif",
+          "image/webp"
+        ]
+      },
+      "context_window_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "xhigh": "xhigh"
+      },
+      "default_reasoning_effort": "medium",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 4,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing: USD 4.00 per 1M input tokens, USD 0.20 per 1M cache reads, USD 5.00 per 1M 5-minute cache writes, USD 8.00 per 1M 1-hour cache writes, and USD 20.00 per 1M output tokens. Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价：输入 $4 / 1M、缓存读取 $0.20 / 1M、5 分钟缓存写入 $5 / 1M、1 小时缓存写入 $8 / 1M、输出 $20 / 1M。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
     "claude-sonnet-4-6": {
       "model_id": "claude-sonnet-4-6",
       "display_name": "Claude Sonnet 4.6",
@@ -852,6 +1044,102 @@
       },
       "context_window_tokens": 1000000,
       "max_output_tokens": 128000
+    },
+    "claude-sonnet-5-6": {
+      "model_id": "claude-sonnet-5-6",
+      "display_name": "Claude Sonnet 5.6",
+      "schemaVersion": "2.0",
+      "contractVersion": "ca5f850afd971199",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "anthropic",
+      "brand_name": "Anthropic",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/gif",
+                "image/webp"
+              ]
+            },
+            {
+              "slot": "pdf",
+              "type": "pdf",
+              "required": false
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image",
+        "pdf"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/jpeg",
+          "image/png",
+          "image/gif",
+          "image/webp"
+        ]
+      },
+      "context_window_tokens": 1000000,
+      "max_output_tokens": 128000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "xhigh": "xhigh"
+      },
+      "default_reasoning_effort": "medium",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 2,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing: USD 2.00 per 1M input tokens, USD 0.10 per 1M cache reads, USD 2.50 per 1M 5-minute cache writes, USD 4.00 per 1M 1-hour cache writes, and USD 10.00 per 1M output tokens. Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价：输入 $2 / 1M、缓存读取 $0.10 / 1M、5 分钟缓存写入 $2.50 / 1M、1 小时缓存写入 $4 / 1M、输出 $10 / 1M。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
     },
     "deepseek-flash": {
       "model_id": "deepseek-flash",
@@ -1965,7 +2253,7 @@
       "model_id": "gemini-3.1-flash-image",
       "display_name": "Gemini 3.1 Flash Image",
       "schemaVersion": "2.0",
-      "contractVersion": "399c0f510d8e6511",
+      "contractVersion": "27a2826931727ece",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -2020,19 +2308,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -2109,19 +2384,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -4295,6 +4557,186 @@
       "context_window_tokens": 1050000,
       "max_output_tokens": 128000
     },
+    "gpt-6.1-terra": {
+      "model_id": "gpt-6.1-terra",
+      "display_name": "GPT 6.1 Terra",
+      "schemaVersion": "2.0",
+      "contractVersion": "c96676438b466c90",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "openai",
+      "brand_name": "OpenAI",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/png",
+                "image/jpeg",
+                "image/webp",
+                "image/gif"
+              ]
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "image/gif"
+        ]
+      },
+      "context_window_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "none": "none",
+        "xhigh": "xhigh"
+      },
+      "default_reasoning_effort": "medium",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 1,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing (\u003c= 272K input tokens): USD 1.00 per 1M input tokens, USD 0.05 per 1M cached input tokens, USD 1.25 per 1M 30-min cache writes, and USD 5.00 per 1M output tokens; requests above 272K input tokens bill at long-context rates (USD 2 / 0.10 / 2.50 / 7.50). Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价（输入 ≤ 272K tokens）：输入 $1 / 1M、缓存读取 $0.05 / 1M、缓存写入 $1.25 / 1M（30 分钟）、输出 $5 / 1M；输入超过 272K 后整请求按长上下文费率计费（输入 $2 / 缓存读取 $0.10 / 缓存写入 $2.50 / 输出 $7.50）。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
+    "gpt-6.2-sol": {
+      "model_id": "gpt-6.2-sol",
+      "display_name": "GPT 6.2 Sol",
+      "schemaVersion": "2.0",
+      "contractVersion": "eeb42809ce06feae",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "openai",
+      "brand_name": "OpenAI",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/png",
+                "image/jpeg",
+                "image/webp",
+                "image/gif"
+              ]
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "image/gif"
+        ]
+      },
+      "context_window_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "xhigh": "xhigh"
+      },
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 2,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing (\u003c= 272K input tokens): USD 2.00 per 1M input tokens, USD 0.10 per 1M cached input tokens, USD 2.50 per 1M 30-min cache writes, and USD 10.00 per 1M output tokens; requests above 272K input tokens bill at long-context rates (USD 4 / 0.20 / 5 / 15). Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价（输入 ≤ 272K tokens）：输入 $2 / 1M、缓存读取 $0.10 / 1M、缓存写入 $2.50 / 1M（30 分钟）、输出 $10 / 1M；输入超过 272K 后整请求按长上下文费率计费（输入 $4 / 缓存读取 $0.20 / 缓存写入 $5 / 输出 $15）。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
     "gpt-6.3-astra": {
       "model_id": "gpt-6.3-astra",
       "display_name": "GPT 6.3 Astra",
@@ -4590,7 +5032,7 @@
       "model_id": "gpt-image-2.5-sunburst",
       "display_name": "GPT Image 2.5 Sunburst",
       "schemaVersion": "2.0",
-      "contractVersion": "0f790362132c9a83",
+      "contractVersion": "29d88bc4b7798d5c",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -4647,19 +5089,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -4731,19 +5160,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -7862,6 +8278,130 @@
       "context_window_tokens": 1048576,
       "max_output_tokens": 1048576
     },
+    "kimi-k3.1-pro": {
+      "model_id": "kimi-k3.1-pro",
+      "display_name": "Kimi K3.1 Pro",
+      "schemaVersion": "2.0",
+      "contractVersion": "b9b19b468a578070",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "kimi",
+      "brand_name": "Kimi",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false,
+              "allowedMimes": [
+                "image/jpeg",
+                "image/png",
+                "image/gif",
+                "image/webp",
+                "image/bmp",
+                "image/heic",
+                "image/heif"
+              ]
+            },
+            {
+              "slot": "video",
+              "type": "video",
+              "required": false,
+              "allowedMimes": [
+                "video/mp4",
+                "video/mpeg",
+                "video/mov",
+                "video/avi",
+                "video/x-flv",
+                "video/mpg",
+                "video/webm",
+                "video/wmv",
+                "video/3gpp"
+              ]
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "reference_images": {
+        "formats": [
+          "image/jpeg",
+          "image/png",
+          "image/gif",
+          "image/webp",
+          "image/bmp",
+          "image/heic",
+          "image/heif"
+        ]
+      },
+      "reference_videos": {
+        "formats": [
+          "video/mp4",
+          "video/mpeg",
+          "video/mov",
+          "video/avi",
+          "video/x-flv",
+          "video/mpg",
+          "video/webm",
+          "video/wmv",
+          "video/3gpp"
+        ]
+      },
+      "context_window_tokens": 1048576,
+      "max_output_tokens": 1048576,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max"
+      },
+      "default_reasoning_effort": "max",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 2,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing: USD 2.00 per 1M input tokens, USD 10.00 per 1M output tokens, USD 0.20 per 1M cache reads, USD 2.00 per 1M 5-minute cache writes, and USD 4.00 per 1M 1-hour cache writes. Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价：输入 $2 / 1M、输出 $10 / 1M、缓存读取 $0.20 / 1M、5 分钟缓存写入 $2 / 1M、1 小时缓存写入 $4 / 1M。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
     "kling-4-5": {
       "model_id": "kling-4-5",
       "display_name": "Kling 4.5",
@@ -9005,6 +9545,350 @@
         }
       }
     },
+    "magi-2-5": {
+      "model_id": "magi-2-5",
+      "display_name": "Magi 2.5",
+      "schemaVersion": "2.0",
+      "contractVersion": "933a8b3c52b52818",
+      "execution_status": "live",
+      "family": "video",
+      "brand_id": "sand-ai",
+      "brand_name": "Sand AI",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "输出 1080p 原生音画视频（支持 generate_audio 开关），支持 4–30 秒整数时长、auto 与 6 种显式宽高比（16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9）、最多 50 张参考图 / 10 段参考视频 / 10 段参考音频，提示词必填且上限 20000 字符 / 60000 字节。无视频参考请求按输出时长计费（基准 0.12 USD/秒）；含视频参考请求包含输入参考视频时长计费（提交时按输入 30 秒上限预扣，完成后按实际用量结算并退还差额）。一期暂不开放独立的 video_edit 与 video_extend 操作。",
+      "gateway_protocol": "video_generations",
+      "operation_ids": [
+        "text_to_video",
+        "first_frame",
+        "first_last_frame",
+        "video_multi_ref"
+      ],
+      "operations": [
+        {
+          "id": "text_to_video",
+          "modeKind": "text_to_video",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1080p"
+              ],
+              "default": "1080p",
+              "fixed": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "default": "auto"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean"
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "first_frame",
+          "modeKind": "first_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1080p"
+              ],
+              "default": "1080p",
+              "fixed": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "default": "auto"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean"
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "first_last_frame",
+          "modeKind": "first_last_frame",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "first_frame",
+              "type": "image",
+              "role": "first_frame",
+              "required": true,
+              "min": 1,
+              "max": 1
+            },
+            {
+              "slot": "last_frame",
+              "type": "image",
+              "role": "last_frame",
+              "required": true,
+              "min": 1,
+              "max": 1
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1080p"
+              ],
+              "default": "1080p",
+              "fixed": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "default": "auto"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean"
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        },
+        {
+          "id": "video_multi_ref",
+          "modeKind": "multimodal_reference",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_images",
+              "type": "image",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 50
+            },
+            {
+              "slot": "reference_videos",
+              "type": "video",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 10
+            },
+            {
+              "slot": "reference_audios",
+              "type": "audio",
+              "role": "reference",
+              "required": false,
+              "min": 0,
+              "max": 10
+            }
+          ],
+          "inputGroups": [
+            {
+              "slots": [
+                "reference_images",
+                "reference_videos",
+                "reference_audios"
+              ],
+              "minTotal": 1
+            }
+          ],
+          "parameters": [
+            {
+              "name": "duration",
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 30,
+              "step": 1
+            },
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1080p"
+              ],
+              "default": "1080p",
+              "fixed": "1080p"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "default": "auto"
+            },
+            {
+              "name": "generate_audio",
+              "type": "boolean"
+            }
+          ],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "unknowns": [
+        "reference_images.max_bytes_each",
+        "reference_videos.max_bytes_each",
+        "reference_audios.max_bytes_each"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
+      "durations_seconds": {
+        "min": 4,
+        "max": 30
+      },
+      "resolutions": [
+        "1080p"
+      ],
+      "aspect_ratios": [
+        "auto",
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+      ],
+      "audio_supported": true,
+      "reference_images": {
+        "min": 0,
+        "max": 50
+      },
+      "reference_videos": {
+        "min": 0,
+        "max": 10
+      },
+      "reference_audios": {
+        "min": 0,
+        "max": 10
+      },
+      "prompt_max_chars": 20000,
+      "billing": {
+        "unit": "per_second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "unit_price_usd": 0.12,
+        "pricing_basis": "duration_seconds",
+        "notes": {
+          "en": "Requests without reference videos are billed per output second at 0.12 USD/s for 1080p with synchronized audio included at no extra charge. Requests with reference videos also bill input video duration; the platform pre-authorizes up to the 30s input cap at submission and settles against actual usage upon completion, refunding any unused balance. Final pricing includes group and membership multipliers; use the platform quote before submission.",
+          "zh": "无视频参考时按输出时长计费，1080p 单档现行基准单价 0.12 USD/秒（含原生同步音轨不另加价）；含视频参考请求包含输入参考视频时长计费，提交时按输入 30 秒上限预扣，完成后按实际用量结算并退还差额。实际费用受分组和会员倍率影响，以平台提交前报价为准。"
+        }
+      }
+    },
     "minimax-h3": {
       "model_id": "minimax-h3",
       "display_name": "MiniMax H3",
@@ -10111,11 +10995,93 @@
         }
       }
     },
+    "minimax-m4": {
+      "model_id": "minimax-m4",
+      "display_name": "MiniMax M4",
+      "schemaVersion": "2.0",
+      "contractVersion": "106b0999c56b59f2",
+      "execution_status": "live",
+      "family": "llm",
+      "brand_id": "minimax",
+      "brand_name": "MiniMax",
+      "status": "documented",
+      "operation_ids": [
+        "chat"
+      ],
+      "operations": [
+        {
+          "id": "chat",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "image",
+              "type": "image",
+              "required": false
+            },
+            {
+              "slot": "video",
+              "type": "video",
+              "required": false
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars"
+      ],
+      "input_modalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "tool_calling": true,
+      "streaming": true,
+      "prompt_caching": true,
+      "endpoints": [
+        {
+          "name": "chat_completions",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "context_window_tokens": 1000000,
+      "max_output_tokens": 256000,
+      "reasoning_efforts": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "xhigh": "xhigh"
+      },
+      "default_reasoning_effort": "max",
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M tokens",
+          "zh": "每百万词元"
+        },
+        "unit_price_usd": 0.8,
+        "pricing_basis": "reported_tokens",
+        "notes": {
+          "en": "Official standard paid pricing: USD 0.80 per 1M input tokens, USD 3.10 per 1M output tokens, and USD 0.05 per 1M prompt cache reads. Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方标准付费价：输入 $0.80 / 1M、输出 $3.10 / 1M、缓存读取 $0.05 / 1M。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
     "mj-v7": {
       "model_id": "mj-v7",
       "display_name": "Midjourney 7",
       "schemaVersion": "2.0",
-      "contractVersion": "4998f864084ace76",
+      "contractVersion": "0f318b66b0aaaaa5",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -10170,19 +11136,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -10251,19 +11204,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -10309,7 +11249,7 @@
       "model_id": "mj-v8-1",
       "display_name": "Midjourney 8.1",
       "schemaVersion": "2.0",
-      "contractVersion": "a538723042a6fad1",
+      "contractVersion": "f1d452d7150cf971",
       "execution_status": "live",
       "family": "image",
       "brand_id": "midjourney",
@@ -10364,19 +11304,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -10445,19 +11372,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -11586,7 +12500,7 @@
       "model_id": "nano-banana-2",
       "display_name": "Nano Banana 2",
       "schemaVersion": "2.0",
-      "contractVersion": "d2be284b35635db6",
+      "contractVersion": "843c62d81005fb19",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -11641,19 +12555,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -11730,19 +12631,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -11940,7 +12828,7 @@
       "model_id": "nano-banana-2-lite",
       "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "1992d797fbab386f",
+      "contractVersion": "419b5bb5bf4fc9ed",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -11995,19 +12883,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12081,19 +12956,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12561,7 +13423,7 @@
       "model_id": "nano-banana-pro",
       "display_name": "Nano Banana Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "f1f3a4022b1bb392",
+      "contractVersion": "aca5543d41e4b6cb",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
@@ -12616,19 +13478,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12704,19 +13553,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -12896,7 +13732,7 @@
       "model_id": "qwen-image-3-0",
       "display_name": "Qwen Image 3.0",
       "schemaVersion": "2.0",
-      "contractVersion": "4d414887d7439628",
+      "contractVersion": "086a32a9634974f2",
       "execution_status": "live",
       "family": "image",
       "brand_id": "alibaba",
@@ -12951,19 +13787,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -13039,19 +13862,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -17341,7 +18151,7 @@
       "model_id": "seedream-5-0-pro",
       "display_name": "Seedream 5.0 Pro",
       "schemaVersion": "2.0",
-      "contractVersion": "c358de3f25c17a1c",
+      "contractVersion": "8680d183f2319bfd",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
@@ -17396,19 +18206,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -17474,19 +18271,6 @@
                 "high"
               ],
               "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
               "limitSource": {
                 "kind": "policy_conservative",
                 "note": "前端既有参数表；上游未公布枚举"
@@ -19287,25 +20071,22 @@
       "model_id": "volc-image-upscale",
       "display_name": "Volc Image Upscale",
       "schemaVersion": "2.0",
-      "contractVersion": "170c1f3ce7554831",
+      "contractVersion": "eae676a29abc1512",
       "execution_status": "live",
       "family": "image",
       "brand_id": "bytedance",
       "brand_name": "ByteDance",
       "status": "documented",
+      "basis": "line_restricted",
+      "service_notes": "当前公开线路仅接受 application/json 提交至 POST /v1/images/edits，传入单张公网图片 URL（image 字符串，宽 50–2128 px、高 50–4064 px，≤ 5 MiB，支持 JPG/JPEG/PNG/BMP），固定执行 2 倍超分（lens_vida_nnsr）且单次仅输出 1 张（n 省略或固定为 1）。不支持 multipart/form-data 上传、提示词、多图输入、resolution/output_format 覆写、req_key 覆写及 n\u003e1。",
       "operation_ids": [
-        "image_to_image"
+        "image_upscale"
       ],
       "operations": [
         {
-          "id": "image_to_image",
+          "id": "image_upscale",
           "executable": true,
           "inputs": [
-            {
-              "slot": "prompt",
-              "type": "text",
-              "required": true
-            },
             {
               "slot": "reference_image",
               "type": "image",
@@ -19323,54 +20104,15 @@
           ],
           "parameters": [
             {
-              "name": "seed",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "step": 1,
-              "default": 0,
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
-              }
-            },
-            {
               "name": "n",
               "type": "integer",
               "minimum": 1,
-              "maximum": 4,
-              "step": 1,
+              "maximum": 1,
               "default": 1,
+              "fixed": 1,
               "limitSource": {
-                "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布数量上限"
-              }
-            },
-            {
-              "name": "quality",
-              "type": "enum",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "default": "medium",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
-              }
-            },
-            {
-              "name": "background",
-              "type": "enum",
-              "enum": [
-                "opaque",
-                "transparent"
-              ],
-              "default": "opaque",
-              "limitSource": {
-                "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
+                "kind": "official_docs",
+                "note": "网关校验强制 volc-image-upscale 单次仅放大 1 张图片（n=1）"
               }
             }
           ],

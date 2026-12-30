@@ -97,6 +97,7 @@
     "pose",
     "scene",
     "style",
+    "lighting",
     "furniture",
     "animal"
   ],
@@ -137,6 +138,7 @@
       "kind": "media",
       "max": 1,
       "default_open": false,
+      "template_slot": "hair",
       "options": [
         { "id": "sleek_straight", "label_en": "Sleek straight", "fragment": "sleek, glossy straight hair parted cleanly", "imageUrl": "https://files.omnimux.ai/influencer/options/a3e745dbb859375e.webp" },
         { "id": "soft_waves", "label_en": "Soft waves", "fragment": "loose, airy effortless waves framing the face", "imageUrl": "https://files.omnimux.ai/influencer/options/a353499f086d853a.webp" },
@@ -246,12 +248,29 @@
       "default_open": false,
       "template_slot": "style",
       "options": [
-        { "id": "natural_photo", "label_en": "Natural photo", "fragment": "unretouched realistic camera photography with authentic skin micro-texture and natural optical depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L013_front.webp" },
-        { "id": "magazine_editorial", "label_en": "Editorial look", "fragment": "high-fashion magazine editorial photography with crisp directional lighting and refined tonal depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L036_front.webp" },
-        { "id": "film_35mm", "label_en": "35mm film", "fragment": "analog 35mm color film look with gentle highlight rolloff and organic fine film grain", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L048_front.webp" },
-        { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy diffused daylight portrait photography with clean neutral tones and gentle luminance", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L016_front.webp" },
-        { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic dramatic Rembrandt chiaroscuro lighting with rich shadow detail and depth", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L038_front.webp" },
-        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp high-key commercial lookbook lighting with clean separation and balanced contrast", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L045_front.webp" }
+        { "id": "natural_photo", "label_en": "Natural photo", "fragment": "unretouched realistic camera photography with authentic skin micro-texture and natural optical depth", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-jp-oxygen-daylight/b0cf80485dde3d3abd6b6f9ea20d3fd9e78729ef766ddb6e5f4060015e2ae4fc.webp" },
+        { "id": "magazine_editorial", "label_en": "Editorial look", "fragment": "high-fashion magazine editorial photography with refined tonal depth and crisp print texture", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-haute-editorial/2ce04960634e804ab82e33bc465cc9d59f3a7006ae60827906929b297fa35e61.webp" },
+        { "id": "film_35mm", "label_en": "35mm film", "fragment": "analog 35mm color film aesthetic with gentle highlight rolloff and organic fine film grain", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-film-35mm-warm/5d5c10803413785a0c64bb77fe4fa05eafc7d54d9c5ce099dd191875c93e002d.webp" },
+        { "id": "korean_soft", "label_en": "Soft glow", "fragment": "airy clean Korean beauty photography with neutral pastel tones and delicate dewy skin finish", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-kr-dewy-soft/eb8b3b0d6b56db8b13e6a16d1beedbb40f69b7c68c3ab9c165d6368c23a5efd1.webp" },
+        { "id": "cinematic_moody", "label_en": "Cinematic tone", "fragment": "cinematic 1990s Hong Kong film color grading with rich muted contrast and atmospheric grain", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-hk-90s-night/0bc57e03ff0a28c07bd9a581a84d7d5da415f86f8914002b9202235c7fde2c4f.webp" },
+        { "id": "high_key_fashion", "label_en": "High-key studio", "fragment": "crisp minimalist quiet-luxury commercial lookbook color palette with clean tonal separation", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-quiet-luxury-muted/5961b7a6da9b4a0abfbbaaf63fbc70b1dd08657bbef0c3996f0d35c29ae3d85b.webp" },
+        { "id": "smartphone_candid", "label_en": "Smartphone candid", "fragment": "handheld 24mm-28mm smartphone candid photography with subtle wide-angle lens distortion, realistic deep smartphone depth of field, lived-in everyday background atmosphere, natural uneven ambient light with gentle color spill onto cheeks and hair edges, understated imperfect daily makeup, and visible smartphone CMOS digital grain unified across subject and background", "imageUrl": "https://files.omnimux.ai/asset-catalog/v1/thumbs/style-art-jp-clean-film/90486e8486789136bc79f61614843f735088bc68f0468318fe32687dec8f3d95.webp" }
+      ]
+    },
+    {
+      "id": "lighting",
+      "label_en": "Lighting",
+      "kind": "media",
+      "max": 1,
+      "default_open": false,
+      "template_slot": "lighting",
+      "options": [
+        { "id": "natural_daylight", "label_en": "Flat daylight", "fragment": "even soft frontal daylight with balanced low-contrast facial illumination", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L035_front.webp" },
+        { "id": "butterfly_light", "label_en": "Butterfly light", "fragment": "classic overhead frontal butterfly key light sculpting cheekbones cleanly", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L036_front.webp" },
+        { "id": "rembrandt_light", "label_en": "Rembrandt light", "fragment": "dramatic forty-five-degree Rembrandt key light forming a crisp cheek highlight triangle", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L038_front.webp" },
+        { "id": "window_light", "label_en": "Window light", "fragment": "diffused north-facing window sidelight creating gentle natural shadow gradients", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L013_front.webp" },
+        { "id": "golden_hour", "label_en": "Sunrise sidelight", "fragment": "low warm sunrise directional sidelight casting elongated natural highlights", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L002_front.webp" },
+        { "id": "cinematic_rim", "label_en": "Sheer curtain light", "fragment": "soft filtered light through sheer curtains with delicate luminous rim falloff", "imageUrl": "https://files.omnimux.ai/reference-templates/shisei/v1/light/plain/w900/light_L016_front.webp" }
       ]
     },
     {

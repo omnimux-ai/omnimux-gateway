@@ -26,7 +26,11 @@ func TestAnimalMultiViewKeepsSpeciesAndExistingIdentityWithoutDefaults(t *testin
 		assert.Contains(t, empty, "Retain the reference breed")
 	}
 	sel := influencer.Selection{"gender": {"female"}}
-	for _, tier := range []string{"normal", "freak", "total"} {
+	normalMV := influencer.BuildMultiViewPromptForTier("normal", sel, "blue outfit")
+	assert.Contains(t, normalMV, influencer.BuildMultiViewPrompt(sel, "blue outfit"))
+	assert.Contains(t, normalMV, "TEXTURE:")
+	assert.Contains(t, normalMV, "no beauty filter or artificial skin smoothing")
+	for _, tier := range []string{"freak", "total"} {
 		assert.Equal(t, influencer.BuildMultiViewPrompt(sel, "blue outfit"), influencer.BuildMultiViewPromptForTier(tier, sel, "blue outfit"))
 	}
 }

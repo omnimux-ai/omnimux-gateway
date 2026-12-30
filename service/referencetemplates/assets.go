@@ -280,7 +280,7 @@ func (c *AssetCatalog) index(a *Asset, current bool) error {
 
 func seedCatalog(pack *loadedCatalog) *AssetCatalog {
 	c := &AssetCatalog{Schema: 1, Version: pack.etag, legacy: pack, current: map[string]*Asset{}, revisions: map[assetRevision]*Asset{}, Collections: []Collection{}}
-	names := map[Slot]string{SlotPose: "姿势", SlotCostume: "服饰", SlotPortrait: "角色", SlotScene: "场景", SlotStyle: "风格", SlotAccessory: "配饰", SlotFurniture: "家具", SlotAnimal: "动物"}
+	names := map[Slot]string{SlotPose: "姿势", SlotCostume: "服饰", SlotPortrait: "角色", SlotScene: "场景", SlotStyle: "风格", SlotLighting: "灯光", SlotHair: "发型", SlotAccessory: "配饰", SlotFurniture: "家具", SlotAnimal: "动物", SlotMakeup: "妆容"}
 	for _, s := range pack.slots {
 		id := string(s.ID)
 		if s.ID == SlotPortrait {

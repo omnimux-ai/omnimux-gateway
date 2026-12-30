@@ -38,6 +38,7 @@ const (
 	AuthFlowPurposeTwoFASetup       = "2fa_setup"
 	AuthFlowPurposeSecurityProof    = "security_proof"
 	AuthFlowPurposeEmailBinding     = "email_binding"
+	AuthFlowPurposeEmailOTP         = "email_otp"
 	AuthFlowPurposeSMSOTP           = "sms_otp"
 	AuthFlowPurposeWeChatOpen       = "wechat_open"
 	AuthFlowTokenBytes              = 32

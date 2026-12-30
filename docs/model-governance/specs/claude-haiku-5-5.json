@@ -1,0 +1,122 @@
+{
+  "model_id": "claude-haiku-5-5",
+  "display_name": "Claude Haiku 5.5",
+  "family": "llm",
+  "vendor": "Anthropic",
+  "vendor_model_id": "claude-haiku-5-5",
+  "capability": "低延迟分类、抽取、路由与子代理任务（多模态输入）",
+  "operations": [
+    "chat_completion",
+    "streaming",
+    "tool_calling",
+    "image_input",
+    "prompt_caching",
+    "pdf_input"
+  ],
+  "status": "documented",
+  "checked_at": "2026-12-28",
+  "context_window_tokens": 1000000,
+  "max_output_tokens": 128000,
+  "input_modalities": [
+    "text",
+    "image",
+    "pdf"
+  ],
+  "reference_images": {
+    "formats": [
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/webp"
+    ],
+    "source_claim": "官方视觉文档：Claude supports JPEG, PNG, GIF, and WebP images"
+  },
+  "tool_calling": true,
+  "streaming": true,
+  "prompt_caching": true,
+  "reasoning_efforts": {
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "max": "max"
+  },
+  "default_reasoning_effort": "medium",
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 0.1,
+    "notes": {
+      "zh": "官方标准付费价（输入 ≤ 100K tokens）：输入 $0.10 / 1M、缓存读取 $0.01 / 1M、5 分钟缓存写入 $0.125 / 1M、输出 $0.50 / 1M；输入超过 100K 按长上下文费率计费（输入 $0.50 / 缓存读取 $0.05 / 5 分钟缓存写入 $0.625 / 输出 $2.50）。实际结算遵循网关计费表达式与分组倍率配置。",
+      "en": "Official standard paid pricing (<= 100K input tokens): USD 0.10 per 1M input tokens, USD 0.01 per 1M cache reads, USD 0.125 per 1M 5-minute cache writes, and USD 0.50 per 1M output tokens; requests above 100K input tokens bill at long-context rates (USD 0.50 / 0.05 / 0.625 / 2.50). Effective charges follow gateway billing expressions and group multipliers."
+    }
+  },
+  "sources": [
+    {
+      "claim": "context_window_tokens=1000000（官方模型页 Capabilities）",
+      "url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+      "quote": "Context window: 1M tokens",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "max_output_tokens=128000（官方模型页 Capabilities）",
+      "url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+      "quote": "Max output: 128K tokens",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "input_modalities 含 text 与 image（官方模型页 Capabilities）",
+      "url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+      "quote": "| Input → output | Text and images → text |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "官方分档定价：<=100K 输入 $0.10 / 输出 $0.50 / 5m 缓存写入 $0.125 / 缓存读取 $0.01；>100K 为 5 倍",
+      "url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+      "quote": "| Input | $0.10 / MTok for prompts up to 100,000 tokens; $0.50 / MTok for prompts over 100,000 tokens |\n| Output | $0.50 / MTok for prompts up to 100,000 tokens; $2.50 / MTok for prompts over 100,000 tokens |\n| [5m cache write](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | $0.125 / MTok for prompts up to 100,000 tokens; $0.625 / MTok for prompts over 100,000 tokens |\n| [Cache read](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | $0.01 / MTok for prompts up to 100,000 tokens; $0.05 / MTok for prompts over 100,000 tokens |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reasoning_efforts 支持 low/medium/high/xhigh/max 且默认 medium（官方 Effort 文档）",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/effort",
+      "quote": "Claude Haiku 5.5 supports all five effort levels, and `medium` is the default.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "tool_calling=true（官方模型总览，平台级说明）",
+      "url": "https://platform.claude.com/docs/en/models/overview",
+      "quote": "All current models support text and image input, text output, multilingual capabilities, vision, and tool use.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "streaming=true（Messages API 支持 stream 参数返回 SSE，平台级说明）",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/streaming",
+      "quote": "When creating a Message, you can set \"stream\": true to incrementally stream the response using server-sent events (SSE).",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "prompt_caching=true（官方：所有在役 Claude 模型均支持提示缓存，平台级说明）",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+      "quote": "Prompt caching (both automatic and explicit) is supported on all active Claude models.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reference_images.formats：官方视觉文档列出 JPEG/PNG/GIF/WebP（平台级说明）",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+      "quote": "Claude supports JPEG, PNG, GIF, and WebP images (`image/jpeg`, `image/png`, `image/gif`, `image/webp`). Animations are unsupported, and only the first frame is used.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "input_modalities 含 pdf（官方 PDF 文档，平台级说明）",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
+      "quote": "All active models support PDF processing.",
+      "retrieved_at": "2026-12-28"
+    }
+  ],
+  "unknowns": [],
+  "notes": "自适应思考默认开启，通过 effort 参数（默认 medium）控制深度；最小可缓存前缀为 512 tokens，建议省略 temperature/top_p/top_k。"
+}

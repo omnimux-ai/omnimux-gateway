@@ -150,14 +150,20 @@ func TestBuildPromptPreservesCharacterInTwoFrontViews(t *testing.T) {
 				"16:9 landscape canvas", "2 side-by-side views",
 				"LEFT HALF", "front-facing chest-up close-up", "RIGHT HALF",
 				"front-facing full-body standing view", "HEADLESS",
+				headlessFullBodyRule, "generous empty backdrop headroom", "never vertically stretch",
 				"same single character", "selected proportions",
 				"Male", "red bob haircut", "pure white background",
 			} {
 				assert.Contains(t, p, fragment)
 			}
-			assert.NotContains(t, p, "9:16")
-			assert.NotContains(t, p, "skin micro-texture")
-			assert.NotContains(t, p, "high detail, sharp focus")
+			for _, unwanted := range []string{"9:16", "skin micro-texture", "high detail, sharp focus", "without cropping", "head-to-shoes"} {
+				assert.NotContains(t, p, unwanted)
+			}
+			if tier == "normal" {
+				assert.Contains(t, p, "- TEXTURE: "+defaultHumanRealismTexture+".")
+			} else {
+				assert.NotContains(t, p, "- TEXTURE:")
+			}
 			if tier == "total" {
 				assert.Contains(t, p, "Extreme caricature, exaggerated proportions")
 			}

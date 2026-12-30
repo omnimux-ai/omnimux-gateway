@@ -61,13 +61,24 @@ function lead(tier: string): string {
   return 'Character reference of a'
 }
 
+/** Mirrors headlessFullBodyRule in service/influencer/identity_design.go — keep both in step. */
+export const HEADLESS_FULL_BODY_RULE =
+  'All full-body panels use an invisible ghost-mannequin presentation (completely headless ghost mannequin: no head, no face, no neck above collar, zero trailing hair on shoulders, chest, or back). Open necklines finish cleanly at the neck base as a flat horizontal skin-tone plane; stand or high collars stay empty hollow collars. Keep true natural unstretched body proportions at the exact scale of a full standing figure with an invisible head: leave generous empty backdrop headroom between the neck base and top panel border plus clean margin below the shoes, never vertically stretch, elongate, or zoom the body to fill the top headroom, and align shoulder lines and shoe soles evenly across full-body panels. No on-image text or panel labels.'
+
 /** Mirrors promptTail in service/influencer/rules.go — keep both in step. */
 export const PROMPT_TAIL = `.
 LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
-- LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with clean white margins, preserving selected proportions without cropping.
-- FULL-BODY RULE: All full-body panels use a completely headless ghost-mannequin presentation (HEADLESS: no head, no face, no hair above or behind the collar; open necklines terminate cleanly with a flat horizontal skin-tone cut at the base of the neck, high collars remain empty hollow collars; preserve generous empty backdrop headroom above the shoulders so shoulder lines and soles align at identical scale, never cropping at the top edge).
-- CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
+- LEFT HALF: front-facing chest-up close-up looking at the camera (full head).
+- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with generous empty white headroom above the neck base and clean margin below the shoes, preserving natural selected proportions.
+- FULL-BODY RULE: ${HEADLESS_FULL_BODY_RULE}
+- CONSISTENCY: both views depict the exact same single character with identical skin tone, selected proportions, and outfit (facial identity and hairstyle shown in the left close-up only; right full-body view remains headless).`
+
+/** Mirrors defaultHumanRealismTexture in service/influencer/identity_design.go. */
+export const DEFAULT_HUMAN_REALISM_TEXTURE =
+  'natural unretouched human skin with visible fine pores and peach fuzz, subtle skin-tone variation with a soft flush across the nose and cheeks, fine vertical lip lines, individual hair strands with natural loose flyaways, realistic catchlights in the eyes, and authentic fabric folds and weave texture; no beauty filter or artificial skin smoothing'
+
+/** Mirrors normalHumanPromptTail in service/influencer/rules.go. */
+export const NORMAL_HUMAN_PROMPT_TAIL = `${PROMPT_TAIL}\n- TEXTURE: ${DEFAULT_HUMAN_REALISM_TEXTURE}.`
 
 const ANIMAL_PROMPT_ORDER = [
   'animal_breed',
@@ -143,6 +154,9 @@ export function buildPrompt(
   if (parts.length) p += ` ${parts.join(', ')}`
   const b = brief.trim()
   if (b) p += `. ${b}`
-  p += PROMPT_TAIL
+  p +=
+    tier.trim() === '' || tier.trim() === 'normal'
+      ? NORMAL_HUMAN_PROMPT_TAIL
+      : PROMPT_TAIL
   return p
 }

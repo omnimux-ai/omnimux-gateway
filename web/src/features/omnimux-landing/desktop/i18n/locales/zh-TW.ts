@@ -20,7 +20,7 @@ import { docsQuickstartUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const zhTW: LandingCopy = {
-  meta: { title: 'OmniMux 桌面版 — 發現、複刻和裂變電商爆款影片' },
+  meta: { title: 'OmniMux 桌面版 — 面向創作者與企業的 AI 內容工作室' },
   skip: '跳到主要內容',
 
   nav: {
@@ -30,6 +30,7 @@ export const zhTW: LandingCopy = {
     tools: '工具',
     ext: '擴充功能',
     pricing: '價格',
+    crossBorder: 'TikTok 跨境',
     resources: '資源',
     download: '下載公測版',
     login: '登入',
@@ -43,6 +44,8 @@ export const zhTW: LandingCopy = {
       video: 'TikTok 影片下載',
       photo: 'TikTok 圖文下載',
       transcript: 'TikTok 字幕提取',
+      avatar: 'TikTok 高畫質頭像下載',
+      safeZone: 'TikTok 安全區檢測',
       aiImageGenerator: 'AI 圖片生成',
       virtualTryOn: 'AI 虛擬試穿',
       aiInfluencer: 'AI 網紅',
@@ -88,11 +91,12 @@ export const zhTW: LandingCopy = {
   },
 
   hero: {
-    titleA: '發現、複刻和裂變',
-    titleB: '電商爆款影片',
-    subPre: '一套內容電商系統，讓商品賣點貫穿每一次出片。用',
+    titleA: '面向創作者與企業的',
+    titleB: 'AI 內容工作室',
+    subPre:
+      '一套桌面端 AI 內容工作室，讓角色、場景與品牌賣點貫穿每一次出片。用',
     subHighlight: '你熟悉的 Agent',
-    subPost: '，一站式搞定廣告、電商與種草影片。',
+    subPost: '，一站式搞定品牌影片、種草內容與批次創作。',
     tabsAria: '創作方式',
     tabs: { agent: 'Agent', video: '影片', image: '圖片' },
     inputLabel: '描述你想做的內容',
@@ -876,7 +880,7 @@ export const zhTW: LandingCopy = {
 
   footer: {
     brand: '桌面版',
-    tagline: '發現、複刻和裂變電商爆款影片。',
+    tagline: '面向創作者與企業的 AI 內容工作室。',
     columns: [
       {
         title: '探索',
@@ -884,6 +888,11 @@ export const zhTW: LandingCopy = {
           { label: '價格', href: '/pricing' },
           { label: '靈感社群', href: '/inspiration' },
           { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
+          {
+            label: 'TikTok 跨境專題（Starmiro）',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
+          },
           { label: '下載桌面版', href: '#download' },
         ],
       },
@@ -967,13 +976,16 @@ export const zhTW: LandingCopy = {
     kindVideo: '影片',
     kindPhoto: '圖文',
     kindTranscript: '字幕',
+    kindAvatar: '頭像',
     inputLabel: 'TikTok 連結',
     placeholderVideo: '貼上 TikTok 影片連結或分享文字',
     placeholderPhoto: '貼上 TikTok 圖文連結或分享文字',
     placeholderTranscript: '貼上公開 TikTok 影片連結或分享文字',
+    placeholderAvatar: '輸入 @用戶名、主頁連結或 vm.tiktok.com 分享短連結',
     paste: '貼上',
     parse: '解析',
     extractTranscript: '提取字幕',
+    getAvatar: '取得頭像',
     parsing: '解析中',
     verifying: '驗證中',
     turnstileAria: 'Cloudflare 人機驗證',
@@ -988,6 +1000,22 @@ export const zhTW: LandingCopy = {
     downloadZip: '全部下載 ZIP',
     zipLocked: '登入後可用',
     recreatePhotos: '復刻這組圖文',
+    downloadAvatar: '下載高畫質原圖',
+    fullSize: '檢視大圖',
+    close: '關閉',
+    statFollowers: '粉絲',
+    statFollowing: '追蹤中',
+    statVideos: '作品',
+    avatarBridgePrompt: '需要批次查詢創作者資料與數據？',
+    avatarBridgeApi: '社群數據 API',
+    avatarBridgeCli: 'OmniMux CLI',
+    avatarApiTitle: '用 API 與 CLI 批次查詢創作者數據',
+    avatarApiBody:
+      '透過按次計費介面，批次取得 TikTok、Instagram、YouTube 與 X 的公開資料、粉絲數與作品指標。',
+    avatarApiPrimary: '查看社群數據 API',
+    avatarApiSecondary: '安裝 CLI',
+    avatarInvalidInput: '請輸入有效的 TikTok @用戶名、主頁連結或分享短連結',
+    avatarUnavailable: '帳號為私密狀態或不存在，無法讀取頭像',
     transcriptTracksAria: '字幕語言',
     transcriptViewAria: '顯示格式',
     transcriptAutoLabel: '自動',

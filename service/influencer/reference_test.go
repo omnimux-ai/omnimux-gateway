@@ -6,13 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-const expectedDualViewSheetTail = `.
-LAYOUT: ONE 16:9 landscape canvas with 2 side-by-side views separated by a thin white gap on a seamless pure white background (#FFFFFF), no borders, labels, text, or extra panels.
-- LEFT HALF: front-facing chest-up close-up looking at the camera.
-- RIGHT HALF: front-facing full-body standing view centered neck base to shoes (HEADLESS, including both hands) with clean white margins, preserving selected proportions without cropping.
-- FULL-BODY RULE: ` + headlessFullBodyRule + `
-- CONSISTENCY: both views depict the exact same single character with identical face, hairstyle, selected proportions, and outfit.`
-
 func TestReferencePromptAllowsNewCharacterAndPreservesExaggeration(t *testing.T) {
 	p := BuildReferencePrompt("total", Selection{"gender": {"male"}}, "wear a blue coat")
 	assert.Contains(t, p, "Extreme caricature, exaggerated proportions")
@@ -39,11 +32,11 @@ func TestReferenceOnlyPromptIsCompleteCharacterInstruction(t *testing.T) {
 		{"empty category is not a subject", "normal", "", "Character reference of an original character inspired by the reference image", Selection{"gender": {}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, instruction+tc.character+expectedDualViewSheetTail, BuildReferencePrompt(tc.tier, tc.selection, tc.brief))
+			assert.Equal(t, instruction+tc.character+humanPromptTail(tc.tier), BuildReferencePrompt(tc.tier, tc.selection, tc.brief))
 		})
 	}
 }
 
 func TestNoReferencePromptHasExactDualViewInstruction(t *testing.T) {
-	assert.Equal(t, "Character reference of a Female. freckles, smiling"+expectedDualViewSheetTail, BuildPrompt("normal", Selection{"gender": {"female"}}, "  freckles, smiling  "))
+	assert.Equal(t, "Character reference of a Female. freckles, smiling"+normalHumanPromptTail, BuildPrompt("normal", Selection{"gender": {"female"}}, "  freckles, smiling  "))
 }

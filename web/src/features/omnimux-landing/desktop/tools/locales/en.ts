@@ -103,6 +103,10 @@ export const en: Record<ToolKind, ToolPageContent> = {
         label: 'TikTok Transcript Generator',
         href: TOOL_PATHS.en.transcript,
       },
+      {
+        label: 'TikTok Profile Picture Downloader',
+        href: TOOL_PATHS.en.avatar,
+      },
       { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
     ],
   },
@@ -137,6 +141,10 @@ export const en: Record<ToolKind, ToolPageContent> = {
         label: 'TikTok Transcript Generator',
         href: TOOL_PATHS.en.transcript,
       },
+      {
+        label: 'TikTok Profile Picture Downloader',
+        href: TOOL_PATHS.en.avatar,
+      },
       { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
     ],
   },
@@ -168,6 +176,67 @@ export const en: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok Video Downloader', href: TOOL_PATHS.en.video },
       { label: 'TikTok Photo Downloader', href: TOOL_PATHS.en.photo },
+      {
+        label: 'TikTok Profile Picture Downloader',
+        href: TOOL_PATHS.en.avatar,
+      },
+      { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
+    ],
+  },
+  avatar: {
+    path: TOOL_PATHS.en.avatar,
+    title: 'TikTok Profile Picture Downloader — HD Avatar | OmniMux',
+    description:
+      'Enter a public TikTok @username, profile URL, or share short link to preview and download the original high-definition square profile picture.',
+    h1: 'TikTok Profile Picture Downloader',
+    subtitle:
+      'Enter a public @username, profile URL, or share link to save the original HD avatar',
+    stepsTitle: 'Save a TikTok profile picture in 3 steps',
+    steps: [
+      {
+        title: 'Copy handle or link',
+        body: 'Copy the @username, profile URL, or any vm.tiktok.com share link from the creator account.',
+      },
+      {
+        title: 'Fetch HD avatar',
+        body: 'Paste it into the input box above and click Get avatar to load the original square image.',
+      },
+      {
+        title: 'Save original image',
+        body: 'Preview full size in your browser, then save the clean file directly to your device.',
+      },
+    ],
+    faqTitle: 'FAQ',
+    faq: [
+      {
+        q: 'Do I need to sign up or install anything?',
+        a: 'No. Public profile lookups run right in your browser after a one-time Cloudflare check, and daily usage is shared across TikTok tools with a reset at 00:00 UTC.',
+      },
+      {
+        q: 'Can I download avatars from private accounts?',
+        a: 'No. Only publicly accessible TikTok profiles can be queried. Private, removed, or restricted accounts are not supported.',
+      },
+      {
+        q: 'Why is an avatar sometimes smaller than 1080×1080?',
+        a: 'The tool returns the largest original square file uploaded by the account owner. If the owner uploaded a smaller photo, it is not artificially upscaled.',
+      },
+      {
+        q: 'Who owns the rights to a downloaded profile picture?',
+        a: 'All rights belong to the original account owner. Save images only for authorized use or reference, and do not impersonate others or clone likenesses without permission.',
+      },
+      {
+        q: 'Do you store the profile pictures or links I look up?',
+        a: 'No image files are stored. Basic metadata is cached briefly up to 30 minutes alongside daily request counts to prevent abuse. See the privacy policy for details.',
+      },
+    ],
+    related: [
+      { label: 'TikTok Photo Downloader', href: TOOL_PATHS.en.photo },
+      { label: 'TikTok Video Downloader', href: TOOL_PATHS.en.video },
+      {
+        label: 'TikTok Transcript Generator',
+        href: TOOL_PATHS.en.transcript,
+      },
+      { label: 'All Tools', href: '/tools' },
       { label: 'AI Influencer Studio', href: '/ai-influencer-studio' },
     ],
   },

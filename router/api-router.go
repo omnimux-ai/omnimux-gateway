@@ -46,6 +46,7 @@ func SetApiRouter(router *gin.Engine) {
 		// Guest browsing: the read endpoints are public so visitors can explore
 		// the workbench before signing in; writes stay behind UserAuth/AdminAuth.
 		apiRouter.GET("/influencer/taxonomy", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerTaxonomy)
+		apiRouter.GET("/influencer/styling/quick-picks", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerStylingQuickPicks)
 		// fork: influencer-preset-publish — an administrator promotes a finished
 		// character from their history into the inspiration library; the library
 		// list is public window content, only promote/delete stay privileged.
@@ -78,7 +79,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/influencer/v1/explore/search/hot", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreSearchHot)
 		apiRouter.POST("/influencer/v1/explore/search/queries", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), anonymousRequestBodyLimit, controller.PostInfluencerExploreSearchQuery)
 		influencerExploreAdmin := apiRouter.Group("/influencer/admin/explore")
-		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.CriticalRateLimit())
+		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.InfluencerExploreAdminRateLimit())
 		{
 			influencerExploreAdmin.PUT("/:surface", controller.AdminPutInfluencerExplore)
 			influencerExploreAdmin.POST("/:surface/publish-link", controller.AdminPublishInfluencerExploreFromLink)
@@ -107,6 +108,8 @@ func SetApiRouter(router *gin.Engine) {
 		}
 		influencerBillingAdmin := apiRouter.Group("/influencer/admin/v1/billing")
 		controller.RegisterInfluencerBillingAdminRoutes(influencerBillingAdmin)
+		influencerReferralAdmin := apiRouter.Group("/influencer/admin/v1/referral")
+		controller.RegisterInfluencerReferralAdminRoutes(influencerReferralAdmin)
 		// fork: multi-platform read-only research & transcript extraction
 		researchRoute := apiRouter.Group("/research/v1", middleware.UserAuth(), middleware.DisableCache())
 		{
@@ -177,6 +180,9 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.POST("/auth/sms/send", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.SendSMSAuthCode)
 			userRoute.POST("/auth/sms/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.VerifySMSAuthLogin)
 			userRoute.POST("/auth/sms/bind", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.BindSMSPhone)
+			userRoute.POST("/auth/email/send", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.SendEmailAuthCode)
+			userRoute.POST("/auth/email/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.VerifyEmailAuthLogin)
+			userRoute.POST("/auth/google", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.GoogleAuthLogin)
 			userRoute.POST("/auth/wechat-open/web/start", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.StartWeChatOpenWebAuth)
 			userRoute.POST("/auth/wechat-open/app", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.WeChatOpenAppLogin)
 			userRoute.POST("/auth/wechat-open/bind", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.BindWeChatOpen)

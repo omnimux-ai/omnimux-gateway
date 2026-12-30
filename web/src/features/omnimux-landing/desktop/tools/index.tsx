@@ -24,6 +24,7 @@ import { syncChatwootLocale } from '@/lib/chatwoot'
 import type { DownloadCtaIntent } from '@/lib/download-cta'
 import { trackToolCtaClick, type ToolCtaClick } from '@/lib/growth-tracking'
 
+import { AGENT_PATHS } from '../agent/content'
 import '../assets/cn/fonts/smiley/result.css'
 import '../desktop-cn.css'
 import './tools.css'
@@ -147,6 +148,9 @@ function ToolPageView(props: TikTokToolPageProps) {
     if (item === 'photo') {
       return { icon: 'img' as const, label: tool.kindPhoto }
     }
+    if (item === 'avatar') {
+      return { icon: 'user' as const, label: tool.kindAvatar }
+    }
     return { icon: 'subs' as const, label: tool.kindTranscript }
   }
 
@@ -172,19 +176,21 @@ function ToolPageView(props: TikTokToolPageProps) {
               <h1 className='h1'>{page.h1}</h1>
               <p className='tool-sub'>{page.subtitle}</p>
               <nav className='c-tabs tool-kind' aria-label={tool.kindAria}>
-                {(['video', 'photo', 'transcript'] as const).map((item) => {
-                  const tab = tabMeta(item)
-                  return (
-                    <Link
-                      key={item}
-                      to={TOOL_PATHS[props.locale][item]}
-                      aria-current={item === props.kind ? 'page' : undefined}
-                    >
-                      <Icon name={tab.icon} />
-                      {tab.label}
-                    </Link>
-                  )
-                })}
+                {(['video', 'photo', 'transcript', 'avatar'] as const).map(
+                  (item) => {
+                    const tab = tabMeta(item)
+                    return (
+                      <Link
+                        key={item}
+                        to={TOOL_PATHS[props.locale][item]}
+                        aria-current={item === props.kind ? 'page' : undefined}
+                      >
+                        <Icon name={tab.icon} />
+                        {tab.label}
+                      </Link>
+                    )
+                  }
+                )}
               </nav>
               <ToolForm
                 key={props.kind}
@@ -260,11 +266,15 @@ function ToolPageView(props: TikTokToolPageProps) {
 
           <section className='tool-sec tool-sec-tight'>
             <div className='wrap'>
-              <ToolRecreateBand
-                result={resolved}
-                kind={props.kind}
-                locale={props.locale}
-              />
+              {props.kind === 'avatar' ? (
+                <ToolAvatarApiBand locale={props.locale} />
+              ) : (
+                <ToolRecreateBand
+                  result={resolved}
+                  kind={props.kind}
+                  locale={props.locale}
+                />
+              )}
             </div>
           </section>
 
@@ -312,6 +322,78 @@ function ToolPageView(props: TikTokToolPageProps) {
         </main>
         <CnFooter anchorBase='/' />
       </DownloadProvider>
+    </div>
+  )
+}
+
+export function ToolAvatarApiBand(props: { locale: ToolLocale }) {
+  const tool = useLanding().copy.toolPage
+  const docsLang =
+    props.locale === 'zh-CN' || props.locale === 'zh-TW' ? 'zh' : 'en'
+  const docsUrl = `https://docs.omnimux.ai/${docsLang}/api-reference/social-data/tiktok/user-profile`
+  return (
+    <div className='api-band'>
+      <div>
+        <h2 className='h2'>{tool.avatarApiTitle}</h2>
+        <p>{tool.avatarApiBody}</p>
+        <div className='api-band-btns'>
+          <a
+            className='btn btn-primary'
+            href={docsUrl}
+            target='_blank'
+            rel='noopener noreferrer'
+            onClick={() =>
+              trackToolCtaClick({
+                tool: 'avatar',
+                locale: props.locale,
+                cta_id: 'social_data_api',
+                cta_variant: 'conservative',
+                placement: 'inline_secondary',
+              })
+            }
+          >
+            {tool.avatarApiPrimary}
+          </a>
+          <Link
+            className='btn btn-ghost'
+            to={AGENT_PATHS[props.locale].cli}
+            onClick={() =>
+              trackToolCtaClick({
+                tool: 'avatar',
+                locale: props.locale,
+                cta_id: 'cli_install',
+                cta_variant: 'conservative',
+                placement: 'inline_secondary',
+              })
+            }
+          >
+            {tool.avatarApiSecondary}
+          </Link>
+        </div>
+      </div>
+      <div className='code-card'>
+        <div className='code-head'>
+          <span>POST /v1/chat/completions</span>
+          <span>tiktok-user</span>
+        </div>
+        <pre>
+          <code>{`{
+  "model": "tiktok-user",
+  "messages": [{ "role": "user", "content": "." }],
+  "uniqueId": "creator_handle"
+}
+
+// Upstream JSON passed through at top level
+{
+  "data": {
+    "userInfo": {
+      "user": { "avatarLarger": "https://.../1080x1080.jpeg" },
+      "stats": { "followerCount": 12400000, "videoCount": 642 }
+    }
+  }
+}`}</code>
+        </pre>
+      </div>
     </div>
   )
 }

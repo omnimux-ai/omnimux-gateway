@@ -203,6 +203,51 @@ describe('operationsFor', () => {
       'image_upscale',
     ])
   })
+
+  test('enables single-operation custom image modes such as image_upscale while keeping standard single-op flat', () => {
+    const imageModel = (
+      operations: ContractOperation[],
+      modelName = 'image-model'
+    ): PricingModel => ({
+      id: 3,
+      model_name: modelName,
+      quota_type: 1,
+      model_ratio: 0,
+      completion_ratio: 0,
+      enable_groups: ['default'],
+      tags: 'Image Generation',
+      contract: { model_id: modelName, family: 'image', operations },
+    })
+
+    expect(
+      operationsFor(
+        imageModel(
+          [operation('image_upscale', { output: { type: 'image' } })],
+          'volc-image-upscale'
+        )
+      )
+    ).toEqual(['image_upscale'])
+
+    expect(
+      operationsFor(
+        imageModel(
+          [
+            operation('image_upscale', {
+              executable: false,
+              output: { type: 'image' },
+            }),
+          ],
+          'volc-image-upscale'
+        )
+      )
+    ).toEqual([])
+
+    expect(
+      operationsFor(
+        imageModel([operation('text_to_image', { output: { type: 'image' } })])
+      )
+    ).toEqual([])
+  })
 })
 
 describe('vendorSubTaskFields', () => {

@@ -30,6 +30,8 @@ export interface HubToolCardCopy {
     | 'video'
     | 'photo'
     | 'transcript'
+    | 'avatar'
+    | 'safeZone'
     | 'complianceTagger'
     | 'aiImageGenerator'
     | 'virtualTryOn'
@@ -38,7 +40,7 @@ export interface HubToolCardCopy {
   description: string
   href: string
   routeLabel: string
-  icon: 'video' | 'img' | 'subs' | 'shield' | 'shirt'
+  icon: 'video' | 'img' | 'subs' | 'user' | 'shield' | 'shirt' | 'crop'
 }
 
 export interface ToolsHubPageCopy {
@@ -231,6 +233,26 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         icon: 'subs',
       },
       {
+        id: 'avatar',
+        category: 'video',
+        title: 'TikTok Profile Picture Downloader',
+        description:
+          'Fetch and save full-size square avatars from public TikTok accounts.',
+        href: TOOL_PATHS.en.avatar,
+        routeLabel: TOOL_PATHS.en.avatar,
+        icon: 'user',
+      },
+      {
+        id: 'safeZone',
+        category: 'creative',
+        title: 'TikTok Safe Zone Checker',
+        description:
+          'Check 9:16 video or image framing against UI overlays and export a transparent 1080×1920 PNG locally.',
+        href: STANDALONE_TOOL_PATHS.en.safeZone,
+        routeLabel: STANDALONE_TOOL_PATHS.en.safeZone,
+        icon: 'crop',
+      },
+      {
         id: 'complianceTagger',
         category: 'creative',
         title: 'Amazon AI Compliance Tagger',
@@ -310,6 +332,25 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         href: TOOL_PATHS['zh-CN'].transcript,
         routeLabel: TOOL_PATHS['zh-CN'].transcript,
         icon: 'subs',
+      },
+      {
+        id: 'avatar',
+        category: 'video',
+        title: 'TikTok 头像下载',
+        description: '输入公开 @用户名、主页或短链，保存未裁切高清原图头像。',
+        href: TOOL_PATHS['zh-CN'].avatar,
+        routeLabel: TOOL_PATHS['zh-CN'].avatar,
+        icon: 'user',
+      },
+      {
+        id: 'safeZone',
+        category: 'creative',
+        title: 'TikTok 安全区检测',
+        description:
+          '本地预览 9:16 画面在 TikTok、Reels 与 Shorts 中的遮挡范围，一键导出 1080×1920 透明模板。',
+        href: STANDALONE_TOOL_PATHS['zh-CN'].safeZone,
+        routeLabel: STANDALONE_TOOL_PATHS['zh-CN'].safeZone,
+        icon: 'crop',
       },
       {
         id: 'complianceTagger',
@@ -392,6 +433,25 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         icon: 'subs',
       },
       {
+        id: 'avatar',
+        category: 'video',
+        title: 'TikTok 高畫質頭像下載',
+        description: '輸入公開 @用戶名、主頁或短連結，儲存未裁切高畫質頭像原圖。',
+        href: TOOL_PATHS['zh-TW'].avatar,
+        routeLabel: TOOL_PATHS['zh-TW'].avatar,
+        icon: 'user',
+      },
+      {
+        id: 'safeZone',
+        category: 'creative',
+        title: 'TikTok 安全區檢測',
+        description:
+          '本地預覽 9:16 畫面在 TikTok、Reels 與 Shorts 的遮擋範圍，一鍵匯出 1080×1920 透明模板。',
+        href: STANDALONE_TOOL_PATHS['zh-TW'].safeZone,
+        routeLabel: STANDALONE_TOOL_PATHS['zh-TW'].safeZone,
+        icon: 'crop',
+      },
+      {
         id: 'complianceTagger',
         category: 'creative',
         title: 'Amazon AI 人像合規標記',
@@ -471,6 +531,26 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         href: TOOL_PATHS.ja.transcript,
         routeLabel: TOOL_PATHS.ja.transcript,
         icon: 'subs',
+      },
+      {
+        id: 'avatar',
+        category: 'video',
+        title: 'TikTok 高画質アイコン保存',
+        description:
+          '公開アカウントの @ユーザー名、URL、短縮リンクから高画質アイコンを保存します。',
+        href: TOOL_PATHS.ja.avatar,
+        routeLabel: TOOL_PATHS.ja.avatar,
+        icon: 'user',
+      },
+      {
+        id: 'safeZone',
+        category: 'creative',
+        title: 'TikTok セーフゾーン確認',
+        description:
+          '9:16 動画や画像の UI 重なりを確認し、透過 1080×1920 PNG をブラウザ内で書き出します。',
+        href: STANDALONE_TOOL_PATHS.ja.safeZone,
+        routeLabel: STANDALONE_TOOL_PATHS.ja.safeZone,
+        icon: 'crop',
       },
       {
         id: 'complianceTagger',
@@ -555,6 +635,26 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         icon: 'subs',
       },
       {
+        id: 'avatar',
+        category: 'video',
+        title: 'Foto de perfil de TikTok HD',
+        description:
+          'Consulta y guarda el avatar original en alta resolución de cuentas públicas.',
+        href: TOOL_PATHS.es.avatar,
+        routeLabel: TOOL_PATHS.es.avatar,
+        icon: 'user',
+      },
+      {
+        id: 'safeZone',
+        category: 'creative',
+        title: 'Zona segura TikTok',
+        description:
+          'Revisa el encuadre 9:16 frente a las capas de UI y descarga un PNG transparente 1080×1920 en local.',
+        href: STANDALONE_TOOL_PATHS.es.safeZone,
+        routeLabel: STANDALONE_TOOL_PATHS.es.safeZone,
+        icon: 'crop',
+      },
+      {
         id: 'complianceTagger',
         category: 'creative',
         title: 'Etiquetador IA Amazon',
@@ -635,6 +735,26 @@ export const TOOLS_HUB_PAGES: Record<ToolLocale, ToolsHubPageCopy> = {
         href: TOOL_PATHS.id.transcript,
         routeLabel: TOOL_PATHS.id.transcript,
         icon: 'subs',
+      },
+      {
+        id: 'avatar',
+        category: 'video',
+        title: 'Unduh Foto Profil TikTok HD',
+        description:
+          'Ambil dan simpan avatar asli resolusi penuh dari akun TikTok publik.',
+        href: TOOL_PATHS.id.avatar,
+        routeLabel: TOOL_PATHS.id.avatar,
+        icon: 'user',
+      },
+      {
+        id: 'safeZone',
+        category: 'creative',
+        title: 'Cek Zona Aman TikTok',
+        description:
+          'Periksa bingkai 9:16 terhadap overlay UI dan ekspor template PNG transparan 1080×1920 secara lokal.',
+        href: STANDALONE_TOOL_PATHS.id.safeZone,
+        routeLabel: STANDALONE_TOOL_PATHS.id.safeZone,
+        icon: 'crop',
       },
       {
         id: 'complianceTagger',

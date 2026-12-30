@@ -10,9 +10,12 @@ const (
 	SlotPortrait  Slot = "portrait"
 	SlotScene     Slot = "scene"
 	SlotStyle     Slot = "style"
+	SlotLighting  Slot = "lighting"
+	SlotHair      Slot = "hair"
 	SlotAccessory Slot = "accessory"
 	SlotFurniture Slot = "furniture"
 	SlotAnimal    Slot = "animal"
+	SlotMakeup    Slot = "makeup"
 )
 
 // AllSlots enumerates every slot supported by the built-in template catalog in display order.
@@ -22,9 +25,12 @@ var AllSlots = []Slot{
 	SlotPortrait,
 	SlotScene,
 	SlotStyle,
+	SlotLighting,
+	SlotHair,
 	SlotAccessory,
 	SlotFurniture,
 	SlotAnimal,
+	SlotMakeup,
 }
 
 // SourceMode controls how local packs configured via REFERENCE_TEMPLATES_DIR

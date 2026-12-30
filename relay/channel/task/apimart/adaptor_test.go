@@ -402,6 +402,209 @@ func TestBuildRequestBody_EvoLinkMagi2Routes(t *testing.T) {
 	}
 }
 
+func TestBuildRequestBody_EvoLinkMagi25Routes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name      string
+		payload   string
+		wantModel string
+		check     func(t *testing.T, sent map[string]any)
+	}{
+		{
+			name:      "text_to_video maps quality, auto ratio, and audio",
+			payload:   `{"model":"magi-2-5","operation":"text_to_video","prompt":"wind over sea","duration":8,"resolution":"1080P","aspect_ratio":"auto","audio":false}`,
+			wantModel: "magi-2.5-text-to-video",
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, "1080p", sent["quality"])
+				assert.Equal(t, false, sent["generate_audio"])
+				assert.Equal(t, "auto", sent["aspect_ratio"])
+				assert.Equal(t, float64(8), sent["duration"])
+				assert.NotContains(t, sent, "resolution")
+				assert.NotContains(t, sent, "audio")
+				assert.NotContains(t, sent, "operation")
+			},
+		},
+		{
+			name:      "first_last_frame flattens ordered image_urls",
+			payload:   `{"model":"magi-2-5","operation":"first_last_frame","prompt":"morph","aspect_ratio":"9:16","image_with_roles":[{"url":"https://cdn.example.com/last.png","role":"last_frame"},{"url":"https://cdn.example.com/first.png","role":"first_frame"}]}`,
+			wantModel: "magi-2.5-image-to-video",
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, []any{"https://cdn.example.com/first.png", "https://cdn.example.com/last.png"}, sent["image_urls"])
+				assert.NotContains(t, sent, "image_with_roles")
+			},
+		},
+		{
+			name:      "video_multi_ref routes to reference-to-video and preserves multimodal urls",
+			payload:   `{"model":"magi-2-5","operation":"video_multi_ref","prompt":"dance","image_with_roles":[{"url":"https://cdn.example.com/ref.png","role":"reference_image"}],"audio_urls":["https://cdn.example.com/voice.mp3"],"video_urls":["https://cdn.example.com/clip.mp4"]}`,
+			wantModel: "magi-2.5-reference-to-video",
+			check: func(t *testing.T, sent map[string]any) {
+				assert.Equal(t, []any{"https://cdn.example.com/ref.png"}, sent["image_urls"])
+				assert.Equal(t, []any{"https://cdn.example.com/clip.mp4"}, sent["video_urls"])
+				assert.Equal(t, []any{"https://cdn.example.com/voice.mp3"}, sent["audio_urls"])
+				assert.NotContains(t, sent, "image_with_roles")
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(tc.payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "magi-2-5",
+				ChannelMeta: &relaycommon.ChannelMeta{
+					IsModelMapped:     true,
+					UpstreamModelName: "magi-2.5-text-to-video",
+				},
+				TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+			}
+			a := &TaskAdaptor{}
+			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			reader, err := a.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			assert.Equal(t, tc.wantModel, sent["model"])
+			tc.check(t, sent)
+		})
+	}
+}
+
+func TestParseTaskResultAndSettle_Magi25VideoRef(t *testing.T) {
+	const expr = `u("input_media") == "with_input" ? (u("stage") == "settled" ? tier("video_ref_settled", u("credits") * 1.5) : tier("video_ref_hold", 2.25 + u("seconds") * 0.12)) : tier("base", u("seconds") * 0.12)`
+	a := &TaskAdaptor{}
+
+	newVideoRefTask := func() *model.Task {
+		return &model.Task{
+			TaskID: "m25_ref_1",
+			Status: model.TaskStatusSuccess,
+			Quota:  1365000,
+			Properties: model.Properties{
+				OriginModelName:   "magi-2-5",
+				UpstreamModelName: "magi-2.5-reference-to-video",
+			},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{
+					OriginModelName: "magi-2-5",
+					GroupRatio:      1,
+					TieredSnapshot: &billingexpr.BillingSnapshot{
+						BillingMode:      "tiered_expr",
+						ModelName:        "magi-2-5",
+						ExprString:       expr,
+						ExprHash:         billingexpr.ExprHashString(expr),
+						GroupRatio:       1,
+						QuotaPerUnit:     500000,
+						TaskUsageBilling: true,
+						UsageFacts: map[string]any{
+							"seconds":     float64(4),
+							"input_media": "with_input",
+							"stage":       "estimate",
+							"credits":     float64(0),
+						},
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("video-ref settles actual upstream usage.cost.usd", func(t *testing.T) {
+		task := newVideoRefTask()
+		for _, body := range []string{
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"credits":54.7706,"usd":0.806,"cny":5.478},"credits_used":54.7706}}`,
+			`{"code":200,"data":{"id":"m25_ref_1","status":"completed","result":{"videos":[{"url":"https://cdn.example/out.mp4"}]},"usage":{"cost":{"usd":0.806}}}}`,
+		} {
+			info, err := a.ParseTaskResult(task, nil, []byte(body))
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"stage": "settled", "credits": 0.806}, info.UsageFacts)
+
+			res, merged, err := service.EvaluateTaskCompletionUsage(task.PrivateData.BillingContext.TieredSnapshot, info.UsageFacts)
+			require.NoError(t, err)
+			assert.Equal(t, 604500, res.ActualQuotaAfterGroup)
+			assert.Equal(t, "video_ref_settled", res.MatchedTier)
+			assert.Equal(t, "settled", merged["stage"])
+		}
+	})
+
+	t.Run("video-ref without valid cost.usd fails closed to pre-charge", func(t *testing.T) {
+		task := newVideoRefTask()
+		for _, body := range []string{
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"]}`,
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":0}}}`,
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":-1.2}}}`,
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":"NaN"}}}`,
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":"Inf"}}}`,
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":"-Inf"}}}`,
+			`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":"abc"}}}`,
+			fmt.Sprintf(`{"id":"m25_ref_1","status":"completed","results":["https://cdn.example/out.mp4"],"usage":{"cost":{"usd":%.0f}}}`, float64(common.MaxQuota)+10),
+		} {
+			info, err := a.ParseTaskResult(task, nil, []byte(body))
+			require.NoError(t, err)
+			assert.Nil(t, info.UsageFacts)
+		}
+	})
+
+	t.Run("hyphenated magi-2-5-* routes to magi-2.5-* instead of magi-2-*", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(`{"model":"magi-2-5","operation":"text_to_video","prompt":"wind","duration":5,"resolution":"1080p","aspect_ratio":"auto"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "magi-2-5",
+			ChannelMeta: &relaycommon.ChannelMeta{
+				IsModelMapped:     true,
+				UpstreamModelName: "magi-2-5-text-to-video",
+			},
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+		}
+		a := &TaskAdaptor{}
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		reader, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var sent map[string]any
+		require.NoError(t, common.DecodeJson(reader, &sent))
+		assert.Equal(t, "magi-2.5-text-to-video", sent["model"])
+	})
+
+	t.Run("non-video-ref ignores upstream cost.usd and keeps flat rate", func(t *testing.T) {
+		task := &model.Task{
+			TaskID: "m25_t2v_1",
+			Status: model.TaskStatusSuccess,
+			Quota:  240000,
+			Properties: model.Properties{
+				OriginModelName:   "magi-2-5",
+				UpstreamModelName: "magi-2.5-text-to-video",
+			},
+			PrivateData: model.TaskPrivateData{
+				BillingContext: &model.TaskBillingContext{
+					OriginModelName: "magi-2-5",
+					GroupRatio:      1,
+					TieredSnapshot: &billingexpr.BillingSnapshot{
+						BillingMode:      "tiered_expr",
+						ModelName:        "magi-2-5",
+						ExprString:       expr,
+						ExprHash:         billingexpr.ExprHashString(expr),
+						GroupRatio:       1,
+						QuotaPerUnit:     500000,
+						TaskUsageBilling: true,
+						UsageFacts: map[string]any{
+							"seconds":     float64(4),
+							"input_media": "none",
+							"stage":       "estimate",
+							"credits":     float64(0),
+						},
+					},
+				},
+			},
+		}
+		info, err := a.ParseTaskResult(task, nil, []byte(`{
+			"id":"m25_t2v_1","status":"completed",
+			"results":["https://cdn.example/out.mp4"],
+			"usage":{"cost":{"credits":21.76,"usd":0.32,"cny":2.176},"credits_used":21.76}
+		}`))
+		require.NoError(t, err)
+		assert.Nil(t, info.UsageFacts)
+	})
+}
+
 func TestBuildRequestBody_Magi2NativeWireModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cases := []struct {

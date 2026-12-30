@@ -223,6 +223,9 @@ var apimartVideoOperations = map[string][]string{
 	"magi-2": {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 	},
+	magi25VideoRequestModel: {
+		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
+	},
 	"wan-3.0": {
 		operationTextToVideo, operationFirstFrame, operationFirstLastFrame, operationVideoMultiRef,
 		operationDocumentToVideo, operationWebpageToVideo,
@@ -969,7 +972,9 @@ func buildImageOperations(spec specFile) ([]Operation, []string) {
 
 // imagePlatformParameters are the platform's conservative image controls. They
 // exist so a spec that never published an image parameter still has an honest
-// baseline; a spec's own parameters block overrides them by name.
+// baseline; a spec's own parameters block overrides them by name. Transparent
+// background is opt-in per model spec and must not be injected as a platform
+// fallback.
 func imagePlatformParameters() []Parameter {
 	return []Parameter{
 		{
@@ -995,13 +1000,6 @@ func imagePlatformParameters() []Parameter {
 			Type:        "enum",
 			Enum:        []any{"low", "medium", "high"},
 			Default:     "medium",
-			LimitSource: policySource("前端既有参数表；上游未公布枚举"),
-		},
-		{
-			Name:        "background",
-			Type:        "enum",
-			Enum:        []any{"opaque", "transparent"},
-			Default:     "opaque",
 			LimitSource: policySource("前端既有参数表；上游未公布枚举"),
 		},
 	}

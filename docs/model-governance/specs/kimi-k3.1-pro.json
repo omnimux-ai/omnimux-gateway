@@ -1,0 +1,143 @@
+{
+  "model_id": "kimi-k3.1-pro",
+  "display_name": "Kimi K3.1 Pro",
+  "family": "llm",
+  "vendor": "月之暗面 Moonshot",
+  "vendor_model_id": "kimi-k3.1-pro",
+  "capability": "旗舰多模态（文本/图像/视频理解）对话、长周期编码、推理与工具调用",
+  "operations": [
+    "chat_completion",
+    "streaming",
+    "tool_calling",
+    "image_input",
+    "video_input",
+    "prompt_caching"
+  ],
+  "status": "documented",
+  "checked_at": "2026-12-28",
+  "context_window_tokens": 1048576,
+  "max_output_tokens": 1048576,
+  "input_modalities": [
+    "text",
+    "image",
+    "video"
+  ],
+  "reference_images": {
+    "formats": [
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/webp",
+      "image/bmp",
+      "image/heic",
+      "image/heif"
+    ],
+    "source_claim": "官方视觉文档 Images support the following formats (MIME types)"
+  },
+  "reference_videos": {
+    "formats": [
+      "video/mp4",
+      "video/mpeg",
+      "video/mov",
+      "video/avi",
+      "video/x-flv",
+      "video/mpg",
+      "video/webm",
+      "video/wmv",
+      "video/3gpp"
+    ],
+    "source_claim": "官方视觉文档 Videos support the following formats (MIME types)"
+  },
+  "tool_calling": true,
+  "streaming": true,
+  "prompt_caching": true,
+  "reasoning_efforts": {
+    "low": "low",
+    "high": "high",
+    "max": "max"
+  },
+  "default_reasoning_effort": "max",
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 2,
+    "notes": {
+      "zh": "官方标准付费价：输入 $2 / 1M、输出 $10 / 1M、缓存读取 $0.20 / 1M、5 分钟缓存写入 $2 / 1M、1 小时缓存写入 $4 / 1M。实际结算遵循网关计费表达式与分组倍率配置。",
+      "en": "Official standard paid pricing: USD 2.00 per 1M input tokens, USD 10.00 per 1M output tokens, USD 0.20 per 1M cache reads, USD 2.00 per 1M 5-minute cache writes, and USD 4.00 per 1M 1-hour cache writes. Effective charges follow gateway billing expressions and group multipliers."
+    }
+  },
+  "sources": [
+    {
+      "claim": "context_window_tokens=1048576（官方定价页 K3 系列说明）",
+      "url": "https://platform.moonshot.ai/docs/pricing/chat",
+      "quote": "All K3 series models support a 1,048,576-token context window.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reasoning_efforts 支持 low/high/max 且默认 max，temperature 固定 1.0、top_p 固定 0.95、n 固定 1（官方模型参数对照表）",
+      "url": "https://platform.moonshot.ai/docs/api/models-overview",
+      "quote": "| `reasoning_effort` | `\"low\"` / `\"high\"` / `\"max\"` (default `\"max\"`) | `\"low\"` / `\"high\"` / `\"max\"` (default `\"max\"`) |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "max_output_tokens=1048576（官方 Chat Completions API 参考，默认 131072、上限 1048576）",
+      "url": "https://platform.moonshot.ai/docs/api/chat",
+      "quote": "for Kimi K3-series models (kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3) it defaults to 131072 and can be set up to 1048576.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "input_modalities 含 text/image/video（官方视觉模型指南）",
+      "url": "https://platform.moonshot.ai/docs/guide/use-kimi-vision-model",
+      "quote": "`kimi-k3.1-pro` and `kimi-k3` support text, image, and video input.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "官方定价：输入 $2.00 / 输出 $10.00 / 缓存读取 $0.20 / 5m 缓存写入 $2.00 / 1h 缓存写入 $4.00（每百万 token）",
+      "url": "https://platform.moonshot.ai/docs/pricing/chat",
+      "quote": "kimi-k3.1-pro: $2.00 / MTok, $10.00 / MTok, $0.20 / MTok, $2.00 / MTok, $4.00 / MTok",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "temperature=1.0 / top_p=0.95 / n=1 固定，切换 reasoning_effort 使前缀缓存失效（官方参数对照表）",
+      "url": "https://platform.moonshot.ai/docs/api/models-overview",
+      "quote": "| `temperature` | Fixed at `1.0` | Fixed at `1.0` |\n| `top_p` | Fixed at `0.95` | Fixed at `0.95` |\n| `n` | Fixed at `1` | Fixed at `1` |\nSwitching levels invalidates prefix-cache hits.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "tool_choice 支持 auto/none/required（官方模型参数对照表）",
+      "url": "https://platform.moonshot.ai/docs/api/models-overview",
+      "quote": "| [`tool_choice`](https://platform.kimi.ai/docs/guide/use-tool-choice) | `\"auto\"` / `\"none\"` / `\"required\"` | `\"auto\"` / `\"none\"` / `\"required\"` |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "streaming / vision / tool calling / 1M context（官方快速开始页）",
+      "url": "https://platform.moonshot.ai/docs/guide/kimi-k3-1-pro-quickstart",
+      "quote": "Get started with the Kimi K3.1 Pro API: reasoning effort, streaming, vision input, tool calling, and a 1M-token context window.",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "prompt_caching=true（官方：上下文缓存对所有模型请求自动开启，平台级说明）",
+      "url": "https://platform.moonshot.ai/docs/guide/use-context-caching-feature-of-kimi-api",
+      "quote": "In the Kimi API, Context Caching is automatically enabled for all model requests",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reference_images.formats：官方视觉文档列出 jpeg/png/gif/webp/bmp/heic/heif",
+      "url": "https://platform.moonshot.ai/docs/guide/use-kimi-vision-model",
+      "quote": "Images support the following formats (MIME types):\n*   image/jpeg\n*   image/png\n*   image/gif\n*   image/webp\n*   image/bmp\n*   image/heic\n*   image/heif",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reference_videos.formats：官方视觉文档列出 mp4/mpeg/mov/avi/webm 等",
+      "url": "https://platform.moonshot.ai/docs/guide/use-kimi-vision-model",
+      "quote": "Videos support the following formats (MIME types):\n*   video/mp4\n*   video/mpeg\n*   video/mov\n*   video/avi\n*   video/x-flv\n*   video/mpg\n*   video/webm\n*   video/wmv\n*   video/3gpp",
+      "retrieved_at": "2026-12-28"
+    }
+  ],
+  "unknowns": [],
+  "notes": "基于 Kimi K3 后训练增强；默认开启思考且 reasoning_effort 默认为 max（支持 low/high/max），temperature 固定 1.0、top_p 固定 0.95、n 固定 1，切换 reasoning_effort 会使前缀缓存失效。"
+}

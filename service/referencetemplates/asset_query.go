@@ -160,11 +160,40 @@ func (idx *SurfaceIndex) Search(q AssetFilter) AssetPage {
 		start = (out.Page - 1) * out.PageSize
 	}
 	var matching []TemplateView
+	hasExplicitLighting := idx.SlotCounts[SlotLighting] > 0
+	hasArtStyles := slices.ContainsFunc(idx.Items, func(a *Asset) bool {
+		return a.Slot == SlotStyle && !strings.EqualFold(a.Facets["style_kind"], "lighting") && slices.Contains(a.Usages, string(SlotStyle))
+	})
 	for _, a := range rows {
 		if q.Market != "" && q.Market != a.Market || q.Category != "" && q.Category != a.Category || q.MediaType != "" && q.MediaType != a.MediaType ||
 			q.Subcategory != "" && a.SubCategory != q.Subcategory && !slices.Contains(a.SubCategories, q.Subcategory) ||
-			q.Usage != "" && !slices.Contains(a.Usages, q.Usage) || !matchesFacets(a.Facets, q.Facets) {
+			!matchesFacets(a.Facets, q.Facets) {
 			continue
+		}
+		if q.Usage != "" {
+			switch q.Usage {
+			case string(SlotLighting):
+				isLighting := slices.Contains(a.Usages, string(SlotLighting)) ||
+					(!hasExplicitLighting && slices.Contains(a.Usages, string(SlotStyle)) && strings.EqualFold(a.Facets["style_kind"], "lighting"))
+				if !isLighting {
+					continue
+				}
+			case string(SlotStyle):
+				if !slices.Contains(a.Usages, string(SlotStyle)) {
+					continue
+				}
+				if strings.TrimSpace(q.Facets["style_kind"]) == "" {
+					// Keep migrated lighting assets out of the separated style shelf while
+					// honoring explicit legacy facet.style_kind=lighting requests.
+					if a.Slot == SlotLighting || (hasArtStyles && strings.EqualFold(a.Facets["style_kind"], "lighting")) {
+						continue
+					}
+				}
+			default:
+				if !slices.Contains(a.Usages, q.Usage) {
+					continue
+				}
+			}
 		}
 		if needle != "" && !matchesSearchQuery(a.TemplateView, needle) && !strings.Contains(strings.ToLower(a.Description), needle) {
 			continue

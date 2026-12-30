@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   COMPLIANCE_TAGGER_PAGES,
   IMAGE_GENERATOR_PAGES,
+  SAFE_ZONE_PAGES,
   TOOL_LOCALE_TAGS as LOCALE_TAGS,
   TOOL_LOCALES,
   TOOL_PAGES,
@@ -47,7 +48,7 @@ export function toolSearchPages(
   render: ToolPageRenderers
 ): (SearchPage & { path: string })[] {
   const pages: (SearchPage & { path: string })[] = []
-  for (const kind of ['video', 'photo', 'transcript'] as ToolKind[]) {
+  for (const kind of ['video', 'photo', 'transcript', 'avatar'] as ToolKind[]) {
     const alternates = [
       ...TOOL_LOCALES.map((locale) => ({
         hreflang: LOCALE_TAGS[locale].hreflang,
@@ -152,6 +153,29 @@ export function toolSearchPages(
       title: page.title,
       description: page.description,
       alternates: tryOnAlternates,
+      ogLocale: LOCALE_TAGS[locale].og,
+      graph: toolGraph(brand, page, LOCALE_TAGS[locale].hreflang),
+      summary: render.summary(page.h1, toolBody(brand, page, render), brand),
+    })
+  }
+
+  const safeZoneAlternates = [
+    ...TOOL_LOCALES.map((locale) => ({
+      hreflang: LOCALE_TAGS[locale].hreflang,
+      path: SAFE_ZONE_PAGES[locale].path,
+    })),
+    {
+      hreflang: 'x-default',
+      path: SAFE_ZONE_PAGES.en.path,
+    },
+  ]
+  for (const locale of TOOL_LOCALES) {
+    const page = SAFE_ZONE_PAGES[locale]
+    pages.push({
+      path: page.path,
+      title: page.title,
+      description: page.description,
+      alternates: safeZoneAlternates,
       ogLocale: LOCALE_TAGS[locale].og,
       graph: toolGraph(brand, page, LOCALE_TAGS[locale].hreflang),
       summary: render.summary(page.h1, toolBody(brand, page, render), brand),

@@ -156,6 +156,8 @@ export const TOOL_CTA_IDS = [
   'studio_fallback',
   'workbench_recreate',
   'desktop_download',
+  'social_data_api',
+  'cli_install',
 ] as const
 export const TOOL_CTA_VARIANTS = ['conservative', 'strong_licensed'] as const
 export const TOOL_CTA_PLACEMENTS = [
@@ -163,7 +165,12 @@ export const TOOL_CTA_PLACEMENTS = [
   'inline_secondary',
   'footer',
 ] as const
-export const TOOL_CTA_TOOLS = ['photo', 'video', 'transcript'] as const
+export const TOOL_CTA_TOOLS = [
+  'photo',
+  'video',
+  'transcript',
+  'avatar',
+] as const
 export const TOOL_CTA_LOCALES = [
   'en',
   'zh-CN',

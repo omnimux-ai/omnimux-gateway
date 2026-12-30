@@ -1846,6 +1846,7 @@ export const STATIC_I18N_KEYS = [
   'Soft glow',
   'Cinematic tone',
   'High-key studio',
+  'Smartphone candid',
   'Film camera',
   'Chinese classic',
   'Clay',

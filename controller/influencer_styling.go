@@ -36,10 +36,12 @@ var stylingAllowedRefSlots = map[string]struct{}{
 	"pose":      {},
 	"scene":     {},
 	"style":     {},
+	"lighting":  {},
 	"accessory": {},
 	"furniture": {},
 	"animal":    {},
 	"hair":      {},
+	"makeup":    {},
 }
 
 type influencerStylingRefInput struct {
@@ -147,6 +149,9 @@ func PostInfluencerStyling(c *gin.Context) {
 		return
 	}
 	influencerRelaySubmit(c, "/pg/images/edits", ActionInfluencerSheet, out, meta)
+	if status := c.Writer.Status(); status >= http.StatusOK && status < http.StatusMultipleChoices {
+		invalidateUserStylingQuickPicks(c.GetInt("id"))
+	}
 }
 
 func normalizeStylingImageURL(ctx context.Context, userID int, rawURL string) (upstreamURL, metaURL, templateID, variant string, err error) {
@@ -358,6 +363,8 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 	seenSlots := make(map[string]struct{}, len(req.References))
 	promptRefs := make([]influencer.StylingReferenceSlot, 0, len(req.References))
 	metaRefs := make([]influencerStylingMetaRef, 0, len(req.References))
+	styleDescription := ""
+	styleIsNonPhotoreal := false
 	for _, ref := range req.References {
 		slot := strings.TrimSpace(ref.Slot)
 		if _, allowed := stylingAllowedRefSlots[slot]; !allowed {
@@ -373,10 +380,18 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 		// Preserve the chosen variant across a publication between selection
 		// and submission. Legacy callers still submit URL-only references.
 		var upstreamURL, metaURL, tplID, tplVariant, resolvedTitle string
+		promptSlot := slot
+		promptOnly := false
 		if ref.Revision != "" {
-			resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, surface, referencetemplates.AssetRef{
+			pin := referencetemplates.AssetRef{
 				AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: slot,
-			}, true)
+			}
+			resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, surface, pin, true)
+			if err != nil && slot == "style" {
+				// Legacy presets and history tasks pinned lighting templates under slot "style".
+				pin.Usage = "lighting"
+				resolved, pinnedURL, err = resolveStylingCatalogPin(ctx, surface, pin, true)
+			}
 			if err != nil {
 				return nil, nil, "invalid_reference_image", err
 			}
@@ -385,6 +400,25 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			}
 			upstreamURL, metaURL, tplID, tplVariant, resolvedTitle = pinnedURL, resolved.URL, resolved.AssetID, resolved.Variant, strings.TrimSpace(resolved.Title)
 			hasCatalogPins = true
+
+			if slot == "style" {
+				if pin.Usage == "lighting" {
+					promptSlot = "lighting"
+				}
+				if directory, dirErr := referencetemplates.CurrentCatalog(ctx); dirErr == nil {
+					asset, found := directory.FindVisible(resolved.AssetID, surface)
+					if !found && surface == "web" {
+						asset, found = directory.FindVisible(resolved.AssetID, "app")
+					}
+					if found && strings.EqualFold(asset.Facets["style_kind"], "lighting") {
+						promptSlot = "lighting"
+					} else if pin.Usage == "style" && found && strings.EqualFold(asset.Facets["style_kind"], "art_style") && strings.TrimSpace(asset.Description) != "" {
+						promptOnly = true
+						styleDescription = strings.TrimSpace(asset.Description)
+						styleIsNonPhotoreal = slices.Contains([]string{"anime_illustration", "traditional_art", "stylized_3d"}, asset.SubCategory)
+					}
+				}
+			}
 		} else {
 			if surface == "app" && (ref.TemplateID != "" || referencetemplates.IsCatalogTemplateAssetURL(ctx, ref.URL)) {
 				return nil, nil, "invalid_reference_image", fmt.Errorf("mobile catalog references require a revision")
@@ -406,13 +440,15 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			title = resolvedTitle
 		}
 
-		upstreamURLs = append(upstreamURLs, upstreamURL)
-		promptRefs = append(promptRefs, influencer.StylingReferenceSlot{
-			Slot:       slot,
-			TemplateID: tplID,
-			Variant:    tplVariant,
-			Title:      title,
-		})
+		if !promptOnly {
+			upstreamURLs = append(upstreamURLs, upstreamURL)
+			promptRefs = append(promptRefs, influencer.StylingReferenceSlot{
+				Slot:       promptSlot,
+				TemplateID: tplID,
+				Variant:    tplVariant,
+				Title:      title,
+			})
+		}
 		metaRefs = append(metaRefs, influencerStylingMetaRef{
 			Slot:       slot,
 			URL:        metaURL,
@@ -420,19 +456,22 @@ func buildInfluencerStylingWithOptions(ctx context.Context, userID int, modelNam
 			TemplateID: tplID,
 			Variant:    tplVariant,
 			Title:      title,
+			PromptOnly: promptOnly,
 		})
 	}
 
 	userPrompt := strings.TrimSpace(req.UserPrompt)
 	prompt := influencer.BuildStylingPrompt(influencer.StylingPromptInput{
-		Mode:         mode,
-		SubjectCount: len(metaSubjects),
-		References:   promptRefs,
-		Selection:    selection,
-		ViewMode:     viewMode,
-		Framing:      framing,
-		AspectRatio:  aspectRatio,
-		UserPrompt:   userPrompt,
+		Mode:                mode,
+		SubjectCount:        len(metaSubjects),
+		References:          promptRefs,
+		Selection:           selection,
+		ViewMode:            viewMode,
+		Framing:             framing,
+		AspectRatio:         aspectRatio,
+		UserPrompt:          userPrompt,
+		StyleDescription:    styleDescription,
+		StyleIsNonPhotoreal: styleIsNonPhotoreal,
 	})
 
 	out := map[string]any{
@@ -534,6 +573,7 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 		allowAppFallback bool
 	}
 	pins := map[int]queuedPin{}
+	visualRefCount := 0
 	if meta.AssetSurface != "" {
 		for i, pin := range meta.SubjectPins {
 			if i >= len(meta.SubjectImages) || (pin != nil && (meta.AssetSurface != "web" || pin.Usage != string(referencetemplates.SlotPortrait))) {
@@ -544,9 +584,29 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 				pins[i] = queuedPin{ref: *pin, url: meta.SubjectImages[i], allowAppFallback: false}
 			}
 		}
-		for i, ref := range meta.References {
+		for _, ref := range meta.References {
+			if ref.PromptOnly {
+				if ref.Revision != "" {
+					pin := referencetemplates.AssetRef{
+						AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: ref.Slot,
+					}
+					if _, _, err := resolveStylingCatalogPin(ctx, meta.AssetSurface, pin, true); err != nil {
+						if pin.Usage == "style" {
+							pin.Usage = "lighting"
+							if _, _, fallbackErr := resolveStylingCatalogPin(ctx, meta.AssetSurface, pin, true); fallbackErr != nil {
+								failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+								return false
+							}
+						} else {
+							failGenerationBeforeDispatch(ctx, task, "参考材料不可用或已失效，任务未开始")
+							return false
+						}
+					}
+				}
+				continue
+			}
 			if ref.Revision != "" {
-				pins[len(meta.SubjectImages)+i] = queuedPin{
+				pins[len(meta.SubjectImages)+visualRefCount] = queuedPin{
 					ref: referencetemplates.AssetRef{
 						AssetID: ref.TemplateID, Revision: ref.Revision, Variant: ref.Variant, Usage: ref.Slot,
 					},
@@ -554,6 +614,7 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 					allowAppFallback: true,
 				}
 			}
+			visualRefCount++
 		}
 	}
 
@@ -566,7 +627,7 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 		if !ok {
 			return false, fmt.Errorf("%s must be a JSON array", field)
 		}
-		if len(pins) > 0 && len(items) != len(meta.SubjectImages)+len(meta.References) {
+		if len(pins) > 0 && len(items) != len(meta.SubjectImages)+visualRefCount {
 			return false, fmt.Errorf("queued asset pins do not match images")
 		}
 		expanded := make([]string, len(items))
@@ -585,6 +646,11 @@ func prepareInfluencerStylingDispatch(ctx context.Context, c *gin.Context, task 
 					return false, fmt.Errorf("queued asset URL does not match pin")
 				}
 				resolved, pinnedURL, err := resolveStylingCatalogPin(ctx, meta.AssetSurface, pin.ref, pin.allowAppFallback)
+				if err != nil && pin.ref.Usage == "style" {
+					fallbackPin := pin.ref
+					fallbackPin.Usage = "lighting"
+					resolved, pinnedURL, err = resolveStylingCatalogPin(ctx, meta.AssetSurface, fallbackPin, pin.allowAppFallback)
+				}
 				if err != nil {
 					return false, err
 				}

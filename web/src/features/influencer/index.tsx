@@ -37,14 +37,18 @@ import {
   deletePublishedPreset,
   fetchInfluencerOptions,
   fetchInfluencerTasks,
+  fetchExploreCatalog,
+  fetchExploreFeed,
   fetchPricing,
   fetchPublishedPresets,
   fetchTaxonomy,
+  fetchStylingQuickPicks,
   fetchUserGroups,
   publishInfluencerPreset,
   type MultiViewSubmitBody,
 } from './api'
 import { BuilderPanel } from './components/builder-panel'
+import { BuilderReferencePicker } from './components/builder-reference-picker'
 import { CharacterModeSwitch } from './components/character-mode-switch'
 import { CharacterPickerPanel } from './components/character-picker-panel'
 import { ExploreHero } from './components/explore-hero'
@@ -155,7 +159,11 @@ import {
 import { rollableCount } from './lib/randomize'
 import { referenceVideoCandidate } from './lib/reference-candidates'
 import { readSource, writeSource } from './lib/source'
-import { MAX_STYLING_SUBJECTS, resolveStylingRoute } from './lib/styling'
+import {
+  MAX_STYLING_SUBJECTS,
+  resolveQuickPickTitle,
+  resolveStylingRoute,
+} from './lib/styling'
 import {
   buildMotionSubmitPayload,
   parseStoredMotionPayload,
@@ -203,7 +211,7 @@ function resolveAbsoluteHttpMediaUrl(rawUrl: string | null): string | null {
 }
 
 export function InfluencerWorkbench() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const search = useSearch({ strict: false }) as { recreate?: string }
   const queryClient = useQueryClient()
   // 灵感库的发布/下架是管理员特权；未登录或资料未就绪时按普通用户处理。
@@ -259,6 +267,13 @@ export function InfluencerWorkbench() {
     queryFn: fetchTaxonomy,
     initialData: cachedTaxonomy ?? undefined,
     initialDataUpdatedAt: 0,
+  })
+  const stylingQuickPicksQ = useQuery({
+    queryKey: ['influencer', 'styling-quick-picks', 'web', accountId ?? 'guest'],
+    queryFn: ({ signal }) => fetchStylingQuickPicks('web', signal),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const pricingQ = useQuery({
     queryKey: ['influencer', 'pricing', accountId],
@@ -390,7 +405,17 @@ export function InfluencerWorkbench() {
   const taxonomy = taxonomyQ.data?.taxonomy ?? null
   const stylingTaxonomy = taxonomyQ.data?.styling
   const builder = useBuilder(taxonomy)
-  const styling = useStyling(stylingTaxonomy)
+  const uiLang = i18n.resolvedLanguage || i18n.language || 'en'
+  const resolvePickTitle = useCallback(
+    (pick: Parameters<typeof resolveQuickPickTitle>[0]) =>
+      resolveQuickPickTitle(pick, t, uiLang),
+    [t, uiLang]
+  )
+  const styling = useStyling(
+    stylingTaxonomy,
+    stylingQuickPicksQ.data?.slots,
+    resolvePickTitle
+  )
   const resetBuilder = builder.reset
   const setImageModel = builder.setModel
   const currentImageModel = builder.state.model
@@ -569,6 +594,7 @@ export function InfluencerWorkbench() {
   const assetsRef = useRef<HTMLElement>(null)
   const upscaleAssetsRef = useRef<HTMLElement>(null)
   const stylingAssetsRef = useRef<HTMLDivElement>(null)
+  const [builderPickerOpen, setBuilderPickerOpen] = useState(false)
 
   const onSourceChange = useCallback((next: InfluencerSource) => {
     setSource(next)
@@ -580,8 +606,35 @@ export function InfluencerWorkbench() {
     writeExploreTab(next)
   }, [])
 
-  const motionPresets = useMemo(() => motionExplorePresets(), [])
-  const trendPresets = useMemo(() => communityTrendPresets(), [])
+  const liveExploreCatalogQ = useQuery({
+    queryKey: ['influencer-explore-catalog-web'],
+    queryFn: ({ signal }) => fetchExploreCatalog(signal),
+    staleTime: 5 * 60_000,
+    enabled: exploreTab === 'presets',
+    retry: 1,
+  })
+  const liveExploreFeedQ = useQuery({
+    queryKey: ['influencer-explore-feed-web'],
+    queryFn: ({ signal }) => fetchExploreFeed({ pageSize: 40 }, signal),
+    staleTime: 5 * 60_000,
+    enabled: exploreTab === 'trends',
+    retry: 1,
+  })
+
+  const motionPresets = useMemo(
+    () =>
+      liveExploreCatalogQ.data && liveExploreCatalogQ.data.presets.length > 0
+        ? liveExploreCatalogQ.data.presets
+        : motionExplorePresets(),
+    [liveExploreCatalogQ.data]
+  )
+  const trendPresets = useMemo(
+    () =>
+      liveExploreFeedQ.data && liveExploreFeedQ.data.items.length > 0
+        ? liveExploreFeedQ.data.items
+        : communityTrendPresets(),
+    [liveExploreFeedQ.data]
+  )
 
   const presets = useMemo(() => usablePresets(taxonomy), [taxonomy])
   // 自制条目排在静态竞品预设之前：管理员刚发布的形象应当第一眼可见。
@@ -1095,6 +1148,29 @@ export function InfluencerWorkbench() {
       }
     },
     [motion, workbenchMode, t]
+  )
+
+  const onSelectVideoTemplate = useCallback(
+    async (preset: MotionExplorePreset) => {
+      const applyId = ++motionApplyRequest.current
+      applyingCatalogMotion.current = true
+      try {
+        const accepted = await motion.setRemoteVideo(
+          preset.referenceVideoUrl ?? preset.videoUrl,
+          preset.title,
+          preset.videoUrl,
+          motion.mode,
+          preset.videoMetadata
+        )
+        if (!accepted || applyId !== motionApplyRequest.current) return
+        toast.success(t('Motion preset applied to the sidebar'))
+      } finally {
+        if (applyId === motionApplyRequest.current) {
+          applyingCatalogMotion.current = false
+        }
+      }
+    },
+    [motion, t]
   )
 
   const turnToMotionDisabledReason = (task: TaskRecord): string | undefined => {
@@ -1673,6 +1749,10 @@ export function InfluencerWorkbench() {
       uploading={builder.imageUploading}
       onPreviewImage={onPreviewImage}
       onBeforePick={beforeReferencePick}
+      onOpenPicker={() => {
+        if (!beforeReferencePick()) return
+        setBuilderPickerOpen(true)
+      }}
       onPick={(file) => {
         if (!referenceBusy) void builder.pickImage(file)
       }}
@@ -1763,6 +1843,7 @@ export function InfluencerWorkbench() {
   const stylingControls = (
     <StylingPanel
       taxonomy={stylingTaxonomy}
+      quickPicks={stylingQuickPicksQ.data?.slots}
       state={styling.state}
       locks={styling.locks}
       assetsRef={stylingAssetsRef}
@@ -1775,6 +1856,18 @@ export function InfluencerWorkbench() {
         void stylingUploader.pickFiles(files)
       }}
       onClearSubjects={styling.clearSubjectImages}
+      onPickQuickTemplate={(slot, pick) => {
+        styling.setReference(slot, {
+          slot,
+          url: pick.url,
+          thumbUrl: pick.thumb_url,
+          template_id: pick.id,
+          revision: pick.revision,
+          variant: pick.variant,
+          title: resolvePickTitle(pick),
+          prompt_only: pick.prompt_only,
+        })
+      }}
       onActivatePinnedReference={styling.activatePinnedReference}
       onClearReference={(slot) => styling.setReference(slot, null)}
       onPreviewImage={onPreviewImage}
@@ -2058,6 +2151,32 @@ export function InfluencerWorkbench() {
           </div>
         </section>
 
+        {workbenchMode === 'image' && imageSubMode === 'design' ? (
+          <BuilderReferencePicker
+            open={builderPickerOpen}
+            anchorRef={builderRef}
+            selectedUrl={builder.state.imageUrl || undefined}
+            uploadedCharacters={uploadLibrary.images.map((item) => ({
+              url: item.url,
+              fileName: item.fileName,
+            }))}
+            historyItems={historyQ.items}
+            busy={referenceBusy}
+            hasMore={historyQ.hasMore}
+            isFetchingMore={historyQ.isFetchingMore}
+            loadMoreFailed={historyQ.loadMoreFailed}
+            onLoadMore={historyQ.loadMore}
+            onClose={() => setBuilderPickerOpen(false)}
+            onUploadFile={(file) => {
+              if (!referenceBusy) void builder.pickImage(file)
+            }}
+            onSelectUrl={(url) => {
+              if (!referenceBusy) builder.setImageUrl(url)
+            }}
+            onPreviewImage={onPreviewImage}
+          />
+        ) : null}
+
         {workbenchMode === 'image' && imageSubMode === 'styling' ? (
           <StylingReferencePicker
             target={stylingPickerTarget}
@@ -2095,6 +2214,7 @@ export function InfluencerWorkbench() {
                 revision: selection.revision,
                 variant: selection.variant,
                 url: selection.url,
+                thumbUrl: selection.thumbUrl,
                 title: selection.title,
               })
             }
@@ -2130,6 +2250,7 @@ export function InfluencerWorkbench() {
             onDismissUpload={motion.dismissCharacterUpload}
             onToggleUrl={motion.toggleCharacter}
             onPreviewImage={onPreviewImage}
+            enableCloudTemplates
           />
         )}
         {workbenchMode === 'video' && (
@@ -2137,6 +2258,8 @@ export function InfluencerWorkbench() {
             anchorRef={assetsRef}
             open={motion.videoPickerOpen}
             onClose={motion.closeVideoPicker}
+            enableCloudTemplates
+            onSelectTemplateVideo={onSelectVideoTemplate}
             historyItems={historyQ.items.filter(
               (task) =>
                 !hiddenIds.has(task.task_id) &&

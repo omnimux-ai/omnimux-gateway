@@ -429,6 +429,11 @@ func migrateDB() error {
 		&AppOnboardingGrant{},
 		&AppBenefitCounter{},
 		&AppWebhookEvent{},
+		// fork: app-referral — isolated mobile referral campaigns, codes, bindings & identity claims
+		&AppReferralCampaign{},
+		&AppReferralCode{},
+		&AppReferralBinding{},
+		&AppReferralIdentityClaim{},
 		// fork: influencer-rec-m4 — cross-DB recommendation features, profiles, favorites, events, attributions, editorial campaigns.
 		&InfluencerTemplateFeature{},
 		&InfluencerUserProfile{},

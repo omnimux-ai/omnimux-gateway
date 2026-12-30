@@ -52,6 +52,8 @@ import { Route as ToolsIndexRouteImport } from './routes/tools/index'
 import { Route as ToolsAiImageGeneratorRouteImport } from './routes/tools/ai-image-generator'
 import { Route as ToolsSyntheticPerformerTaggerRouteImport } from './routes/tools/synthetic-performer-tagger'
 import { Route as ToolsTiktokPhotoDownloaderRouteImport } from './routes/tools/tiktok-photo-downloader'
+import { Route as ToolsTiktokProfilePictureDownloaderRouteImport } from './routes/tools/tiktok-profile-picture-downloader'
+import { Route as ToolsTiktokSafeZoneCheckerRouteImport } from './routes/tools/tiktok-safe-zone-checker'
 import { Route as ToolsTiktokTranscriptGeneratorRouteImport } from './routes/tools/tiktok-transcript-generator'
 import { Route as ToolsTiktokVideoDownloaderRouteImport } from './routes/tools/tiktok-video-downloader'
 import { Route as ToolsVirtualTryOnRouteImport } from './routes/tools/virtual-try-on'
@@ -90,6 +92,8 @@ import { Route as EsToolsIndexRouteImport } from './routes/es/tools/index'
 import { Route as EsToolsAiImageGeneratorRouteImport } from './routes/es/tools/ai-image-generator'
 import { Route as EsToolsSyntheticPerformerTaggerRouteImport } from './routes/es/tools/synthetic-performer-tagger'
 import { Route as EsToolsTiktokPhotoDownloaderRouteImport } from './routes/es/tools/tiktok-photo-downloader'
+import { Route as EsToolsTiktokProfilePictureDownloaderRouteImport } from './routes/es/tools/tiktok-profile-picture-downloader'
+import { Route as EsToolsTiktokSafeZoneCheckerRouteImport } from './routes/es/tools/tiktok-safe-zone-checker'
 import { Route as EsToolsTiktokTranscriptGeneratorRouteImport } from './routes/es/tools/tiktok-transcript-generator'
 import { Route as EsToolsTiktokVideoDownloaderRouteImport } from './routes/es/tools/tiktok-video-downloader'
 import { Route as EsToolsVirtualTryOnRouteImport } from './routes/es/tools/virtual-try-on'
@@ -100,6 +104,8 @@ import { Route as IdToolsIndexRouteImport } from './routes/id/tools/index'
 import { Route as IdToolsAiImageGeneratorRouteImport } from './routes/id/tools/ai-image-generator'
 import { Route as IdToolsSyntheticPerformerTaggerRouteImport } from './routes/id/tools/synthetic-performer-tagger'
 import { Route as IdToolsTiktokPhotoDownloaderRouteImport } from './routes/id/tools/tiktok-photo-downloader'
+import { Route as IdToolsTiktokProfilePictureDownloaderRouteImport } from './routes/id/tools/tiktok-profile-picture-downloader'
+import { Route as IdToolsTiktokSafeZoneCheckerRouteImport } from './routes/id/tools/tiktok-safe-zone-checker'
 import { Route as IdToolsTiktokTranscriptGeneratorRouteImport } from './routes/id/tools/tiktok-transcript-generator'
 import { Route as IdToolsTiktokVideoDownloaderRouteImport } from './routes/id/tools/tiktok-video-downloader'
 import { Route as IdToolsVirtualTryOnRouteImport } from './routes/id/tools/virtual-try-on'
@@ -111,6 +117,8 @@ import { Route as JaToolsIndexRouteImport } from './routes/ja/tools/index'
 import { Route as JaToolsAiImageGeneratorRouteImport } from './routes/ja/tools/ai-image-generator'
 import { Route as JaToolsSyntheticPerformerTaggerRouteImport } from './routes/ja/tools/synthetic-performer-tagger'
 import { Route as JaToolsTiktokPhotoDownloaderRouteImport } from './routes/ja/tools/tiktok-photo-downloader'
+import { Route as JaToolsTiktokProfilePictureDownloaderRouteImport } from './routes/ja/tools/tiktok-profile-picture-downloader'
+import { Route as JaToolsTiktokSafeZoneCheckerRouteImport } from './routes/ja/tools/tiktok-safe-zone-checker'
 import { Route as JaToolsTiktokTranscriptGeneratorRouteImport } from './routes/ja/tools/tiktok-transcript-generator'
 import { Route as JaToolsTiktokVideoDownloaderRouteImport } from './routes/ja/tools/tiktok-video-downloader'
 import { Route as JaToolsVirtualTryOnRouteImport } from './routes/ja/tools/virtual-try-on'
@@ -122,6 +130,8 @@ import { Route as ZhTwToolsIndexRouteImport } from './routes/zh-tw/tools/index'
 import { Route as ZhTwToolsAiImageGeneratorRouteImport } from './routes/zh-tw/tools/ai-image-generator'
 import { Route as ZhTwToolsSyntheticPerformerTaggerRouteImport } from './routes/zh-tw/tools/synthetic-performer-tagger'
 import { Route as ZhTwToolsTiktokPhotoDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-photo-downloader'
+import { Route as ZhTwToolsTiktokProfilePictureDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-profile-picture-downloader'
+import { Route as ZhTwToolsTiktokSafeZoneCheckerRouteImport } from './routes/zh-tw/tools/tiktok-safe-zone-checker'
 import { Route as ZhTwToolsTiktokTranscriptGeneratorRouteImport } from './routes/zh-tw/tools/tiktok-transcript-generator'
 import { Route as ZhTwToolsTiktokVideoDownloaderRouteImport } from './routes/zh-tw/tools/tiktok-video-downloader'
 import { Route as ZhTwToolsVirtualTryOnRouteImport } from './routes/zh-tw/tools/virtual-try-on'
@@ -132,6 +142,8 @@ import { Route as ZhToolsIndexRouteImport } from './routes/zh/tools/index'
 import { Route as ZhToolsAiImageGeneratorRouteImport } from './routes/zh/tools/ai-image-generator'
 import { Route as ZhToolsSyntheticPerformerTaggerRouteImport } from './routes/zh/tools/synthetic-performer-tagger'
 import { Route as ZhToolsTiktokPhotoDownloaderRouteImport } from './routes/zh/tools/tiktok-photo-downloader'
+import { Route as ZhToolsTiktokProfilePictureDownloaderRouteImport } from './routes/zh/tools/tiktok-profile-picture-downloader'
+import { Route as ZhToolsTiktokSafeZoneCheckerRouteImport } from './routes/zh/tools/tiktok-safe-zone-checker'
 import { Route as ZhToolsTiktokTranscriptGeneratorRouteImport } from './routes/zh/tools/tiktok-transcript-generator'
 import { Route as ZhToolsTiktokVideoDownloaderRouteImport } from './routes/zh/tools/tiktok-video-downloader'
 import { Route as ZhToolsVirtualTryOnRouteImport } from './routes/zh/tools/virtual-try-on'
@@ -369,6 +381,18 @@ const ToolsTiktokPhotoDownloaderRoute =
     path: '/tools/tiktok-photo-downloader',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ToolsTiktokProfilePictureDownloaderRoute =
+  ToolsTiktokProfilePictureDownloaderRouteImport.update({
+    id: '/tools/tiktok-profile-picture-downloader',
+    path: '/tools/tiktok-profile-picture-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ToolsTiktokSafeZoneCheckerRoute =
+  ToolsTiktokSafeZoneCheckerRouteImport.update({
+    id: '/tools/tiktok-safe-zone-checker',
+    path: '/tools/tiktok-safe-zone-checker',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ToolsTiktokTranscriptGeneratorRoute =
   ToolsTiktokTranscriptGeneratorRouteImport.update({
     id: '/tools/tiktok-transcript-generator',
@@ -587,6 +611,18 @@ const EsToolsTiktokPhotoDownloaderRoute =
     path: '/es/tools/tiktok-photo-downloader',
     getParentRoute: () => rootRouteImport,
   } as any)
+const EsToolsTiktokProfilePictureDownloaderRoute =
+  EsToolsTiktokProfilePictureDownloaderRouteImport.update({
+    id: '/es/tools/tiktok-profile-picture-downloader',
+    path: '/es/tools/tiktok-profile-picture-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EsToolsTiktokSafeZoneCheckerRoute =
+  EsToolsTiktokSafeZoneCheckerRouteImport.update({
+    id: '/es/tools/tiktok-safe-zone-checker',
+    path: '/es/tools/tiktok-safe-zone-checker',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const EsToolsTiktokTranscriptGeneratorRoute =
   EsToolsTiktokTranscriptGeneratorRouteImport.update({
     id: '/es/tools/tiktok-transcript-generator',
@@ -639,6 +675,18 @@ const IdToolsTiktokPhotoDownloaderRoute =
   IdToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/id/tools/tiktok-photo-downloader',
     path: '/id/tools/tiktok-photo-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const IdToolsTiktokProfilePictureDownloaderRoute =
+  IdToolsTiktokProfilePictureDownloaderRouteImport.update({
+    id: '/id/tools/tiktok-profile-picture-downloader',
+    path: '/id/tools/tiktok-profile-picture-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const IdToolsTiktokSafeZoneCheckerRoute =
+  IdToolsTiktokSafeZoneCheckerRouteImport.update({
+    id: '/id/tools/tiktok-safe-zone-checker',
+    path: '/id/tools/tiktok-safe-zone-checker',
     getParentRoute: () => rootRouteImport,
   } as any)
 const IdToolsTiktokTranscriptGeneratorRoute =
@@ -701,6 +749,18 @@ const JaToolsTiktokPhotoDownloaderRoute =
     path: '/ja/tools/tiktok-photo-downloader',
     getParentRoute: () => rootRouteImport,
   } as any)
+const JaToolsTiktokProfilePictureDownloaderRoute =
+  JaToolsTiktokProfilePictureDownloaderRouteImport.update({
+    id: '/ja/tools/tiktok-profile-picture-downloader',
+    path: '/ja/tools/tiktok-profile-picture-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const JaToolsTiktokSafeZoneCheckerRoute =
+  JaToolsTiktokSafeZoneCheckerRouteImport.update({
+    id: '/ja/tools/tiktok-safe-zone-checker',
+    path: '/ja/tools/tiktok-safe-zone-checker',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const JaToolsTiktokTranscriptGeneratorRoute =
   JaToolsTiktokTranscriptGeneratorRouteImport.update({
     id: '/ja/tools/tiktok-transcript-generator',
@@ -761,6 +821,18 @@ const ZhTwToolsTiktokPhotoDownloaderRoute =
     path: '/zh-tw/tools/tiktok-photo-downloader',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ZhTwToolsTiktokProfilePictureDownloaderRoute =
+  ZhTwToolsTiktokProfilePictureDownloaderRouteImport.update({
+    id: '/zh-tw/tools/tiktok-profile-picture-downloader',
+    path: '/zh-tw/tools/tiktok-profile-picture-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ZhTwToolsTiktokSafeZoneCheckerRoute =
+  ZhTwToolsTiktokSafeZoneCheckerRouteImport.update({
+    id: '/zh-tw/tools/tiktok-safe-zone-checker',
+    path: '/zh-tw/tools/tiktok-safe-zone-checker',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ZhTwToolsTiktokTranscriptGeneratorRoute =
   ZhTwToolsTiktokTranscriptGeneratorRouteImport.update({
     id: '/zh-tw/tools/tiktok-transcript-generator',
@@ -813,6 +885,18 @@ const ZhToolsTiktokPhotoDownloaderRoute =
   ZhToolsTiktokPhotoDownloaderRouteImport.update({
     id: '/zh/tools/tiktok-photo-downloader',
     path: '/zh/tools/tiktok-photo-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ZhToolsTiktokProfilePictureDownloaderRoute =
+  ZhToolsTiktokProfilePictureDownloaderRouteImport.update({
+    id: '/zh/tools/tiktok-profile-picture-downloader',
+    path: '/zh/tools/tiktok-profile-picture-downloader',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ZhToolsTiktokSafeZoneCheckerRoute =
+  ZhToolsTiktokSafeZoneCheckerRouteImport.update({
+    id: '/zh/tools/tiktok-safe-zone-checker',
+    path: '/zh/tools/tiktok-safe-zone-checker',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ZhToolsTiktokTranscriptGeneratorRoute =
@@ -960,6 +1044,8 @@ export interface FileRoutesByFullPath {
   '/tools/ai-image-generator': typeof ToolsAiImageGeneratorRoute
   '/tools/synthetic-performer-tagger': typeof ToolsSyntheticPerformerTaggerRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
+  '/tools/tiktok-profile-picture-downloader': typeof ToolsTiktokProfilePictureDownloaderRoute
+  '/tools/tiktok-safe-zone-checker': typeof ToolsTiktokSafeZoneCheckerRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
   '/tools/tiktok-video-downloader': typeof ToolsTiktokVideoDownloaderRoute
   '/tools/virtual-try-on': typeof ToolsVirtualTryOnRoute
@@ -988,12 +1074,16 @@ export interface FileRoutesByFullPath {
   '/es/tools/ai-image-generator': typeof EsToolsAiImageGeneratorRoute
   '/es/tools/synthetic-performer-tagger': typeof EsToolsSyntheticPerformerTaggerRoute
   '/es/tools/tiktok-photo-downloader': typeof EsToolsTiktokPhotoDownloaderRoute
+  '/es/tools/tiktok-profile-picture-downloader': typeof EsToolsTiktokProfilePictureDownloaderRoute
+  '/es/tools/tiktok-safe-zone-checker': typeof EsToolsTiktokSafeZoneCheckerRoute
   '/es/tools/tiktok-transcript-generator': typeof EsToolsTiktokTranscriptGeneratorRoute
   '/es/tools/tiktok-video-downloader': typeof EsToolsTiktokVideoDownloaderRoute
   '/es/tools/virtual-try-on': typeof EsToolsVirtualTryOnRoute
   '/id/tools/ai-image-generator': typeof IdToolsAiImageGeneratorRoute
   '/id/tools/synthetic-performer-tagger': typeof IdToolsSyntheticPerformerTaggerRoute
   '/id/tools/tiktok-photo-downloader': typeof IdToolsTiktokPhotoDownloaderRoute
+  '/id/tools/tiktok-profile-picture-downloader': typeof IdToolsTiktokProfilePictureDownloaderRoute
+  '/id/tools/tiktok-safe-zone-checker': typeof IdToolsTiktokSafeZoneCheckerRoute
   '/id/tools/tiktok-transcript-generator': typeof IdToolsTiktokTranscriptGeneratorRoute
   '/id/tools/tiktok-video-downloader': typeof IdToolsTiktokVideoDownloaderRoute
   '/id/tools/virtual-try-on': typeof IdToolsVirtualTryOnRoute
@@ -1001,18 +1091,24 @@ export interface FileRoutesByFullPath {
   '/ja/tools/ai-image-generator': typeof JaToolsAiImageGeneratorRoute
   '/ja/tools/synthetic-performer-tagger': typeof JaToolsSyntheticPerformerTaggerRoute
   '/ja/tools/tiktok-photo-downloader': typeof JaToolsTiktokPhotoDownloaderRoute
+  '/ja/tools/tiktok-profile-picture-downloader': typeof JaToolsTiktokProfilePictureDownloaderRoute
+  '/ja/tools/tiktok-safe-zone-checker': typeof JaToolsTiktokSafeZoneCheckerRoute
   '/ja/tools/tiktok-transcript-generator': typeof JaToolsTiktokTranscriptGeneratorRoute
   '/ja/tools/tiktok-video-downloader': typeof JaToolsTiktokVideoDownloaderRoute
   '/ja/tools/virtual-try-on': typeof JaToolsVirtualTryOnRoute
   '/zh-tw/tools/ai-image-generator': typeof ZhTwToolsAiImageGeneratorRoute
   '/zh-tw/tools/synthetic-performer-tagger': typeof ZhTwToolsSyntheticPerformerTaggerRoute
   '/zh-tw/tools/tiktok-photo-downloader': typeof ZhTwToolsTiktokPhotoDownloaderRoute
+  '/zh-tw/tools/tiktok-profile-picture-downloader': typeof ZhTwToolsTiktokProfilePictureDownloaderRoute
+  '/zh-tw/tools/tiktok-safe-zone-checker': typeof ZhTwToolsTiktokSafeZoneCheckerRoute
   '/zh-tw/tools/tiktok-transcript-generator': typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   '/zh-tw/tools/tiktok-video-downloader': typeof ZhTwToolsTiktokVideoDownloaderRoute
   '/zh-tw/tools/virtual-try-on': typeof ZhTwToolsVirtualTryOnRoute
   '/zh/tools/ai-image-generator': typeof ZhToolsAiImageGeneratorRoute
   '/zh/tools/synthetic-performer-tagger': typeof ZhToolsSyntheticPerformerTaggerRoute
   '/zh/tools/tiktok-photo-downloader': typeof ZhToolsTiktokPhotoDownloaderRoute
+  '/zh/tools/tiktok-profile-picture-downloader': typeof ZhToolsTiktokProfilePictureDownloaderRoute
+  '/zh/tools/tiktok-safe-zone-checker': typeof ZhToolsTiktokSafeZoneCheckerRoute
   '/zh/tools/tiktok-transcript-generator': typeof ZhToolsTiktokTranscriptGeneratorRoute
   '/zh/tools/tiktok-video-downloader': typeof ZhToolsTiktokVideoDownloaderRoute
   '/zh/tools/virtual-try-on': typeof ZhToolsVirtualTryOnRoute
@@ -1100,6 +1196,8 @@ export interface FileRoutesByTo {
   '/tools/ai-image-generator': typeof ToolsAiImageGeneratorRoute
   '/tools/synthetic-performer-tagger': typeof ToolsSyntheticPerformerTaggerRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
+  '/tools/tiktok-profile-picture-downloader': typeof ToolsTiktokProfilePictureDownloaderRoute
+  '/tools/tiktok-safe-zone-checker': typeof ToolsTiktokSafeZoneCheckerRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
   '/tools/tiktok-video-downloader': typeof ToolsTiktokVideoDownloaderRoute
   '/tools/virtual-try-on': typeof ToolsVirtualTryOnRoute
@@ -1128,12 +1226,16 @@ export interface FileRoutesByTo {
   '/es/tools/ai-image-generator': typeof EsToolsAiImageGeneratorRoute
   '/es/tools/synthetic-performer-tagger': typeof EsToolsSyntheticPerformerTaggerRoute
   '/es/tools/tiktok-photo-downloader': typeof EsToolsTiktokPhotoDownloaderRoute
+  '/es/tools/tiktok-profile-picture-downloader': typeof EsToolsTiktokProfilePictureDownloaderRoute
+  '/es/tools/tiktok-safe-zone-checker': typeof EsToolsTiktokSafeZoneCheckerRoute
   '/es/tools/tiktok-transcript-generator': typeof EsToolsTiktokTranscriptGeneratorRoute
   '/es/tools/tiktok-video-downloader': typeof EsToolsTiktokVideoDownloaderRoute
   '/es/tools/virtual-try-on': typeof EsToolsVirtualTryOnRoute
   '/id/tools/ai-image-generator': typeof IdToolsAiImageGeneratorRoute
   '/id/tools/synthetic-performer-tagger': typeof IdToolsSyntheticPerformerTaggerRoute
   '/id/tools/tiktok-photo-downloader': typeof IdToolsTiktokPhotoDownloaderRoute
+  '/id/tools/tiktok-profile-picture-downloader': typeof IdToolsTiktokProfilePictureDownloaderRoute
+  '/id/tools/tiktok-safe-zone-checker': typeof IdToolsTiktokSafeZoneCheckerRoute
   '/id/tools/tiktok-transcript-generator': typeof IdToolsTiktokTranscriptGeneratorRoute
   '/id/tools/tiktok-video-downloader': typeof IdToolsTiktokVideoDownloaderRoute
   '/id/tools/virtual-try-on': typeof IdToolsVirtualTryOnRoute
@@ -1141,18 +1243,24 @@ export interface FileRoutesByTo {
   '/ja/tools/ai-image-generator': typeof JaToolsAiImageGeneratorRoute
   '/ja/tools/synthetic-performer-tagger': typeof JaToolsSyntheticPerformerTaggerRoute
   '/ja/tools/tiktok-photo-downloader': typeof JaToolsTiktokPhotoDownloaderRoute
+  '/ja/tools/tiktok-profile-picture-downloader': typeof JaToolsTiktokProfilePictureDownloaderRoute
+  '/ja/tools/tiktok-safe-zone-checker': typeof JaToolsTiktokSafeZoneCheckerRoute
   '/ja/tools/tiktok-transcript-generator': typeof JaToolsTiktokTranscriptGeneratorRoute
   '/ja/tools/tiktok-video-downloader': typeof JaToolsTiktokVideoDownloaderRoute
   '/ja/tools/virtual-try-on': typeof JaToolsVirtualTryOnRoute
   '/zh-tw/tools/ai-image-generator': typeof ZhTwToolsAiImageGeneratorRoute
   '/zh-tw/tools/synthetic-performer-tagger': typeof ZhTwToolsSyntheticPerformerTaggerRoute
   '/zh-tw/tools/tiktok-photo-downloader': typeof ZhTwToolsTiktokPhotoDownloaderRoute
+  '/zh-tw/tools/tiktok-profile-picture-downloader': typeof ZhTwToolsTiktokProfilePictureDownloaderRoute
+  '/zh-tw/tools/tiktok-safe-zone-checker': typeof ZhTwToolsTiktokSafeZoneCheckerRoute
   '/zh-tw/tools/tiktok-transcript-generator': typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   '/zh-tw/tools/tiktok-video-downloader': typeof ZhTwToolsTiktokVideoDownloaderRoute
   '/zh-tw/tools/virtual-try-on': typeof ZhTwToolsVirtualTryOnRoute
   '/zh/tools/ai-image-generator': typeof ZhToolsAiImageGeneratorRoute
   '/zh/tools/synthetic-performer-tagger': typeof ZhToolsSyntheticPerformerTaggerRoute
   '/zh/tools/tiktok-photo-downloader': typeof ZhToolsTiktokPhotoDownloaderRoute
+  '/zh/tools/tiktok-profile-picture-downloader': typeof ZhToolsTiktokProfilePictureDownloaderRoute
+  '/zh/tools/tiktok-safe-zone-checker': typeof ZhToolsTiktokSafeZoneCheckerRoute
   '/zh/tools/tiktok-transcript-generator': typeof ZhToolsTiktokTranscriptGeneratorRoute
   '/zh/tools/tiktok-video-downloader': typeof ZhToolsTiktokVideoDownloaderRoute
   '/zh/tools/virtual-try-on': typeof ZhToolsVirtualTryOnRoute
@@ -1245,6 +1353,8 @@ export interface FileRoutesById {
   '/tools/ai-image-generator': typeof ToolsAiImageGeneratorRoute
   '/tools/synthetic-performer-tagger': typeof ToolsSyntheticPerformerTaggerRoute
   '/tools/tiktok-photo-downloader': typeof ToolsTiktokPhotoDownloaderRoute
+  '/tools/tiktok-profile-picture-downloader': typeof ToolsTiktokProfilePictureDownloaderRoute
+  '/tools/tiktok-safe-zone-checker': typeof ToolsTiktokSafeZoneCheckerRoute
   '/tools/tiktok-transcript-generator': typeof ToolsTiktokTranscriptGeneratorRoute
   '/tools/tiktok-video-downloader': typeof ToolsTiktokVideoDownloaderRoute
   '/tools/virtual-try-on': typeof ToolsVirtualTryOnRoute
@@ -1273,12 +1383,16 @@ export interface FileRoutesById {
   '/es/tools/ai-image-generator': typeof EsToolsAiImageGeneratorRoute
   '/es/tools/synthetic-performer-tagger': typeof EsToolsSyntheticPerformerTaggerRoute
   '/es/tools/tiktok-photo-downloader': typeof EsToolsTiktokPhotoDownloaderRoute
+  '/es/tools/tiktok-profile-picture-downloader': typeof EsToolsTiktokProfilePictureDownloaderRoute
+  '/es/tools/tiktok-safe-zone-checker': typeof EsToolsTiktokSafeZoneCheckerRoute
   '/es/tools/tiktok-transcript-generator': typeof EsToolsTiktokTranscriptGeneratorRoute
   '/es/tools/tiktok-video-downloader': typeof EsToolsTiktokVideoDownloaderRoute
   '/es/tools/virtual-try-on': typeof EsToolsVirtualTryOnRoute
   '/id/tools/ai-image-generator': typeof IdToolsAiImageGeneratorRoute
   '/id/tools/synthetic-performer-tagger': typeof IdToolsSyntheticPerformerTaggerRoute
   '/id/tools/tiktok-photo-downloader': typeof IdToolsTiktokPhotoDownloaderRoute
+  '/id/tools/tiktok-profile-picture-downloader': typeof IdToolsTiktokProfilePictureDownloaderRoute
+  '/id/tools/tiktok-safe-zone-checker': typeof IdToolsTiktokSafeZoneCheckerRoute
   '/id/tools/tiktok-transcript-generator': typeof IdToolsTiktokTranscriptGeneratorRoute
   '/id/tools/tiktok-video-downloader': typeof IdToolsTiktokVideoDownloaderRoute
   '/id/tools/virtual-try-on': typeof IdToolsVirtualTryOnRoute
@@ -1286,18 +1400,24 @@ export interface FileRoutesById {
   '/ja/tools/ai-image-generator': typeof JaToolsAiImageGeneratorRoute
   '/ja/tools/synthetic-performer-tagger': typeof JaToolsSyntheticPerformerTaggerRoute
   '/ja/tools/tiktok-photo-downloader': typeof JaToolsTiktokPhotoDownloaderRoute
+  '/ja/tools/tiktok-profile-picture-downloader': typeof JaToolsTiktokProfilePictureDownloaderRoute
+  '/ja/tools/tiktok-safe-zone-checker': typeof JaToolsTiktokSafeZoneCheckerRoute
   '/ja/tools/tiktok-transcript-generator': typeof JaToolsTiktokTranscriptGeneratorRoute
   '/ja/tools/tiktok-video-downloader': typeof JaToolsTiktokVideoDownloaderRoute
   '/ja/tools/virtual-try-on': typeof JaToolsVirtualTryOnRoute
   '/zh-tw/tools/ai-image-generator': typeof ZhTwToolsAiImageGeneratorRoute
   '/zh-tw/tools/synthetic-performer-tagger': typeof ZhTwToolsSyntheticPerformerTaggerRoute
   '/zh-tw/tools/tiktok-photo-downloader': typeof ZhTwToolsTiktokPhotoDownloaderRoute
+  '/zh-tw/tools/tiktok-profile-picture-downloader': typeof ZhTwToolsTiktokProfilePictureDownloaderRoute
+  '/zh-tw/tools/tiktok-safe-zone-checker': typeof ZhTwToolsTiktokSafeZoneCheckerRoute
   '/zh-tw/tools/tiktok-transcript-generator': typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   '/zh-tw/tools/tiktok-video-downloader': typeof ZhTwToolsTiktokVideoDownloaderRoute
   '/zh-tw/tools/virtual-try-on': typeof ZhTwToolsVirtualTryOnRoute
   '/zh/tools/ai-image-generator': typeof ZhToolsAiImageGeneratorRoute
   '/zh/tools/synthetic-performer-tagger': typeof ZhToolsSyntheticPerformerTaggerRoute
   '/zh/tools/tiktok-photo-downloader': typeof ZhToolsTiktokPhotoDownloaderRoute
+  '/zh/tools/tiktok-profile-picture-downloader': typeof ZhToolsTiktokProfilePictureDownloaderRoute
+  '/zh/tools/tiktok-safe-zone-checker': typeof ZhToolsTiktokSafeZoneCheckerRoute
   '/zh/tools/tiktok-transcript-generator': typeof ZhToolsTiktokTranscriptGeneratorRoute
   '/zh/tools/tiktok-video-downloader': typeof ZhToolsTiktokVideoDownloaderRoute
   '/zh/tools/virtual-try-on': typeof ZhToolsVirtualTryOnRoute
@@ -1389,6 +1509,8 @@ export interface FileRouteTypes {
     | '/tools/ai-image-generator'
     | '/tools/synthetic-performer-tagger'
     | '/tools/tiktok-photo-downloader'
+    | '/tools/tiktok-profile-picture-downloader'
+    | '/tools/tiktok-safe-zone-checker'
     | '/tools/tiktok-transcript-generator'
     | '/tools/tiktok-video-downloader'
     | '/tools/virtual-try-on'
@@ -1417,12 +1539,16 @@ export interface FileRouteTypes {
     | '/es/tools/ai-image-generator'
     | '/es/tools/synthetic-performer-tagger'
     | '/es/tools/tiktok-photo-downloader'
+    | '/es/tools/tiktok-profile-picture-downloader'
+    | '/es/tools/tiktok-safe-zone-checker'
     | '/es/tools/tiktok-transcript-generator'
     | '/es/tools/tiktok-video-downloader'
     | '/es/tools/virtual-try-on'
     | '/id/tools/ai-image-generator'
     | '/id/tools/synthetic-performer-tagger'
     | '/id/tools/tiktok-photo-downloader'
+    | '/id/tools/tiktok-profile-picture-downloader'
+    | '/id/tools/tiktok-safe-zone-checker'
     | '/id/tools/tiktok-transcript-generator'
     | '/id/tools/tiktok-video-downloader'
     | '/id/tools/virtual-try-on'
@@ -1430,18 +1556,24 @@ export interface FileRouteTypes {
     | '/ja/tools/ai-image-generator'
     | '/ja/tools/synthetic-performer-tagger'
     | '/ja/tools/tiktok-photo-downloader'
+    | '/ja/tools/tiktok-profile-picture-downloader'
+    | '/ja/tools/tiktok-safe-zone-checker'
     | '/ja/tools/tiktok-transcript-generator'
     | '/ja/tools/tiktok-video-downloader'
     | '/ja/tools/virtual-try-on'
     | '/zh-tw/tools/ai-image-generator'
     | '/zh-tw/tools/synthetic-performer-tagger'
     | '/zh-tw/tools/tiktok-photo-downloader'
+    | '/zh-tw/tools/tiktok-profile-picture-downloader'
+    | '/zh-tw/tools/tiktok-safe-zone-checker'
     | '/zh-tw/tools/tiktok-transcript-generator'
     | '/zh-tw/tools/tiktok-video-downloader'
     | '/zh-tw/tools/virtual-try-on'
     | '/zh/tools/ai-image-generator'
     | '/zh/tools/synthetic-performer-tagger'
     | '/zh/tools/tiktok-photo-downloader'
+    | '/zh/tools/tiktok-profile-picture-downloader'
+    | '/zh/tools/tiktok-safe-zone-checker'
     | '/zh/tools/tiktok-transcript-generator'
     | '/zh/tools/tiktok-video-downloader'
     | '/zh/tools/virtual-try-on'
@@ -1529,6 +1661,8 @@ export interface FileRouteTypes {
     | '/tools/ai-image-generator'
     | '/tools/synthetic-performer-tagger'
     | '/tools/tiktok-photo-downloader'
+    | '/tools/tiktok-profile-picture-downloader'
+    | '/tools/tiktok-safe-zone-checker'
     | '/tools/tiktok-transcript-generator'
     | '/tools/tiktok-video-downloader'
     | '/tools/virtual-try-on'
@@ -1557,12 +1691,16 @@ export interface FileRouteTypes {
     | '/es/tools/ai-image-generator'
     | '/es/tools/synthetic-performer-tagger'
     | '/es/tools/tiktok-photo-downloader'
+    | '/es/tools/tiktok-profile-picture-downloader'
+    | '/es/tools/tiktok-safe-zone-checker'
     | '/es/tools/tiktok-transcript-generator'
     | '/es/tools/tiktok-video-downloader'
     | '/es/tools/virtual-try-on'
     | '/id/tools/ai-image-generator'
     | '/id/tools/synthetic-performer-tagger'
     | '/id/tools/tiktok-photo-downloader'
+    | '/id/tools/tiktok-profile-picture-downloader'
+    | '/id/tools/tiktok-safe-zone-checker'
     | '/id/tools/tiktok-transcript-generator'
     | '/id/tools/tiktok-video-downloader'
     | '/id/tools/virtual-try-on'
@@ -1570,18 +1708,24 @@ export interface FileRouteTypes {
     | '/ja/tools/ai-image-generator'
     | '/ja/tools/synthetic-performer-tagger'
     | '/ja/tools/tiktok-photo-downloader'
+    | '/ja/tools/tiktok-profile-picture-downloader'
+    | '/ja/tools/tiktok-safe-zone-checker'
     | '/ja/tools/tiktok-transcript-generator'
     | '/ja/tools/tiktok-video-downloader'
     | '/ja/tools/virtual-try-on'
     | '/zh-tw/tools/ai-image-generator'
     | '/zh-tw/tools/synthetic-performer-tagger'
     | '/zh-tw/tools/tiktok-photo-downloader'
+    | '/zh-tw/tools/tiktok-profile-picture-downloader'
+    | '/zh-tw/tools/tiktok-safe-zone-checker'
     | '/zh-tw/tools/tiktok-transcript-generator'
     | '/zh-tw/tools/tiktok-video-downloader'
     | '/zh-tw/tools/virtual-try-on'
     | '/zh/tools/ai-image-generator'
     | '/zh/tools/synthetic-performer-tagger'
     | '/zh/tools/tiktok-photo-downloader'
+    | '/zh/tools/tiktok-profile-picture-downloader'
+    | '/zh/tools/tiktok-safe-zone-checker'
     | '/zh/tools/tiktok-transcript-generator'
     | '/zh/tools/tiktok-video-downloader'
     | '/zh/tools/virtual-try-on'
@@ -1673,6 +1817,8 @@ export interface FileRouteTypes {
     | '/tools/ai-image-generator'
     | '/tools/synthetic-performer-tagger'
     | '/tools/tiktok-photo-downloader'
+    | '/tools/tiktok-profile-picture-downloader'
+    | '/tools/tiktok-safe-zone-checker'
     | '/tools/tiktok-transcript-generator'
     | '/tools/tiktok-video-downloader'
     | '/tools/virtual-try-on'
@@ -1701,12 +1847,16 @@ export interface FileRouteTypes {
     | '/es/tools/ai-image-generator'
     | '/es/tools/synthetic-performer-tagger'
     | '/es/tools/tiktok-photo-downloader'
+    | '/es/tools/tiktok-profile-picture-downloader'
+    | '/es/tools/tiktok-safe-zone-checker'
     | '/es/tools/tiktok-transcript-generator'
     | '/es/tools/tiktok-video-downloader'
     | '/es/tools/virtual-try-on'
     | '/id/tools/ai-image-generator'
     | '/id/tools/synthetic-performer-tagger'
     | '/id/tools/tiktok-photo-downloader'
+    | '/id/tools/tiktok-profile-picture-downloader'
+    | '/id/tools/tiktok-safe-zone-checker'
     | '/id/tools/tiktok-transcript-generator'
     | '/id/tools/tiktok-video-downloader'
     | '/id/tools/virtual-try-on'
@@ -1714,18 +1864,24 @@ export interface FileRouteTypes {
     | '/ja/tools/ai-image-generator'
     | '/ja/tools/synthetic-performer-tagger'
     | '/ja/tools/tiktok-photo-downloader'
+    | '/ja/tools/tiktok-profile-picture-downloader'
+    | '/ja/tools/tiktok-safe-zone-checker'
     | '/ja/tools/tiktok-transcript-generator'
     | '/ja/tools/tiktok-video-downloader'
     | '/ja/tools/virtual-try-on'
     | '/zh-tw/tools/ai-image-generator'
     | '/zh-tw/tools/synthetic-performer-tagger'
     | '/zh-tw/tools/tiktok-photo-downloader'
+    | '/zh-tw/tools/tiktok-profile-picture-downloader'
+    | '/zh-tw/tools/tiktok-safe-zone-checker'
     | '/zh-tw/tools/tiktok-transcript-generator'
     | '/zh-tw/tools/tiktok-video-downloader'
     | '/zh-tw/tools/virtual-try-on'
     | '/zh/tools/ai-image-generator'
     | '/zh/tools/synthetic-performer-tagger'
     | '/zh/tools/tiktok-photo-downloader'
+    | '/zh/tools/tiktok-profile-picture-downloader'
+    | '/zh/tools/tiktok-safe-zone-checker'
     | '/zh/tools/tiktok-transcript-generator'
     | '/zh/tools/tiktok-video-downloader'
     | '/zh/tools/virtual-try-on'
@@ -1808,6 +1964,8 @@ export interface RootRouteChildren {
   ToolsAiImageGeneratorRoute: typeof ToolsAiImageGeneratorRoute
   ToolsSyntheticPerformerTaggerRoute: typeof ToolsSyntheticPerformerTaggerRoute
   ToolsTiktokPhotoDownloaderRoute: typeof ToolsTiktokPhotoDownloaderRoute
+  ToolsTiktokProfilePictureDownloaderRoute: typeof ToolsTiktokProfilePictureDownloaderRoute
+  ToolsTiktokSafeZoneCheckerRoute: typeof ToolsTiktokSafeZoneCheckerRoute
   ToolsTiktokTranscriptGeneratorRoute: typeof ToolsTiktokTranscriptGeneratorRoute
   ToolsTiktokVideoDownloaderRoute: typeof ToolsTiktokVideoDownloaderRoute
   ToolsVirtualTryOnRoute: typeof ToolsVirtualTryOnRoute
@@ -1825,12 +1983,16 @@ export interface RootRouteChildren {
   EsToolsAiImageGeneratorRoute: typeof EsToolsAiImageGeneratorRoute
   EsToolsSyntheticPerformerTaggerRoute: typeof EsToolsSyntheticPerformerTaggerRoute
   EsToolsTiktokPhotoDownloaderRoute: typeof EsToolsTiktokPhotoDownloaderRoute
+  EsToolsTiktokProfilePictureDownloaderRoute: typeof EsToolsTiktokProfilePictureDownloaderRoute
+  EsToolsTiktokSafeZoneCheckerRoute: typeof EsToolsTiktokSafeZoneCheckerRoute
   EsToolsTiktokTranscriptGeneratorRoute: typeof EsToolsTiktokTranscriptGeneratorRoute
   EsToolsTiktokVideoDownloaderRoute: typeof EsToolsTiktokVideoDownloaderRoute
   EsToolsVirtualTryOnRoute: typeof EsToolsVirtualTryOnRoute
   IdToolsAiImageGeneratorRoute: typeof IdToolsAiImageGeneratorRoute
   IdToolsSyntheticPerformerTaggerRoute: typeof IdToolsSyntheticPerformerTaggerRoute
   IdToolsTiktokPhotoDownloaderRoute: typeof IdToolsTiktokPhotoDownloaderRoute
+  IdToolsTiktokProfilePictureDownloaderRoute: typeof IdToolsTiktokProfilePictureDownloaderRoute
+  IdToolsTiktokSafeZoneCheckerRoute: typeof IdToolsTiktokSafeZoneCheckerRoute
   IdToolsTiktokTranscriptGeneratorRoute: typeof IdToolsTiktokTranscriptGeneratorRoute
   IdToolsTiktokVideoDownloaderRoute: typeof IdToolsTiktokVideoDownloaderRoute
   IdToolsVirtualTryOnRoute: typeof IdToolsVirtualTryOnRoute
@@ -1838,18 +2000,24 @@ export interface RootRouteChildren {
   JaToolsAiImageGeneratorRoute: typeof JaToolsAiImageGeneratorRoute
   JaToolsSyntheticPerformerTaggerRoute: typeof JaToolsSyntheticPerformerTaggerRoute
   JaToolsTiktokPhotoDownloaderRoute: typeof JaToolsTiktokPhotoDownloaderRoute
+  JaToolsTiktokProfilePictureDownloaderRoute: typeof JaToolsTiktokProfilePictureDownloaderRoute
+  JaToolsTiktokSafeZoneCheckerRoute: typeof JaToolsTiktokSafeZoneCheckerRoute
   JaToolsTiktokTranscriptGeneratorRoute: typeof JaToolsTiktokTranscriptGeneratorRoute
   JaToolsTiktokVideoDownloaderRoute: typeof JaToolsTiktokVideoDownloaderRoute
   JaToolsVirtualTryOnRoute: typeof JaToolsVirtualTryOnRoute
   ZhTwToolsAiImageGeneratorRoute: typeof ZhTwToolsAiImageGeneratorRoute
   ZhTwToolsSyntheticPerformerTaggerRoute: typeof ZhTwToolsSyntheticPerformerTaggerRoute
   ZhTwToolsTiktokPhotoDownloaderRoute: typeof ZhTwToolsTiktokPhotoDownloaderRoute
+  ZhTwToolsTiktokProfilePictureDownloaderRoute: typeof ZhTwToolsTiktokProfilePictureDownloaderRoute
+  ZhTwToolsTiktokSafeZoneCheckerRoute: typeof ZhTwToolsTiktokSafeZoneCheckerRoute
   ZhTwToolsTiktokTranscriptGeneratorRoute: typeof ZhTwToolsTiktokTranscriptGeneratorRoute
   ZhTwToolsTiktokVideoDownloaderRoute: typeof ZhTwToolsTiktokVideoDownloaderRoute
   ZhTwToolsVirtualTryOnRoute: typeof ZhTwToolsVirtualTryOnRoute
   ZhToolsAiImageGeneratorRoute: typeof ZhToolsAiImageGeneratorRoute
   ZhToolsSyntheticPerformerTaggerRoute: typeof ZhToolsSyntheticPerformerTaggerRoute
   ZhToolsTiktokPhotoDownloaderRoute: typeof ZhToolsTiktokPhotoDownloaderRoute
+  ZhToolsTiktokProfilePictureDownloaderRoute: typeof ZhToolsTiktokProfilePictureDownloaderRoute
+  ZhToolsTiktokSafeZoneCheckerRoute: typeof ZhToolsTiktokSafeZoneCheckerRoute
   ZhToolsTiktokTranscriptGeneratorRoute: typeof ZhToolsTiktokTranscriptGeneratorRoute
   ZhToolsTiktokVideoDownloaderRoute: typeof ZhToolsTiktokVideoDownloaderRoute
   ZhToolsVirtualTryOnRoute: typeof ZhToolsVirtualTryOnRoute
@@ -2179,6 +2347,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ToolsTiktokPhotoDownloaderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tools/tiktok-profile-picture-downloader': {
+      id: '/tools/tiktok-profile-picture-downloader'
+      path: '/tools/tiktok-profile-picture-downloader'
+      fullPath: '/tools/tiktok-profile-picture-downloader'
+      preLoaderRoute: typeof ToolsTiktokProfilePictureDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tools/tiktok-safe-zone-checker': {
+      id: '/tools/tiktok-safe-zone-checker'
+      path: '/tools/tiktok-safe-zone-checker'
+      fullPath: '/tools/tiktok-safe-zone-checker'
+      preLoaderRoute: typeof ToolsTiktokSafeZoneCheckerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tools/tiktok-transcript-generator': {
       id: '/tools/tiktok-transcript-generator'
       path: '/tools/tiktok-transcript-generator'
@@ -2445,6 +2627,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EsToolsTiktokPhotoDownloaderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/es/tools/tiktok-profile-picture-downloader': {
+      id: '/es/tools/tiktok-profile-picture-downloader'
+      path: '/es/tools/tiktok-profile-picture-downloader'
+      fullPath: '/es/tools/tiktok-profile-picture-downloader'
+      preLoaderRoute: typeof EsToolsTiktokProfilePictureDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/es/tools/tiktok-safe-zone-checker': {
+      id: '/es/tools/tiktok-safe-zone-checker'
+      path: '/es/tools/tiktok-safe-zone-checker'
+      fullPath: '/es/tools/tiktok-safe-zone-checker'
+      preLoaderRoute: typeof EsToolsTiktokSafeZoneCheckerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/es/tools/tiktok-transcript-generator': {
       id: '/es/tools/tiktok-transcript-generator'
       path: '/es/tools/tiktok-transcript-generator'
@@ -2513,6 +2709,20 @@ declare module '@tanstack/react-router' {
       path: '/id/tools/tiktok-photo-downloader'
       fullPath: '/id/tools/tiktok-photo-downloader'
       preLoaderRoute: typeof IdToolsTiktokPhotoDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/id/tools/tiktok-profile-picture-downloader': {
+      id: '/id/tools/tiktok-profile-picture-downloader'
+      path: '/id/tools/tiktok-profile-picture-downloader'
+      fullPath: '/id/tools/tiktok-profile-picture-downloader'
+      preLoaderRoute: typeof IdToolsTiktokProfilePictureDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/id/tools/tiktok-safe-zone-checker': {
+      id: '/id/tools/tiktok-safe-zone-checker'
+      path: '/id/tools/tiktok-safe-zone-checker'
+      fullPath: '/id/tools/tiktok-safe-zone-checker'
+      preLoaderRoute: typeof IdToolsTiktokSafeZoneCheckerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/id/tools/tiktok-transcript-generator': {
@@ -2592,6 +2802,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JaToolsTiktokPhotoDownloaderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ja/tools/tiktok-profile-picture-downloader': {
+      id: '/ja/tools/tiktok-profile-picture-downloader'
+      path: '/ja/tools/tiktok-profile-picture-downloader'
+      fullPath: '/ja/tools/tiktok-profile-picture-downloader'
+      preLoaderRoute: typeof JaToolsTiktokProfilePictureDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ja/tools/tiktok-safe-zone-checker': {
+      id: '/ja/tools/tiktok-safe-zone-checker'
+      path: '/ja/tools/tiktok-safe-zone-checker'
+      fullPath: '/ja/tools/tiktok-safe-zone-checker'
+      preLoaderRoute: typeof JaToolsTiktokSafeZoneCheckerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/ja/tools/tiktok-transcript-generator': {
       id: '/ja/tools/tiktok-transcript-generator'
       path: '/ja/tools/tiktok-transcript-generator'
@@ -2669,6 +2893,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ZhTwToolsTiktokPhotoDownloaderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/zh-tw/tools/tiktok-profile-picture-downloader': {
+      id: '/zh-tw/tools/tiktok-profile-picture-downloader'
+      path: '/zh-tw/tools/tiktok-profile-picture-downloader'
+      fullPath: '/zh-tw/tools/tiktok-profile-picture-downloader'
+      preLoaderRoute: typeof ZhTwToolsTiktokProfilePictureDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh-tw/tools/tiktok-safe-zone-checker': {
+      id: '/zh-tw/tools/tiktok-safe-zone-checker'
+      path: '/zh-tw/tools/tiktok-safe-zone-checker'
+      fullPath: '/zh-tw/tools/tiktok-safe-zone-checker'
+      preLoaderRoute: typeof ZhTwToolsTiktokSafeZoneCheckerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/zh-tw/tools/tiktok-transcript-generator': {
       id: '/zh-tw/tools/tiktok-transcript-generator'
       path: '/zh-tw/tools/tiktok-transcript-generator'
@@ -2737,6 +2975,20 @@ declare module '@tanstack/react-router' {
       path: '/zh/tools/tiktok-photo-downloader'
       fullPath: '/zh/tools/tiktok-photo-downloader'
       preLoaderRoute: typeof ZhToolsTiktokPhotoDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh/tools/tiktok-profile-picture-downloader': {
+      id: '/zh/tools/tiktok-profile-picture-downloader'
+      path: '/zh/tools/tiktok-profile-picture-downloader'
+      fullPath: '/zh/tools/tiktok-profile-picture-downloader'
+      preLoaderRoute: typeof ZhToolsTiktokProfilePictureDownloaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zh/tools/tiktok-safe-zone-checker': {
+      id: '/zh/tools/tiktok-safe-zone-checker'
+      path: '/zh/tools/tiktok-safe-zone-checker'
+      fullPath: '/zh/tools/tiktok-safe-zone-checker'
+      preLoaderRoute: typeof ZhToolsTiktokSafeZoneCheckerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/zh/tools/tiktok-transcript-generator': {
@@ -3069,6 +3321,9 @@ const rootRouteChildren: RootRouteChildren = {
   ToolsAiImageGeneratorRoute: ToolsAiImageGeneratorRoute,
   ToolsSyntheticPerformerTaggerRoute: ToolsSyntheticPerformerTaggerRoute,
   ToolsTiktokPhotoDownloaderRoute: ToolsTiktokPhotoDownloaderRoute,
+  ToolsTiktokProfilePictureDownloaderRoute:
+    ToolsTiktokProfilePictureDownloaderRoute,
+  ToolsTiktokSafeZoneCheckerRoute: ToolsTiktokSafeZoneCheckerRoute,
   ToolsTiktokTranscriptGeneratorRoute: ToolsTiktokTranscriptGeneratorRoute,
   ToolsTiktokVideoDownloaderRoute: ToolsTiktokVideoDownloaderRoute,
   ToolsVirtualTryOnRoute: ToolsVirtualTryOnRoute,
@@ -3086,12 +3341,18 @@ const rootRouteChildren: RootRouteChildren = {
   EsToolsAiImageGeneratorRoute: EsToolsAiImageGeneratorRoute,
   EsToolsSyntheticPerformerTaggerRoute: EsToolsSyntheticPerformerTaggerRoute,
   EsToolsTiktokPhotoDownloaderRoute: EsToolsTiktokPhotoDownloaderRoute,
+  EsToolsTiktokProfilePictureDownloaderRoute:
+    EsToolsTiktokProfilePictureDownloaderRoute,
+  EsToolsTiktokSafeZoneCheckerRoute: EsToolsTiktokSafeZoneCheckerRoute,
   EsToolsTiktokTranscriptGeneratorRoute: EsToolsTiktokTranscriptGeneratorRoute,
   EsToolsTiktokVideoDownloaderRoute: EsToolsTiktokVideoDownloaderRoute,
   EsToolsVirtualTryOnRoute: EsToolsVirtualTryOnRoute,
   IdToolsAiImageGeneratorRoute: IdToolsAiImageGeneratorRoute,
   IdToolsSyntheticPerformerTaggerRoute: IdToolsSyntheticPerformerTaggerRoute,
   IdToolsTiktokPhotoDownloaderRoute: IdToolsTiktokPhotoDownloaderRoute,
+  IdToolsTiktokProfilePictureDownloaderRoute:
+    IdToolsTiktokProfilePictureDownloaderRoute,
+  IdToolsTiktokSafeZoneCheckerRoute: IdToolsTiktokSafeZoneCheckerRoute,
   IdToolsTiktokTranscriptGeneratorRoute: IdToolsTiktokTranscriptGeneratorRoute,
   IdToolsTiktokVideoDownloaderRoute: IdToolsTiktokVideoDownloaderRoute,
   IdToolsVirtualTryOnRoute: IdToolsVirtualTryOnRoute,
@@ -3099,6 +3360,9 @@ const rootRouteChildren: RootRouteChildren = {
   JaToolsAiImageGeneratorRoute: JaToolsAiImageGeneratorRoute,
   JaToolsSyntheticPerformerTaggerRoute: JaToolsSyntheticPerformerTaggerRoute,
   JaToolsTiktokPhotoDownloaderRoute: JaToolsTiktokPhotoDownloaderRoute,
+  JaToolsTiktokProfilePictureDownloaderRoute:
+    JaToolsTiktokProfilePictureDownloaderRoute,
+  JaToolsTiktokSafeZoneCheckerRoute: JaToolsTiktokSafeZoneCheckerRoute,
   JaToolsTiktokTranscriptGeneratorRoute: JaToolsTiktokTranscriptGeneratorRoute,
   JaToolsTiktokVideoDownloaderRoute: JaToolsTiktokVideoDownloaderRoute,
   JaToolsVirtualTryOnRoute: JaToolsVirtualTryOnRoute,
@@ -3106,6 +3370,9 @@ const rootRouteChildren: RootRouteChildren = {
   ZhTwToolsSyntheticPerformerTaggerRoute:
     ZhTwToolsSyntheticPerformerTaggerRoute,
   ZhTwToolsTiktokPhotoDownloaderRoute: ZhTwToolsTiktokPhotoDownloaderRoute,
+  ZhTwToolsTiktokProfilePictureDownloaderRoute:
+    ZhTwToolsTiktokProfilePictureDownloaderRoute,
+  ZhTwToolsTiktokSafeZoneCheckerRoute: ZhTwToolsTiktokSafeZoneCheckerRoute,
   ZhTwToolsTiktokTranscriptGeneratorRoute:
     ZhTwToolsTiktokTranscriptGeneratorRoute,
   ZhTwToolsTiktokVideoDownloaderRoute: ZhTwToolsTiktokVideoDownloaderRoute,
@@ -3113,6 +3380,9 @@ const rootRouteChildren: RootRouteChildren = {
   ZhToolsAiImageGeneratorRoute: ZhToolsAiImageGeneratorRoute,
   ZhToolsSyntheticPerformerTaggerRoute: ZhToolsSyntheticPerformerTaggerRoute,
   ZhToolsTiktokPhotoDownloaderRoute: ZhToolsTiktokPhotoDownloaderRoute,
+  ZhToolsTiktokProfilePictureDownloaderRoute:
+    ZhToolsTiktokProfilePictureDownloaderRoute,
+  ZhToolsTiktokSafeZoneCheckerRoute: ZhToolsTiktokSafeZoneCheckerRoute,
   ZhToolsTiktokTranscriptGeneratorRoute: ZhToolsTiktokTranscriptGeneratorRoute,
   ZhToolsTiktokVideoDownloaderRoute: ZhToolsTiktokVideoDownloaderRoute,
   ZhToolsVirtualTryOnRoute: ZhToolsVirtualTryOnRoute,

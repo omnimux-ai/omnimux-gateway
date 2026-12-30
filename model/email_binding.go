@@ -141,6 +141,9 @@ func CompleteEmailBinding(identity AuthSessionIdentity, token, email, newCode, o
 		if err := tx.Model(&User{}).Where("id = ?", identity.UserID).Update("email", state.Email).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("user_id = ? AND provider = ? AND subject <> ?", identity.UserID, AuthIdentityProviderEmail, state.Email).Delete(&UserAuthIdentity{}).Error; err != nil {
+			return err
+		}
 		return tx.Model(flow).Update("consumed_at", time.Now()).Error
 	})
 	if err != nil {

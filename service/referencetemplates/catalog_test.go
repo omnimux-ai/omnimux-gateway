@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/storage"
@@ -971,4 +972,332 @@ func TestManagedCatalogUnavailableOnColdStart(t *testing.T) {
 	require.Error(t, err)
 	_, err = QueryCatalog(QueryFilter{})
 	require.Error(t, err)
+}
+
+func TestStyleLightingSplitAndFacetCleanup(t *testing.T) {
+	assert.True(t, ValidSlot(SlotHair))
+	assert.True(t, ValidSlot(SlotLighting))
+	assert.Contains(t, AllSlots, SlotHair)
+	assert.Contains(t, AllSlots, SlotLighting)
+
+	cat := &AssetCatalog{
+		Schema:  1,
+		Version: "split-v1",
+		Categories: []Category{
+			{ID: "style", ZH: "风格", EN: "Style"},
+			{ID: "lighting", ZH: "灯光", EN: "Lighting"},
+			{ID: "character", ZH: "角色", EN: "Character"},
+		},
+		Items: []Asset{
+			{
+				TemplateView: TemplateView{
+					ID:     "style-art-film",
+					Slot:   SlotStyle,
+					Title:  "35mm Film",
+					Facets: map[string]string{"style_kind": "art_style", "gender": "female", "category": "film_retro"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "style", SubCategory: "film_retro",
+				MediaType: "image", Revision: "rev1",
+				Usages: []string{"preview", "style"}, Surfaces: []string{"web", "app"},
+			},
+			{
+				TemplateView: TemplateView{
+					ID:     "shisei-light-l038",
+					Slot:   SlotLighting,
+					Title:  "Rembrandt",
+					Facets: map[string]string{"style_kind": "lighting", "category": "portrait_light"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "lighting", SubCategory: "portrait_light",
+				MediaType: "image", Revision: "rev2",
+				Usages: []string{"preview", "lighting", "style"}, Surfaces: []string{"web", "app"},
+			},
+			{
+				TemplateView: TemplateView{
+					ID:     "hair-layers",
+					Slot:   SlotHair,
+					Title:  "Butterfly Layers",
+					Facets: map[string]string{"gender": "female", "type": "long"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "character", SubCategory: "hair",
+				MediaType: "image", Revision: "rev3",
+				Usages: []string{"preview", "hair"}, Surfaces: []string{"web", "app"},
+			},
+		},
+	}
+	cat.buildViews()
+	web := cat.Surface("web")
+	require.NotNil(t, web)
+
+	// Public slot specs omit internal style_kind and single-value gender on non-pose/costume slots.
+	for _, spec := range web.Slots {
+		for _, group := range spec.Facets {
+			assert.NotEqual(t, "style_kind", group.Key, "slot %s leaked style_kind", spec.ID)
+			if spec.ID != SlotPose && spec.ID != SlotCostume {
+				assert.NotEqual(t, "gender", group.Key, "slot %s leaked single-value gender", spec.ID)
+			}
+		}
+	}
+
+	stylePage := web.Search(AssetFilter{Usage: "style"})
+	require.Len(t, stylePage.Items, 1)
+	assert.Equal(t, "style-art-film", stylePage.Items[0].ID)
+
+	lightPage := web.Search(AssetFilter{Usage: "lighting"})
+	require.Len(t, lightPage.Items, 1)
+	assert.Equal(t, "shisei-light-l038", lightPage.Items[0].ID)
+
+	// Legacy mobile callers explicitly requesting facet.style_kind=lighting still receive lighting rows.
+	legacyLightPage := web.Search(AssetFilter{
+		Usage:       "style",
+		QueryFilter: QueryFilter{Facets: map[string]string{"style_kind": "lighting"}},
+	})
+	require.Len(t, legacyLightPage.Items, 1)
+	assert.Equal(t, "shisei-light-l038", legacyLightPage.Items[0].ID)
+
+	hairPage := web.Search(AssetFilter{Usage: "hair"})
+	require.Len(t, hairPage.Items, 1)
+	assert.Equal(t, "hair-layers", hairPage.Items[0].ID)
+
+	// Pre-migration fallback: when no explicit SlotLighting items exist, usage=lighting maps legacy lighting styles.
+	legacyCat := &AssetCatalog{
+		Schema:  1,
+		Version: "legacy-v1",
+		Items: []Asset{
+			{
+				TemplateView: TemplateView{
+					ID:     "shisei-light-legacy",
+					Slot:   SlotStyle,
+					Title:  "Legacy Light",
+					Facets: map[string]string{"style_kind": "lighting", "category": "portrait_light"},
+					Safety: "sfw",
+				},
+				Market: MarketCN, Category: "style", SubCategory: "portrait_light",
+				MediaType: "image", Revision: "revl",
+				Usages: []string{"preview", "style"}, Surfaces: []string{"web"},
+			},
+		},
+	}
+	legacyCat.buildViews()
+	legacyLightFallback := legacyCat.Surface("web").Search(AssetFilter{Usage: "lighting"})
+	require.Len(t, legacyLightFallback.Items, 1)
+	assert.Equal(t, "shisei-light-legacy", legacyLightFallback.Items[0].ID)
+}
+
+func TestBuildStylingQuickPicksRankingAndFallback(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+	// Recency decay (7d weight 2.0 vs 20d weight 1.0) and legacy lighting slot remap.
+	personal := RankPersonalQuickPicks([]StylingQuickPickEvent{
+		{UserID: 7, Slot: "scene", ItemID: "scene-old", CreatedAt: now.Add(-20 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-old", CreatedAt: now.Add(-21 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-new", CreatedAt: now.Add(-2 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-new", CreatedAt: now.Add(-3 * 24 * time.Hour)},
+		{UserID: 7, Slot: "style", ItemID: "shisei-light-l038", CreatedAt: now.Add(-1 * 24 * time.Hour)},
+		{UserID: 7, Slot: "scene", ItemID: "scene-expired", CreatedAt: now.Add(-40 * 24 * time.Hour)},
+	}, now)
+	assert.Equal(t, []string{"scene-new", "scene-old"}, personal["scene"])
+	assert.Equal(t, []string{"shisei-light-l038"}, personal["lighting"])
+	assert.Empty(t, personal["style"])
+
+	// Global anti-gaming: 1 user x 10 uses is rejected; 2 users meeting min score >= 3.0 are accepted.
+	var globalEvents []StylingQuickPickEvent
+	for range 10 {
+		globalEvents = append(globalEvents, StylingQuickPickEvent{
+			UserID: 1, Slot: "scene", ItemID: "scene-spam", CreatedAt: now.Add(-1 * 24 * time.Hour),
+		})
+	}
+	globalEvents = append(globalEvents,
+		StylingQuickPickEvent{UserID: 2, Slot: "scene", ItemID: "scene-hot", CreatedAt: now.Add(-1 * 24 * time.Hour)},
+		StylingQuickPickEvent{UserID: 3, Slot: "scene", ItemID: "scene-hot", CreatedAt: now.Add(-2 * 24 * time.Hour)},
+	)
+	global := RankGlobalQuickPicks(globalEvents, now)
+	assert.Equal(t, []string{"scene-hot"}, global["scene"])
+
+	makeAsset := func(id string, slot Slot, sub string, usages []string, facets map[string]string, desc string, surfaces []string) Asset {
+		return Asset{
+			TemplateView: TemplateView{
+				ID:             id,
+				Slot:           slot,
+				Title:          id,
+				Facets:         facets,
+				Safety:         "sfw",
+				DefaultVariant: "front",
+				ThumbURL:       "https://files.example/thumbs/" + id + ".webp",
+				Variants: []VariantView{
+					{Key: "front", URL: "https://files.example/media/" + id + ".png", Width: 512, Height: 512, Format: "png"},
+				},
+			},
+			Market:      MarketCN,
+			Category:    string(slot),
+			SubCategory: sub,
+			MediaType:   "image",
+			Description: desc,
+			Revision:    "rev-" + id,
+			Usages:      usages,
+			Surfaces:    surfaces,
+		}
+	}
+
+	items := []Asset{
+		makeAsset("scene-new", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-old", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-3rd", SlotScene, "indoor", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-hot", SlotScene, "nature", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-revoked", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"desktop"}),
+		makeAsset("scene-a1", SlotScene, "city", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-b1", SlotScene, "indoor", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-c1", SlotScene, "nature", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-d1", SlotScene, "travel", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("scene-e1", SlotScene, "leisure", []string{"preview", "scene"}, nil, "", []string{"web"}),
+		makeAsset("style-art-jp-oxygen-daylight", SlotStyle, "editorial_photo", []string{"preview", "style"}, map[string]string{"style_kind": "art_style"}, "airy daylight portrait", []string{"web"}),
+		makeAsset("shisei-light-l038", SlotLighting, "portrait_light", []string{"preview", "lighting", "style"}, map[string]string{"style_kind": "lighting"}, "", []string{"web"}),
+	}
+	cat := &AssetCatalog{Schema: 1, Version: "qp-v1", Items: items}
+	cat.buildViews()
+
+	// Add a 3rd personal candidate to verify personal cap is strictly 2.
+	personal["scene"] = []string{"scene-revoked", "scene-new", "scene-old", "scene-3rd"}
+	snap := BuildStylingQuickPicks(cat.Surface("web"), personal, global, StylingQuickPicksLimit)
+	assert.Equal(t, "qp-v1", snap.CatalogVersion)
+	assert.Equal(t, 8, snap.Limit)
+
+	scenePicks := snap.Slots["scene"]
+	require.Len(t, scenePicks, 8)
+	assert.Equal(t, "scene-new", scenePicks[0].ID)
+	assert.Equal(t, "personal", scenePicks[0].Source)
+	assert.Equal(t, "scene-old", scenePicks[1].ID)
+	assert.Equal(t, "personal", scenePicks[1].Source)
+	assert.Equal(t, "scene-hot", scenePicks[2].ID)
+	assert.Equal(t, "popular", scenePicks[2].Source)
+	for _, p := range scenePicks {
+		assert.NotEqual(t, "scene-revoked", p.ID)
+	}
+
+	stylePicks := snap.Slots["style"]
+	require.Len(t, stylePicks, 2)
+	assert.Equal(t, "style-art-jp-oxygen-daylight", stylePicks[0].ID)
+	assert.True(t, stylePicks[0].PromptOnly)
+	assert.Equal(t, "smartphone_candid", stylePicks[1].ID)
+	assert.Equal(t, "option", stylePicks[1].Kind)
+
+	lightingPicks := snap.Slots["lighting"]
+	require.Len(t, lightingPicks, 1)
+	assert.Equal(t, "shisei-light-l038", lightingPicks[0].ID)
+	assert.Equal(t, "personal", lightingPicks[0].Source)
+}
+
+func TestSlotMakeupAndDynamicCatalogOverlay(t *testing.T) {
+	assert.True(t, ValidSlot(SlotMakeup))
+	assert.Contains(t, AllSlots, SlotMakeup)
+
+	ctx := t.Context()
+	store := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(store)
+	t.Cleanup(storage.ResetGlobalDriver)
+	ResetCache()
+	t.Cleanup(ResetCache)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://files.example")
+
+	uploadJSON := func(rel string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = store.Upload(ctx, "asset-catalog/v1/"+strings.ReplaceAll(rel, "$hash", hash), data, "application/json")
+		require.NoError(t, err)
+		return hash
+	}
+
+	baseAsset := Asset{
+		TemplateView: TemplateView{
+			ID:             "base-costume-1",
+			Slot:           SlotCostume,
+			Title:          "Base Coat",
+			Safety:         "sfw",
+			DefaultVariant: "front",
+			Variants: []VariantView{
+				{Key: "front", URL: "https://files.example/asset-catalog/v1/media/base-costume-1.png", Width: 600, Height: 800, Format: "png"},
+			},
+		},
+		Market: MarketCN, Category: "costume", MediaType: "image", Revision: "revbase",
+		Usages: []string{"preview", "costume"}, Surfaces: []string{"app", "web", "desktop", "cli"},
+	}
+	baseHash := uploadJSON("releases/$hash.json", AssetCatalog{
+		Schema:      1,
+		Categories:  []Category{{ID: "costume", ZH: "服饰", EN: "Costume"}},
+		Collections: []Collection{},
+		Items:       []Asset{baseAsset},
+	})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	uploadJSON("active.json", map[string]any{"version": baseHash, "history": []string{}})
+
+	// Without dynamic-items.json, Version matches the static release digest unchanged.
+	baseCat, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, baseHash, baseCat.Version)
+
+	// Upsert a dynamic makeup asset (missing category in base release), a colliding ID, and an unknown subcategory.
+	dynMakeup := Asset{
+		TemplateView: TemplateView{
+			ID:             "dyn-makeup-demo-1",
+			Slot:           SlotMakeup,
+			Title:          "Dewy Makeup",
+			TitleZH:        "清透水光淡妆",
+			Tags:           []string{"dewy", "daily"},
+			Facets:         map[string]string{"gender": "female", "source": "template_extract"},
+			Aspect:         "3:4",
+			Safety:         "sfw",
+			Origin:         "admin-video-extract",
+			DefaultVariant: "front",
+			ThumbURL:       "https://files.example/asset-catalog/v1/thumbs/dyn/dyn-makeup-demo-1/rev1.webp",
+			Variants: []VariantView{
+				{Key: "front", URL: "https://files.example/asset-catalog/v1/media/dyn/dyn-makeup-demo-1/rev1.png", Width: 640, Height: 853, Format: "png"},
+			},
+		},
+		Market: MarketCN, Category: "makeup", SubCategory: "unknown_sub", MediaType: "image", Revision: "rev1",
+		MediaURL: "https://files.example/asset-catalog/v1/media/dyn/dyn-makeup-demo-1/rev1.png",
+		Usages:   []string{"preview", "makeup", "save", "share"},
+		Surfaces: []string{"app", "web", "desktop", "cli"},
+	}
+	colliding := dynMakeup
+	colliding.ID = "base-costume-1"
+	colliding.Title = "Should Not Shadow Base"
+
+	require.NoError(t, UpsertDynamicAssets(ctx, store, []Asset{dynMakeup, colliding}))
+
+	updated, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, baseHash, updated.Version)
+
+	// Dynamic makeup asset is discoverable and resolvable across all four surfaces.
+	for _, surface := range []string{"app", "web", "desktop", "cli"} {
+		view := updated.Surface(surface)
+		require.NotNil(t, view, "surface %s missing", surface)
+		page := view.Search(AssetFilter{Usage: "makeup"})
+		require.Len(t, page.Items, 1, "surface %s missing dynamic makeup item", surface)
+		assert.Equal(t, "dyn-makeup-demo-1", page.Items[0].ID)
+		assert.Empty(t, page.Items[0].SubCategory)
+		assert.Equal(t, "https://files.example/asset-catalog/v1/thumbs/dyn/dyn-makeup-demo-1/rev1.webp", page.Items[0].ThumbURL)
+
+		resolved, ok := updated.Resolve(surface, AssetRef{
+			AssetID: "dyn-makeup-demo-1", Revision: "rev1", Variant: "front", Usage: "makeup",
+		})
+		require.True(t, ok, "surface %s failed to resolve dynamic makeup", surface)
+		assert.Equal(t, "https://files.example/asset-catalog/v1/media/dyn/dyn-makeup-demo-1/rev1.png", resolved.URL)
+	}
+
+	// Colliding base ID stays untouched.
+	baseItem, found := updated.FindVisible("base-costume-1", "app")
+	require.True(t, found)
+	assert.Equal(t, "Base Coat", baseItem.Title)
+
+	// Revocation ledger suppresses dynamic item too.
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{"dyn-makeup-demo-1"}, "sources": []string{baseHash}})
+	require.NoError(t, RefreshCatalog(ctx))
+	afterRevoke, err := CurrentCatalog(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, afterRevoke.Surface("app").Search(AssetFilter{Usage: "makeup"}).Items)
 }

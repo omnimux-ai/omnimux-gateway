@@ -4,6 +4,8 @@ export type ReferenceTemplateSlot =
   | 'portrait'
   | 'scene'
   | 'style'
+  | 'lighting'
+  | 'hair'
   | 'accessory'
   | 'furniture'
   | 'animal'
@@ -135,5 +137,6 @@ export interface ReferenceTemplateSelection {
   revision: string
   variant: string
   url: string
+  thumbUrl?: string
   title: string
 }

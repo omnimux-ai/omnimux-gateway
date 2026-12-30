@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/storage"
+	"github.com/QuantumNous/new-api/service/referencetemplates"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -625,4 +626,70 @@ func TestInfluencerImageFreezeIsolatedFromUserFileQuota(t *testing.T) {
 	require.ErrorContains(t, err, "内部文件配额已耗尽")
 	assert.Empty(t, driver.objects)
 	prepared.Discard()
+}
+
+func TestResolveInfluencerImageSourceExpiryRejectsUnownedManagedButAllowsCatalog(t *testing.T) {
+	original := imageFreezePNG(t, 2, 2, func(int, int) uint8 { return 255 })
+	driver, _, _ := imageFreezeEnvironment(t, original)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://files.example")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	ctx := t.Context()
+	uploadJSON := func(rel string, obj any) string {
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		key := "asset-catalog/v1/" + strings.ReplaceAll(rel, "$hash", hash)
+		driver.objects[key] = data
+		return hash
+	}
+	activeURL := "https://files.example/asset-catalog/v1/media/scene-ok/front.png"
+	revokedURL := "https://files.example/asset-catalog/v1/media/scene-revoked/front.png"
+	snapHash := uploadJSON("releases/$hash.json", map[string]any{
+		"schema": 1,
+		"categories": []map[string]any{
+			{"id": "scene", "zh": "场景", "en": "Scene", "sub_categories": []map[string]any{{"id": "city", "zh": "城市", "en": "City"}}},
+		},
+		"items": []map[string]any{
+			{
+				"id": "scene-ok", "revision": "revok1", "slot": "scene",
+				"category": "scene", "sub_category": "city", "title": "City OK", "market": "cn",
+				"safety": "sfw", "origin": "approved-import", "media_type": "image",
+				"usages": []string{"preview", "scene"}, "surfaces": []string{"web"},
+				"default_variant": "front",
+				"variants": []map[string]any{
+					{"key": "front", "url": activeURL, "width": 512, "height": 512, "format": "png", "sha256": strings.Repeat("a", 64)},
+				},
+			},
+			{
+				"id": "scene-revoked", "revision": "revbad1", "slot": "scene",
+				"category": "scene", "sub_category": "city", "title": "City Revoked", "market": "cn",
+				"safety": "sfw", "origin": "approved-import", "media_type": "image",
+				"usages": []string{"preview", "scene"}, "surfaces": []string{"web"},
+				"default_variant": "front",
+				"variants": []map[string]any{
+					{"key": "front", "url": revokedURL, "width": 512, "height": 512, "format": "png", "sha256": strings.Repeat("b", 64)},
+				},
+			},
+		},
+	})
+	uploadJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{"scene-revoked"}, "sources": []string{snapHash}})
+	uploadJSON("active.json", map[string]any{"version": snapHash, "history": []string{}})
+
+	// Active catalog image on managed host is accepted.
+	expiry, err := ResolveInfluencerImageSourceExpiry(ctx, 41, activeURL)
+	require.NoError(t, err)
+	assert.True(t, expiry.After(time.Now()))
+
+	// Withdrawn catalog image on managed host is rejected.
+	_, err = ResolveInfluencerImageSourceExpiry(ctx, 41, revokedURL)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no active owned file record")
+
+	// Unowned managed path without active file or catalog entry remains denied.
+	_, err = ResolveInfluencerImageSourceExpiry(ctx, 41, "https://files.example/uploads/unowned.png")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no active owned file record")
 }

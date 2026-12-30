@@ -38,6 +38,8 @@ it('cat preview uses animal override fragments and natural defaults without huma
   expect(prompt).toContain('Siamese')
   expect(prompt).toContain('natural head fur')
   expect(prompt).toContain('PRIORITY: selected species')
+  expect(prompt).toContain('head-to-paws')
+  expect(prompt).not.toContain('HEADLESS')
   expect(prompt).not.toContain('soles of both shoes')
   expect(prompt).not.toContain('skin micro-texture')
   expect(prompt).not.toContain('young woman')

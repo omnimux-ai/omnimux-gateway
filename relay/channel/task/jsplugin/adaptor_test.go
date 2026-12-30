@@ -4099,6 +4099,12 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 		wantRes     string
 	}{
 		{"seedance-2-6", "sd2.6-m9-720p", "720p", "720p"},
+		{"seedance-2-6", "sd2.5-m9-720p", "720p", "720p"},
+		{"seedance-2-6", "sd2.5-ab-720p", "720p", "720p"},
+		{"seedance-2-6", "tejiasd2-2.5-720p", "720p", "720p"},
+		{"seedance-2-5", "sd2.5-m9-720p", "720p", "720p"},
+		{"seedance-2-5", "sd2.5-ab-720p", "720p", "720p"},
+		{"seedance-2-5", "tejiasd2-2.5-720p", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-m9-1080p", "1080p", "1080p"},
 		{"seedance-2-6", "sd2.6-m9-4k", "4k", "4k"},
 		{"seedance-2-6", "sd2.6-j1-720", "720p", "720p"},
@@ -4114,7 +4120,7 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 		{"seedance-2-6-flash", "jiuyue-sd2.6-flash-720p", "720p", "720p"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.upstream, func(t *testing.T) {
+		t.Run(tc.originModel+"/"+tc.upstream, func(t *testing.T) {
 			info := &relaycommon.RelayInfo{
 				OriginModelName: tc.originModel,
 				ChannelMeta: &relaycommon.ChannelMeta{

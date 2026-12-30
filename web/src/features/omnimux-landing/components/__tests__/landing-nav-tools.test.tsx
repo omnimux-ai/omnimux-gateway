@@ -73,12 +73,22 @@ describe('landing nav tools menu', () => {
     const transcript = within(menu).getByRole('link', {
       name: 'TikTok 字幕提取',
     })
+    const avatar = within(menu).getByRole('link', {
+      name: 'TikTok 头像下载',
+    })
     expect(video).toHaveAttribute('href', '/zh/tools/tiktok-video-downloader')
     expect(photo).toHaveAttribute('href', '/zh/tools/tiktok-photo-downloader')
     expect(transcript).toHaveAttribute(
       'href',
       '/zh/tools/tiktok-transcript-generator'
     )
+    expect(avatar).toHaveAttribute(
+      'href',
+      '/zh/tools/tiktok-profile-picture-downloader'
+    )
+    expect(
+      within(menu).getByRole('link', { name: 'TikTok 安全区检测' })
+    ).toHaveAttribute('href', '/zh/tools/tiktok-safe-zone-checker')
     // The compliance tagger, tools hub, and Agent entry pages hang off the same menu.
     expect(
       within(menu).getByRole('link', { name: 'AI 图片生成' })
@@ -144,6 +154,8 @@ describe('landing nav tools menu', () => {
       expect(hrefs).toContain(TOOL_PATHS[lang].video)
       expect(hrefs).toContain(TOOL_PATHS[lang].photo)
       expect(hrefs).toContain(TOOL_PATHS[lang].transcript)
+      expect(hrefs).toContain(TOOL_PATHS[lang].avatar)
+      expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].safeZone)
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].aiImageGenerator)
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].virtualTryOn)
       expect(hrefs).toContain('/influencer')

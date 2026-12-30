@@ -47,6 +47,7 @@ export type CnNavLinkKey =
   | 'tools'
   | 'ext'
   | 'pricing'
+  | 'crossBorder'
   | 'resources'
 
 const NAV_DOWNLOAD_INTENT: DownloadCtaIntent = {
@@ -60,6 +61,7 @@ type NavLinkMeta = {
   key: CnNavLinkKey
   icon?: IconName
   route?: boolean
+  external?: boolean
 }
 
 const LINK_META: readonly NavLinkMeta[] = [
@@ -70,6 +72,7 @@ const LINK_META: readonly NavLinkMeta[] = [
   { href: '/pricing', key: 'pricing', route: true },
   // Rendered as a menu, not an anchor: `href` only satisfies the shared shape.
   { href: '#resources', key: 'resources' },
+  { href: 'https://starmiro.omnimux.ai', key: 'crossBorder', external: true },
 ]
 
 /**
@@ -119,6 +122,16 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
           href: TOOL_PATHS[toolLocale].transcript,
           label: toolsMenu.transcript,
           icon: 'subs' as IconName,
+        },
+        {
+          href: TOOL_PATHS[toolLocale].avatar,
+          label: toolsMenu.avatar,
+          icon: 'user' as IconName,
+        },
+        {
+          href: STANDALONE_TOOL_PATHS[toolLocale].safeZone,
+          label: toolsMenu.safeZone,
+          icon: 'crop' as IconName,
         },
         {
           href: STANDALONE_TOOL_PATHS[toolLocale].aiImageGenerator,
@@ -406,7 +419,9 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
               return (
                 <a
                   key={link.key}
-                  href={anchorHref(link.href)}
+                  href={link.external ? link.href : anchorHref(link.href)}
+                  target={link.external ? '_blank' : undefined}
+                  rel={link.external ? 'noopener noreferrer' : undefined}
                   aria-current={link.key === current ? 'page' : undefined}
                 >
                   {link.icon ? <Icon name={link.icon} /> : null}
@@ -500,7 +515,9 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
             return (
               <a
                 key={link.key}
-                href={anchorHref(link.href)}
+                href={link.external ? link.href : anchorHref(link.href)}
+                target={link.external ? '_blank' : undefined}
+                rel={link.external ? 'noopener noreferrer' : undefined}
                 onClick={() => setSheetOpen(false)}
               >
                 {linkLabel(link.key)}

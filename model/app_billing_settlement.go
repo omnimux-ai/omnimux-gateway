@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -615,6 +616,12 @@ func RollbackAppBillingDelta(ctx context.Context, reservationKey string, delta i
 	return settleAppBillingReservation(ctx, reservationKey, target, allowWalletFallback, false)
 }
 
+// isAppBillingResearchReservation identifies read/import research link charges
+// so they do not satisfy the paid-creation referral activation trigger.
+func isAppBillingResearchReservation(reservationKey string) bool {
+	return strings.HasSuffix(strings.TrimSpace(reservationKey), ":research")
+}
+
 func settleAppBillingReservation(ctx context.Context, reservationKey string, actualQuota int64, allowWalletFallback, closeStatus bool) (int64, error) {
 	if reservationKey == "" || actualQuota < 0 || actualQuota > common.MaxQuota {
 		return 0, errors.New("invalid app billing settlement")
@@ -623,6 +630,7 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 	var appliedDelta int64
 	var walletDelta int64
 	var userID int
+	var settledTriggerKind string
 
 	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var probe AppQuotaReservation
@@ -658,6 +666,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 					}).Error; err != nil {
 					return err
 				}
+				if closeStatus && resv.Status != AppReservationStatusSettled {
+					settledTriggerKind = AppReferralTriggerOnboardingPortrait
+				}
 			}
 			if resv.Status != AppReservationStatusSettled {
 				return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
@@ -670,6 +681,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 
 		delta := actualQuota - resv.TotalQuota
 		if delta == 0 {
+			if closeStatus && resv.Status != AppReservationStatusSettled && resv.TotalQuota > 0 && actualQuota > 0 && !isAppBillingResearchReservation(resv.ReservationKey) {
+				settledTriggerKind = AppReferralTriggerFirstPaidTask
+			}
 			if resv.Status != AppReservationStatusSettled && closeStatus {
 				return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
 					"status":     AppReservationStatusSettled,
@@ -789,6 +803,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 		nextStatus := resv.Status
 		if closeStatus {
 			nextStatus = AppReservationStatusSettled
+			if resv.Status != AppReservationStatusSettled && actualQuota > 0 && resv.TotalQuota+appliedDelta > 0 && !isAppBillingResearchReservation(resv.ReservationKey) {
+				settledTriggerKind = AppReferralTriggerFirstPaidTask
+			}
 		}
 		return tx.Model(&AppQuotaReservation{}).Where("id = ?", resv.ID).Updates(map[string]any{
 			"total_quota":         resv.TotalQuota + appliedDelta,
@@ -805,6 +822,9 @@ func settleAppBillingReservation(ctx context.Context, reservationKey string, act
 	}
 	if walletDelta != 0 {
 		syncSubscriptionSettlementCache(userID, walletDelta)
+	}
+	if settledTriggerKind != "" {
+		TrySettlePendingAppReferral(ctx, userID, settledTriggerKind, reservationKey)
 	}
 	return appliedDelta, nil
 }

@@ -57,6 +57,7 @@ const videoMetadata: VideoValidationSuccess = {
 vi.mock('../api', () => ({
   uploadReferenceAsset: vi.fn(),
   fetchMotionOptions: vi.fn().mockResolvedValue(null),
+  fetchMotionVisualStyles: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 

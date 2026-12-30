@@ -188,6 +188,8 @@ export type StylingRefSlot =
   | 'pose'
   | 'scene'
   | 'style'
+  | 'lighting'
+  | 'hair'
   | 'accessory'
   | 'furniture'
   | 'animal'
@@ -211,10 +213,34 @@ export type StylingViewModeId =
 export interface StylingReferenceMeta {
   slot: StylingRefSlot
   url: string
+  thumbUrl?: string
   template_id?: string
   revision?: string
   variant?: string
   title?: string
+  prompt_only?: boolean
+}
+
+export interface StylingQuickPick {
+  kind: 'template' | 'option'
+  slot: StylingRefSlot
+  id: string
+  source: 'personal' | 'popular' | 'curated' | 'catalog'
+  title: string
+  title_zh?: string
+  title_key?: string
+  thumb_url: string
+  url: string
+  revision?: string
+  variant?: string
+  prompt_only?: boolean
+  option_id?: string
+}
+
+export interface StylingQuickPicksResponse {
+  catalog_version: string
+  limit: number
+  slots: Partial<Record<StylingRefSlot, StylingQuickPick[]>>
 }
 
 export interface StylingOptionItem {

@@ -44,9 +44,8 @@ func normalizeAuthClientType(raw string) string {
 	return clientTypeWeb
 }
 
-func verifyTurnstileTokenForWebSMS(c *gin.Context, bodyToken string) bool {
-	cfg := system_setting.MobileAuthConfigSnapshot()
-	if !cfg.SMSTurnstileRequired || !common.TurnstileCheckEnabled {
+func verifyTurnstileTokenForMobileAuth(c *gin.Context, bodyToken string, required bool) bool {
+	if !required || !common.TurnstileCheckEnabled {
 		return true
 	}
 	token := strings.TrimSpace(bodyToken)
@@ -76,6 +75,30 @@ func verifyTurnstileTokenForWebSMS(c *gin.Context, bodyToken string) bool {
 		return false
 	}
 	return true
+}
+
+func isGoogleOIDCConfigured() bool {
+	endpoint := strings.ToLower(strings.TrimSpace(system_setting.GetOIDCSettings().AuthorizationEndpoint))
+	if endpoint == "" {
+		return false
+	}
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return false
+	}
+	return parsed.Scheme == "https" && parsed.Hostname() == "accounts.google.com"
+}
+
+func emailDisplayNameFallback(email string) string {
+	local, _, ok := strings.Cut(email, "@")
+	if !ok || strings.TrimSpace(local) == "" {
+		return "User"
+	}
+	r := []rune(strings.TrimSpace(local))
+	if len(r) > 20 {
+		r = r[:20]
+	}
+	return string(r)
 }
 
 func issueMobileAppLogin(c *gin.Context, user *model.User, method string) {
@@ -182,8 +205,31 @@ func handleAuthIdentityResolveError(c *gin.Context, err error) {
 		common.ApiErrorT(c, "User has been deleted")
 	case errors.Is(err, model.ErrAuthIdentityRegDisabled):
 		common.ApiErrorT(c, "New user registration has been disabled by administrator")
+	case errors.Is(err, model.ErrEmailAmbiguous):
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Multiple accounts share this email address, please sign in with another method"))
+	case errors.Is(err, model.ErrEmailAlreadyTaken), errors.Is(err, model.ErrAuthIdentityAlreadyBound):
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("This account is already linked to another sign-in method"))
 	default:
 		writeSecurityOperationError(c, err)
+	}
+}
+
+func handleEmailAuthError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrAccountEmailInvalid):
+		common.ApiErrorT(c, "Invalid parameters")
+	case errors.Is(err, service.ErrAccountEmailRestricted):
+		common.ApiErrorT(c, "This email address is not allowed by the administrator's email policy.")
+	case errors.Is(err, service.ErrEmailAuthDisabled):
+		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Email authentication is not enabled"))
+	case errors.Is(err, service.ErrEmailRateLimited):
+		common.ApiErrorStatus(c, http.StatusTooManyRequests, common.NewMessage("Too many requests, please try again later"))
+	case errors.Is(err, service.ErrEmailOTPFormat):
+		common.ApiErrorT(c, "Verification code must be 6 digits")
+	case errors.Is(err, service.ErrEmailOTPInvalid):
+		common.ApiErrorT(c, "Verification code is incorrect or has expired")
+	default:
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Failed to send verification code"))
 	}
 }
 
@@ -218,7 +264,7 @@ func SendSMSAuthCode(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if !verifyTurnstileTokenForWebSMS(c, req.TurnstileToken) {
+	if !verifyTurnstileTokenForMobileAuth(c, req.TurnstileToken, system_setting.MobileAuthConfigSnapshot().SMSTurnstileRequired) {
 		return
 	}
 	phoneE164, err := model.NormalizePhoneE164(req.Phone)
@@ -614,6 +660,117 @@ func BindAppleAuth(c *gin.Context) {
 	}
 	succeeded = true
 	common.ApiSuccess(c, gin.H{"apple_bound": true})
+}
+
+type emailSendRequest struct {
+	Email          string `json:"email"`
+	Intent         string `json:"intent"`
+	ClientType     string `json:"client_type"`
+	TurnstileToken string `json:"turnstile_token"`
+}
+
+func SendEmailAuthCode(c *gin.Context) {
+	setAuthNoStore(c)
+	cfg := system_setting.MobileAuthConfigSnapshot()
+	if !cfg.EmailAuthEnabled {
+		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Email authentication is not enabled"))
+		return
+	}
+	var req emailSendRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	if !verifyTurnstileTokenForMobileAuth(c, req.TurnstileToken, cfg.EmailTurnstileRequired) {
+		return
+	}
+	challengeToken, expiresIn, err := service.SendEmailOTP(c.Request.Context(), req.Email, model.AuthFlowIntentLogin, c.ClientIP())
+	if err != nil {
+		handleEmailAuthError(c, err)
+		return
+	}
+	common.ApiSuccess(c, gin.H{
+		"challenge_token": challengeToken,
+		"expires_in":      expiresIn,
+		"cooldown":        60,
+	})
+}
+
+type emailVerifyRequest struct {
+	Email          string `json:"email"`
+	ChallengeToken string `json:"challenge_token"`
+	Code           string `json:"code"`
+	ClientType     string `json:"client_type"`
+}
+
+func VerifyEmailAuthLogin(c *gin.Context) {
+	setAuthNoStore(c)
+	var req emailVerifyRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	email, err := service.VerifyEmailOTP(req.Email, req.ChallengeToken, req.Code, model.AuthFlowIntentLogin)
+	if err != nil {
+		handleEmailAuthError(c, err)
+		return
+	}
+	user, _, err := model.FindOrCreateUserByEmailIdentity(
+		email,
+		emailDisplayNameFallback(email),
+		"email",
+		signupAnalytics(c, "email"),
+	)
+	if err != nil {
+		handleAuthIdentityResolveError(c, err)
+		return
+	}
+	completeNativeAuthLogin(c, user, normalizeAuthClientType(req.ClientType), "email")
+}
+
+type googleAuthRequest struct {
+	IDToken    string `json:"id_token"`
+	RawNonce   string `json:"raw_nonce"`
+	ClientType string `json:"client_type"`
+}
+
+func GoogleAuthLogin(c *gin.Context) {
+	setAuthNoStore(c)
+	var req googleAuthRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	googleID, err := service.VerifyGoogleIDToken(c.Request.Context(), req.IDToken, req.RawNonce)
+	if err != nil {
+		if errors.Is(err, service.ErrGoogleAuthDisabled) {
+			common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Google authentication is not enabled"))
+			return
+		}
+		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
+		return
+	}
+	if err := model.ClaimExternalAuthAssertion("google_id_token", req.IDToken, googleID.ExpiresAt); err != nil {
+		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
+		return
+	}
+	displayName := googleID.Name
+	if strings.TrimSpace(displayName) == "" {
+		displayName = "Google User"
+	}
+	user, _, err := model.FindOrCreateUserByGoogleIdentity(
+		googleID.Subject,
+		googleID.Email,
+		displayName,
+		"google",
+		isGoogleOIDCConfigured(),
+		signupAnalytics(c, "google"),
+	)
+	if err != nil {
+		handleAuthIdentityResolveError(c, err)
+		return
+	}
+	completeNativeAuthLogin(c, user, normalizeAuthClientType(req.ClientType), "google")
 }
 
 func MobileAuthLogout(c *gin.Context) {

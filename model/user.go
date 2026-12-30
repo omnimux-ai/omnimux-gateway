@@ -682,7 +682,10 @@ func BindEmailToUser(user *User, email string) error {
 				return err
 			}
 			user.Email = email
-			return user.UpdateWithTx(tx, false)
+			if err := user.UpdateWithTx(tx, false); err != nil {
+				return err
+			}
+			return tx.Where("user_id = ? AND provider = ? AND subject <> ?", user.Id, AuthIdentityProviderEmail, email).Delete(&UserAuthIdentity{}).Error
 		})
 	}); err != nil {
 		return err

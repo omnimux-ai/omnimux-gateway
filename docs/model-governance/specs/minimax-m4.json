@@ -1,0 +1,77 @@
+{
+  "model_id": "minimax-m4",
+  "display_name": "MiniMax M4",
+  "family": "llm",
+  "vendor": "MiniMax",
+  "vendor_model_id": "MiniMax-M4",
+  "capability": "原生多模态旗舰对话、长周期编码、视觉与视频理解及工具调用",
+  "operations": [
+    "chat_completion",
+    "streaming",
+    "tool_calling",
+    "image_input",
+    "video_input",
+    "prompt_caching"
+  ],
+  "status": "documented",
+  "checked_at": "2026-12-28",
+  "context_window_tokens": 1000000,
+  "max_output_tokens": 256000,
+  "input_modalities": [
+    "text",
+    "image",
+    "video"
+  ],
+  "tool_calling": true,
+  "streaming": true,
+  "prompt_caching": true,
+  "reasoning_efforts": {
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "max": "max"
+  },
+  "default_reasoning_effort": "max",
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万词元",
+      "en": "per 1M tokens"
+    },
+    "pricing_basis": "reported_tokens",
+    "unit_price_usd": 0.8,
+    "notes": {
+      "zh": "官方标准付费价：输入 $0.80 / 1M、输出 $3.10 / 1M、缓存读取 $0.05 / 1M。实际结算遵循网关计费表达式与分组倍率配置。",
+      "en": "Official standard paid pricing: USD 0.80 per 1M input tokens, USD 3.10 per 1M output tokens, and USD 0.05 per 1M prompt cache reads. Effective charges follow gateway billing expressions and group multipliers."
+    }
+  },
+  "sources": [
+    {
+      "claim": "context_window_tokens=1000000、max_output_tokens=256000（默认 128K）、input_modalities=text/image/video（官方模型对比表）",
+      "url": "https://platform.minimax.io/docs/guides/text-models-matrix",
+      "quote": "<td>`MiniMax-M4`</td>\n      <td>Text, Image, Video</td>\n      <td>1M</td>\n      <td>Default 128K / Max 256K</td>",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "reasoning_efforts 支持 low/medium/high/xhigh/max 且默认 max，自适应思考常开，temperature 固定 1、top_p 固定 0.95",
+      "url": "https://platform.minimax.io/docs/guides/text-models-matrix",
+      "quote": "<td>`adaptive` only\\\n      Default on</td>\n      <td>`low` / `medium` / `high` / `xhigh` / `max`\\\n      Default `max`</td>",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "官方定价（含表头）：输入 $0.80 / 输出 $3.10 / 缓存读取 $0.05（每百万 token）",
+      "url": "https://platform.minimax.io/docs/pricing/overview",
+      "quote": "| **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens | **Prompt caching Read** \\$ / M tokens |\n| :- | :-: | :-: | :-: |\n| **MiniMax-M4** | \\$0.80 | \\$3.10 | \\$0.05 |",
+      "retrieved_at": "2026-12-28"
+    },
+    {
+      "claim": "tool_calling=true、streaming=true 与固定 temperature=1 / top_p=0.95（官方 OpenAI 兼容接口参考）",
+      "url": "https://platform.minimax.io/docs/api-reference/text-openai-api",
+      "quote": "| `stream_options.include_usage` | When streaming, set to `true` to include token usage in the stream. |\n| `tools` | Function tool definitions. |\n| `temperature` | Fixed at `1` on MiniMax models; supported when thinking is off on `DeepSeek-Flash` (`[0, 2]`), see [Compare Models](https://platform.minimax.io/docs/guides/text-models-matrix.md). |\n| `top_p` | Fixed at `0.95` on MiniMax models; supported when thinking is on on `DeepSeek-Flash` (`[0.95, 1]`), see [Compare Models](https://platform.minimax.io/docs/guides/text-models-matrix.md). |",
+      "retrieved_at": "2026-12-28"
+    }
+  ],
+  "unknowns": [],
+  "notes": "官方模型 ID 为 MiniMax-M4（2.74T 总参 / 66B 激活），默认输出 128K、最大 256K；自适应思考常开，不支持修改 temperature（固定 1）与 top_p（固定 0.95）。"
+}

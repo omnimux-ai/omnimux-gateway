@@ -6,10 +6,29 @@
   "vendor_model_id": "lens_vida_nnsr",
   "capability": "图像超分辨率（2倍放大）",
   "operations": [
-    "image_to_image"
+    "image_upscale"
   ],
   "status": "documented",
-  "checked_at": "2026-10-01",
+  "basis": "line_restricted",
+  "checked_at": "2026-12-29",
+  "service_notes": "当前公开线路仅接受 application/json 提交至 POST /v1/images/edits，传入单张公网图片 URL（image 字符串，宽 50–2128 px、高 50–4064 px，≤ 5 MiB，支持 JPG/JPEG/PNG/BMP），固定执行 2 倍超分（lens_vida_nnsr）且单次仅输出 1 张（n 省略或固定为 1）。不支持 multipart/form-data 上传、提示词、多图输入、resolution/output_format 覆写、req_key 覆写及 n>1。",
+  "parameters": [
+    {
+      "name": "n",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1,
+      "fixed": 1,
+      "applies_to": [
+        "image_upscale"
+      ],
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "网关校验强制 volc-image-upscale 单次仅放大 1 张图片（n=1）"
+      }
+    }
+  ],
   "input_modalities": [
     "image"
   ],
@@ -72,6 +91,12 @@
       "url": "https://console.volcengine.com/ai/ability/detail/4/5",
       "quote": "0-50,000次 0.006元/次",
       "retrieved_at": "2026-10-01"
+    },
+    {
+      "claim": "网关校验层强制 volc-image-upscale 仅走 POST /v1/images/edits 且单次数量固定为 1（n=1）",
+      "url": "repo:relay/helper/valid_request.go",
+      "quote": "if imageRequest.Model == service.ModelVolcImageUpscale {\n\t\t\tif relayMode != relayconstant.RelayModeImagesEdits {\n\t\t\t\treturn nil, errors.New(\"volc-image-upscale is only supported on /v1/images/edits\")\n\t\t\t}\n\t\t\tif imageRequest.N != nil && *imageRequest.N != 1 {\n\t\t\t\treturn nil, errors.New(\"n must be 1 for volc-image-upscale\")\n\t\t\t}",
+      "retrieved_at": "2026-12-29"
     }
   ],
   "unknowns": [

@@ -20,7 +20,10 @@ import { docsQuickstartUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const ja: LandingCopy = {
-  meta: { title: 'OmniMux デスクトップ — バズ動画を発見・再現・拡散' },
+  meta: {
+    title:
+      'OmniMux デスクトップ — クリエイターと企業のための AI コンテンツスタジオ',
+  },
   skip: '本文へスキップ',
 
   nav: {
@@ -30,6 +33,7 @@ export const ja: LandingCopy = {
     tools: 'ツール',
     ext: '拡張機能',
     pricing: '料金',
+    crossBorder: 'TikTok 越境',
     resources: 'リソース',
     download: 'β版を入手',
     login: 'ログイン',
@@ -43,6 +47,8 @@ export const ja: LandingCopy = {
       video: 'TikTok 動画ダウンロード',
       photo: 'TikTok 画像ダウンロード',
       transcript: 'TikTok 字幕抽出',
+      avatar: 'TikTok 高画質アイコン保存',
+      safeZone: 'TikTok セーフゾーン',
       aiImageGenerator: 'AI 画像生成',
       virtualTryOn: 'AI バーチャル試着',
       aiInfluencer: 'AI インフルエンサー',
@@ -88,11 +94,11 @@ export const ja: LandingCopy = {
   },
 
   hero: {
-    titleA: '発見・再現・拡散する',
-    titleB: 'ECバズ動画',
-    subPre: '商品の魅力をすべての動画に貫く、コンテンツECシステム。',
+    titleA: 'クリエイターと企業のための',
+    titleB: 'AI コンテンツスタジオ',
+    subPre: 'ブランド資産と世界観をすべての動画に貫くローカル AI スタジオ。',
     subHighlight: '使い慣れたAgent',
-    subPost: 'で、広告・EC・口コミ動画を一気通貫で制作。',
+    subPost: 'で、広告・商品紹介・クリエイター動画を一気通貫で制作。',
     tabsAria: '制作モード',
     tabs: { agent: 'Agent', video: '動画', image: '画像' },
     inputLabel: '作りたい内容を入力',
@@ -914,7 +920,7 @@ export const ja: LandingCopy = {
 
   footer: {
     brand: 'デスクトップ版',
-    tagline: 'バズ動画を発見・再現・拡散。',
+    tagline: 'クリエイターと企業のための AI コンテンツスタジオ。',
     columns: [
       {
         title: '探索',
@@ -924,6 +930,11 @@ export const ja: LandingCopy = {
           {
             label: 'AI インフルエンサースタジオ',
             href: '/ai-influencer-studio',
+          },
+          {
+            label: 'TikTok 越境ハブ（Starmiro）',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
           },
           { label: 'デスクトップ版をダウンロード', href: '#download' },
         ],
@@ -1012,14 +1023,17 @@ export const ja: LandingCopy = {
     kindVideo: '動画',
     kindPhoto: '写真',
     kindTranscript: '字幕',
+    kindAvatar: 'アイコン',
     inputLabel: 'TikTok リンク',
     placeholderVideo: 'TikTok 動画のリンクまたは共有テキストを貼り付け',
     placeholderPhoto: 'TikTok 写真投稿のリンクまたは共有テキストを貼り付け',
     placeholderTranscript:
       '公開 TikTok 動画のリンクまたは共有テキストを貼り付け',
+    placeholderAvatar: '@ユーザー名、URL、または vm.tiktok.com 短縮リンク',
     paste: '貼り付け',
     parse: '解析',
     extractTranscript: '字幕を抽出',
+    getAvatar: 'アイコンを取得',
     parsing: '解析中',
     verifying: '確認中',
     turnstileAria: 'Cloudflare 認証',
@@ -1034,6 +1048,24 @@ export const ja: LandingCopy = {
     downloadZip: 'まとめて ZIP でダウンロード',
     zipLocked: 'ログインで利用可',
     recreatePhotos: 'この写真セットを再現',
+    downloadAvatar: '高画質画像を保存',
+    fullSize: '原寸表示',
+    close: '閉じる',
+    statFollowers: 'フォロワー',
+    statFollowing: 'フォロー中',
+    statVideos: '動画',
+    avatarBridgePrompt: 'クリエイターデータを一括取得しますか？',
+    avatarBridgeApi: 'SNS データ API',
+    avatarBridgeCli: 'OmniMux CLI',
+    avatarApiTitle: 'API と CLI で TikTok データを一括取得',
+    avatarApiBody:
+      '従量課金 API で TikTok、Instagram、YouTube、X の公開プロフィールや指標を取得できます。',
+    avatarApiPrimary: 'SNS データ API を見る',
+    avatarApiSecondary: 'CLI を導入',
+    avatarInvalidInput:
+      '有効な TikTok の @ユーザー名、プロフィール URL、または短縮リンクを入力してください',
+    avatarUnavailable:
+      '非公開または存在しないアカウントのため画像を取得できません',
     transcriptTracksAria: '字幕の言語',
     transcriptViewAria: '字幕の表示形式',
     transcriptAutoLabel: '自動',

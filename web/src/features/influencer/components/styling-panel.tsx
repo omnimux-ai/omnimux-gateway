@@ -36,6 +36,7 @@ import { categoryIconSpec } from '../lib/category-icon-keys'
 import {
   DEFAULT_VISIBLE_STYLING_VIEW_MODES,
   MAX_STYLING_PROMPT_LENGTH,
+  resolveQuickPickTitle,
   resolveStylingViewMode,
   resolveStylingViewModes,
   STYLING_ASPECT_RATIOS,
@@ -45,6 +46,7 @@ import {
 import type {
   LookLocks,
   StylingAspectRatio,
+  StylingQuickPick,
   StylingRefSlot,
   StylingReferenceMeta,
   StylingTaxonomy,
@@ -52,13 +54,14 @@ import type {
 } from '../types'
 import { AccHead } from './builder-panel'
 import { MediaSlot } from './media-slot'
-import { OptionCard } from './option-card'
+import { OptionCard, OptionCardThumbnail } from './option-card'
 import { PanelCard } from './panel-card'
 import type { StylingPickerTarget } from './styling-reference-picker'
 import { ViewModePreview } from './view-mode-preview'
 
 interface Props {
   taxonomy?: StylingTaxonomy
+  quickPicks?: Partial<Record<StylingRefSlot, StylingQuickPick[]>>
   state: StylingState
   locks: LookLocks
   assetsRef: RefObject<HTMLDivElement | null>
@@ -67,6 +70,7 @@ interface Props {
   onOpenPicker: (target: StylingPickerTarget) => void
   onUploadSubjectFiles: (files: File[]) => void
   onClearSubjects: () => void
+  onPickQuickTemplate?: (slot: StylingRefSlot, pick: StylingQuickPick) => void
   onActivatePinnedReference: (slot: StylingRefSlot) => void
   onClearReference: (slot: StylingRefSlot) => void
   onPreviewImage?: (url: string, label?: string) => void
@@ -113,8 +117,18 @@ function variantBadgeKeys(ref: StylingReferenceMeta): string[] {
   return keys
 }
 
+function matchesPinnedReference(
+  pinned: StylingReferenceMeta | undefined,
+  pick: StylingQuickPick
+): boolean {
+  if (!pinned || pick.kind !== 'template') return false
+  if (pinned.template_id && pinned.template_id === pick.id) return true
+  return Boolean(pinned.url && pinned.url === pick.url)
+}
+
 export function StylingPanel(props: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n.resolvedLanguage || i18n.language || 'en'
 
   const aspectRatios = props.taxonomy?.aspect_ratios?.length
     ? props.taxonomy.aspect_ratios
@@ -224,16 +238,24 @@ export function StylingPanel(props: Props) {
         const isTemplateSelected = Boolean(activeRef)
         const hasActive = selected.length > 0 || isTemplateSelected
         const cardKind = cat.kind ?? 'media'
+        const slotQuickPicks = slot ? (props.quickPicks?.[slot] ?? []) : []
+        const useDynamicPicks = Boolean(slot && slotQuickPicks.length > 0)
         const visibleOptions = visibleStylingOptions(cat)
         const badgeKeys = pinnedRef ? variantBadgeKeys(pinnedRef) : []
         const pinnedLabel = pinnedRef?.title
           ? t(pinnedRef.title)
           : t('Selected')
 
-        let trailingTile: ReactNode = null
-        if (slot && pinnedRef) {
-          trailingTile = (
-            <div className='inf-opt-tpl-wrap'>
+        const renderPinnedTile = (
+          targetSlot: StylingRefSlot,
+          keySuffix = 'external'
+        ): ReactNode => {
+          if (!pinnedRef) return null
+          return (
+            <div
+              key={`pinned-${targetSlot}-${keySuffix}`}
+              className='inf-opt-tpl-wrap'
+            >
               <Button
                 type='button'
                 variant='ghost'
@@ -242,10 +264,10 @@ export function StylingPanel(props: Props) {
                 aria-pressed={isTemplateSelected}
                 onClick={() => {
                   if (isTemplateSelected) {
-                    props.onOpenPicker({ kind: 'slot', slot })
+                    props.onOpenPicker({ kind: 'slot', slot: targetSlot })
                     return
                   }
-                  props.onActivatePinnedReference(slot)
+                  props.onActivatePinnedReference(targetSlot)
                 }}
                 className={cn(
                   'inf-opt inf-opt-media inf-opt-labeled inf-opt-tpl-tile',
@@ -253,11 +275,11 @@ export function StylingPanel(props: Props) {
                 )}
               >
                 <span className='inf-opt-visual'>
-                  <img
+                  <OptionCardThumbnail
                     className='inf-thumb'
-                    loading='lazy'
-                    src={pinnedRef.url}
-                    alt=''
+                    src={pinnedRef.thumbUrl || pinnedRef.url}
+                    fallbackSrc={pinnedRef.url}
+                    eager
                   />
                   {badgeKeys.length > 0 ? (
                     <span className='inf-opt-tpl-badges'>
@@ -274,7 +296,7 @@ export function StylingPanel(props: Props) {
               <button
                 type='button'
                 disabled={props.disabled}
-                onClick={() => props.onClearReference(slot)}
+                onClick={() => props.onClearReference(targetSlot)}
                 aria-label={`${t('Remove')} ${pinnedLabel}`}
                 className='inf-opt-tpl-remove'
               >
@@ -282,18 +304,118 @@ export function StylingPanel(props: Props) {
               </button>
             </div>
           )
-        } else if (slot) {
-          trailingTile = (
-            <button
-              type='button'
-              disabled={props.disabled}
-              onClick={() => props.onOpenPicker({ kind: 'slot', slot })}
-              aria-label={t('More templates')}
-              className='inf-opt inf-opt-more-tpl'
-            >
-              <Plus className='size-4' aria-hidden='true' />
-              <span>{t('More templates')}</span>
-            </button>
+        }
+
+        const moreTile: ReactNode = slot ? (
+          <button
+            type='button'
+            disabled={props.disabled}
+            onClick={() => props.onOpenPicker({ kind: 'slot', slot })}
+            aria-label={t('More templates')}
+            className='inf-opt inf-opt-more-tpl'
+          >
+            <Plus className='size-4' aria-hidden='true' />
+            <span>{t('More templates')}</span>
+          </button>
+        ) : null
+
+        const renderBodyCards = (): ReactNode => {
+          if (slot && useDynamicPicks) {
+            const basePicks = slotQuickPicks.slice(0, 8)
+            const pinnedInBase = Boolean(
+              pinnedRef &&
+              basePicks.some((pick) => matchesPinnedReference(pinnedRef, pick))
+            )
+            const displayedPicks =
+              pinnedRef && !pinnedInBase ? basePicks.slice(0, 7) : basePicks
+
+            let pinnedRendered = false
+            return (
+              <>
+                {pinnedRef && !pinnedInBase ? renderPinnedTile(slot) : null}
+                {displayedPicks.map((pick) => {
+                  if (pick.kind === 'option') {
+                    const optId = pick.option_id || pick.id
+                    const title = resolveQuickPickTitle(pick, t, lang)
+                    return (
+                      <OptionCard
+                        key={`opt-${pick.id}`}
+                        categoryId={cat.id}
+                        kind={cardKind}
+                        option={{
+                          id: optId,
+                          label_en: pick.title,
+                          imageUrl: pick.thumb_url || pick.url,
+                          fallbackImageUrl: pick.url,
+                        }}
+                        labelOverride={title}
+                        alwaysLabel={cardKind === 'media'}
+                        selected={selected.includes(optId)}
+                        locked={lockedIds.includes(optId)}
+                        lockDescriptionId='inf-styling-lock-desc'
+                        eager
+                        onClick={() =>
+                          props.onPickOption(cat.id, optId, cat.max)
+                        }
+                      />
+                    )
+                  }
+
+                  const isMatchPinned =
+                    !pinnedRendered && matchesPinnedReference(pinnedRef, pick)
+                  if (isMatchPinned && pinnedRef) {
+                    pinnedRendered = true
+                    return renderPinnedTile(slot, pick.id)
+                  }
+
+                  const title = resolveQuickPickTitle(pick, t, lang)
+                  return (
+                    <OptionCard
+                      key={`tpl-${pick.id}`}
+                      categoryId={cat.id}
+                      kind='media'
+                      option={{
+                        id: pick.id,
+                        label_en: pick.title,
+                        imageUrl: pick.thumb_url || pick.url,
+                        fallbackImageUrl: pick.url,
+                      }}
+                      labelOverride={title}
+                      alwaysLabel
+                      selected={false}
+                      eager
+                      onClick={() => {
+                        props.onPickQuickTemplate?.(slot, pick)
+                      }}
+                    />
+                  )
+                })}
+                {moreTile}
+              </>
+            )
+          }
+
+          const staticOptions =
+            slot && pinnedRef ? visibleOptions.slice(0, 7) : visibleOptions
+          return (
+            <>
+              {slot && pinnedRef ? renderPinnedTile(slot) : null}
+              {staticOptions.map((opt) => (
+                <OptionCard
+                  key={opt.id}
+                  categoryId={cat.id}
+                  kind={cardKind}
+                  option={opt}
+                  alwaysLabel={cardKind === 'media'}
+                  selected={selected.includes(opt.id)}
+                  locked={lockedIds.includes(opt.id)}
+                  lockDescriptionId='inf-styling-lock-desc'
+                  eager={open}
+                  onClick={() => props.onPickOption(cat.id, opt.id, cat.max)}
+                />
+              ))}
+              {moreTile}
+            </>
           )
         }
 
@@ -311,22 +433,7 @@ export function StylingPanel(props: Props) {
               onToggle={() => props.onToggleGroup(cat.id)}
             />
             {open ? (
-              <div className='inf-acc-body'>
-                {visibleOptions.map((opt) => (
-                  <OptionCard
-                    key={opt.id}
-                    categoryId={cat.id}
-                    kind={cardKind}
-                    option={opt}
-                    alwaysLabel={cardKind === 'media'}
-                    selected={selected.includes(opt.id)}
-                    locked={lockedIds.includes(opt.id)}
-                    lockDescriptionId='inf-styling-lock-desc'
-                    onClick={() => props.onPickOption(cat.id, opt.id, cat.max)}
-                  />
-                ))}
-                {trailingTile}
-              </div>
+              <div className='inf-acc-body'>{renderBodyCards()}</div>
             ) : null}
           </div>
         )

@@ -22,6 +22,9 @@ type MobileAuthConfig struct {
 	SMSVolcTemplateID      string
 	SMSOTPTTLSeconds       int
 	SMSTurnstileRequired   bool
+	EmailAuthEnabled       bool
+	EmailOTPTTLSeconds     int
+	EmailTurnstileRequired bool
 	WeChatOpenEnabled      bool
 	WeChatOpenWebAppID     string
 	WeChatOpenWebAppSecret string
@@ -32,6 +35,9 @@ type MobileAuthConfig struct {
 	AppleAuthEnabled       bool
 	AppleAllowedAudiences  []string
 	AppleJWKSURL           string
+	GoogleAuthEnabled      bool
+	GoogleAllowedAudiences []string
+	GoogleJWKSURL          string
 }
 
 var (
@@ -47,6 +53,9 @@ func SetMobileAuthConfigOverride(cfg *MobileAuthConfig) func() {
 		cp := *cfg
 		if cfg.AppleAllowedAudiences != nil {
 			cp.AppleAllowedAudiences = append([]string(nil), cfg.AppleAllowedAudiences...)
+		}
+		if cfg.GoogleAllowedAudiences != nil {
+			cp.GoogleAllowedAudiences = append([]string(nil), cfg.GoogleAllowedAudiences...)
 		}
 		mobileAuthOverride = &cp
 	} else {
@@ -102,6 +111,9 @@ func MobileAuthConfigSnapshot() MobileAuthConfig {
 		if override.AppleAllowedAudiences != nil {
 			cp.AppleAllowedAudiences = append([]string(nil), override.AppleAllowedAudiences...)
 		}
+		if override.GoogleAllowedAudiences != nil {
+			cp.GoogleAllowedAudiences = append([]string(nil), override.GoogleAllowedAudiences...)
+		}
 		return cp
 	}
 
@@ -109,6 +121,12 @@ func MobileAuthConfigSnapshot() MobileAuthConfig {
 	if raw := strings.TrimSpace(os.Getenv("SMS_OTP_TTL_SECONDS")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 60 && parsed <= 900 {
 			ttl = parsed
+		}
+	}
+	emailTTL := 300
+	if raw := strings.TrimSpace(os.Getenv("EMAIL_OTP_TTL_SECONDS")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 60 && parsed <= 900 {
+			emailTTL = parsed
 		}
 	}
 
@@ -124,6 +142,9 @@ func MobileAuthConfigSnapshot() MobileAuthConfig {
 		SMSVolcTemplateID:      strings.TrimSpace(os.Getenv("SMS_VOLC_TEMPLATE_ID")),
 		SMSOTPTTLSeconds:       ttl,
 		SMSTurnstileRequired:   parseMobileAuthBoolEnv("SMS_TURNSTILE_REQUIRED_WEB", true),
+		EmailAuthEnabled:       parseMobileAuthBoolEnv("EMAIL_AUTH_ENABLED", false),
+		EmailOTPTTLSeconds:     emailTTL,
+		EmailTurnstileRequired: parseMobileAuthBoolEnv("EMAIL_TURNSTILE_REQUIRED_WEB", true),
 		WeChatOpenEnabled:      parseMobileAuthBoolEnv("WECHAT_OPEN_ENABLED", false),
 		WeChatOpenWebAppID:     strings.TrimSpace(os.Getenv("WECHAT_OPEN_WEB_APP_ID")),
 		WeChatOpenWebAppSecret: strings.TrimSpace(os.Getenv("WECHAT_OPEN_WEB_APP_SECRET")),
@@ -134,5 +155,8 @@ func MobileAuthConfigSnapshot() MobileAuthConfig {
 		AppleAuthEnabled:       parseMobileAuthBoolEnv("APPLE_AUTH_ENABLED", false),
 		AppleAllowedAudiences:  splitCSVEnv("APPLE_AUTH_ALLOWED_AUDIENCES"),
 		AppleJWKSURL:           envOrDefault("APPLE_AUTH_JWKS_URL", "https://appleid.apple.com/auth/keys"),
+		GoogleAuthEnabled:      parseMobileAuthBoolEnv("GOOGLE_AUTH_ENABLED", false),
+		GoogleAllowedAudiences: splitCSVEnv("GOOGLE_AUTH_ALLOWED_AUDIENCES"),
+		GoogleJWKSURL:          envOrDefault("GOOGLE_AUTH_JWKS_URL", "https://www.googleapis.com/oauth2/v3/certs"),
 	}
 }

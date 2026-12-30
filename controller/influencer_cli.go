@@ -67,6 +67,9 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.POST("/billing/apple/verify", write, middleware.CriticalRateLimit(), PostInfluencerBillingAppleVerify)
 	group.POST("/billing/apple/restore", write, middleware.CriticalRateLimit(), PostInfluencerBillingAppleRestore)
 	group.GET("/billing/orders", read, GetInfluencerBillingOrders)
+	// fork: app-referral isolated mobile invite campaign routes.
+	group.GET("/referral/me", read, GetInfluencerReferralMe)
+	group.POST("/referral/bind", write, middleware.UserCriticalRateLimit("app_referral_bind"), PostInfluencerReferralBind)
 	// fork: influencer-rec-m4 — preferences, favorites, and idempotent feed events.
 	group.GET("/profile/preferences", read, GetInfluencerProfilePreferences)
 	group.PUT("/profile/preferences", write, PutInfluencerProfilePreferences)
@@ -855,7 +858,7 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		videoPayload["default_quality_tier"] = service.InfluencerVideoQualityTierFast
 		videoPayload["quality_tiers"] = qualityTiers
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+	optionsData := gin.H{
 		"version": 1, "taxonomy": influencer.Taxonomy(), "taxonomy_etag": influencer.ETag(),
 		"defaults":         defaultsPayload,
 		"creation_enabled": service.IsInfluencerSurfaceWriteEnabled(surface),
@@ -877,7 +880,11 @@ func GetInfluencerCLIOptions(c *gin.Context) {
 		"video":         videoPayload,
 		"upscale":       upscaleOptions,
 		"media":         gin.H{"reference_image_max_bytes": 5 * 1024 * 1024, "reference_image_mime_types": []string{"image/jpeg", "image/png", "image/webp"}, "video_containers": []string{"mp4", "mov"}, "video_codecs": []string{"h264", "hevc"}, "min_dimension": 300, "max_dimension": 6000, "min_pixels": 407696, "max_pixels": 8295044, "min_fps": 24, "max_fps": 60, "min_aspect_ratio": 0.4, "max_aspect_ratio": 2.5},
-	}})
+	}
+	if surface == service.InfluencerSurfaceApp {
+		optionsData["referral"] = buildAppReferralOptionsCapability(c.Request.Context())
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": optionsData})
 }
 
 // PostInfluencerCLIVideoInspect checks an owner-controlled or public catalog

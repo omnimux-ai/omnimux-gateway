@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 // fork: shared TikTok tool page types, URL map, and SEO locale tags. Kept in
 // a leaf module so ./locales/* never form a circular import with ./content.
 
-export type ToolKind = 'video' | 'photo' | 'transcript'
+export type ToolKind = 'video' | 'photo' | 'transcript' | 'avatar'
 export type ToolLocale = 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'es' | 'id'
 
 export interface ToolPageContent {
@@ -42,31 +42,37 @@ export const TOOL_PATHS: Record<ToolLocale, Record<ToolKind, string>> = {
     video: '/tools/tiktok-video-downloader',
     photo: '/tools/tiktok-photo-downloader',
     transcript: '/tools/tiktok-transcript-generator',
+    avatar: '/tools/tiktok-profile-picture-downloader',
   },
   'zh-CN': {
     video: '/zh/tools/tiktok-video-downloader',
     photo: '/zh/tools/tiktok-photo-downloader',
     transcript: '/zh/tools/tiktok-transcript-generator',
+    avatar: '/zh/tools/tiktok-profile-picture-downloader',
   },
   'zh-TW': {
     video: '/zh-tw/tools/tiktok-video-downloader',
     photo: '/zh-tw/tools/tiktok-photo-downloader',
     transcript: '/zh-tw/tools/tiktok-transcript-generator',
+    avatar: '/zh-tw/tools/tiktok-profile-picture-downloader',
   },
   ja: {
     video: '/ja/tools/tiktok-video-downloader',
     photo: '/ja/tools/tiktok-photo-downloader',
     transcript: '/ja/tools/tiktok-transcript-generator',
+    avatar: '/ja/tools/tiktok-profile-picture-downloader',
   },
   es: {
     video: '/es/tools/tiktok-video-downloader',
     photo: '/es/tools/tiktok-photo-downloader',
     transcript: '/es/tools/tiktok-transcript-generator',
+    avatar: '/es/tools/tiktok-profile-picture-downloader',
   },
   id: {
     video: '/id/tools/tiktok-video-downloader',
     photo: '/id/tools/tiktok-photo-downloader',
     transcript: '/id/tools/tiktok-transcript-generator',
+    avatar: '/id/tools/tiktok-profile-picture-downloader',
   },
 }
 

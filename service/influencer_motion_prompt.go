@@ -318,6 +318,221 @@ var influencerMotionDepthSections = []string{
 	"【画质、声音与锁定项】",
 }
 
+const (
+	influencerMotionDepthTimelineOpenMandate  = "开场与全片动作起止时机、手势卡点节拍、转身方向与取景范围完全同步@视频1。"
+	influencerMotionDepthTimelineCloseMandate = "以上文字仅作动作对照，时序、幅度与转身方向与@视频1冲突时以@视频1逐帧为准。"
+	influencerMotionDepthSilentMandate        = "本阶段仅输出纯画面，全程保持完全静音，不生成任何背景音乐、人声、旁白或环境音效。"
+	influencerMotionDepthDriverLockMandate    = "@视频1仅用于参考躯干、头部与四肢动作轨迹及运镜，忽略@视频1中与目标人物五官、发型、造型或场景冲突的原视频轮廓干扰。成片为真实实拍画面，严禁出现灰度深度图白模轮廓或驱动黑底。"
+
+	influencerMotionDepthAddendumHeader = "【本次输入补充规则】"
+	influencerMotionDepthModuleAnchor   = "- 定妆锚点规则：当参考图标签指明为定妆锚点、首帧或综合参考时，判定为 role: \"styled_anchor\"，将其视为人物身份、发型、妆容、穿搭、场景布局与光学调色质感的整体锚点；直接锁定其穿搭、场景与光学特征，并在 outfit_breakdown 中标明锁定目标参考；严禁写不带入该图背景或衣物，也严禁覆盖其复古或柔焦光学质感。"
+	influencerMotionDepthModuleMultiID  = "- 多人物参考图规则：首张主人物图（通常为@图片1）锁定面部五官、骨相、原生肤质与默认发型；其余人物图补充身高比例、体态与多视角一致性（含侧背面发型轮廓）。若参考图含纯色棚拍背景、无影底或展示底座，在锁定项中抽象写明「不带入@图片N的纯色背景与展示底座」。"
+	influencerMotionDepthModuleSlotRef  = "- 独立单槽参考图规则：独立槽位参考图（服装/发型/妆容/配饰/场景/道具等）严格执行单槽隔离，仅迁移各自维度，明确不带入该图无关人物、五官、发型、姿势、原有背景、图标或展示底座（定妆锚点除外）。已提供独立槽位参考图的维度直接锁定目标参考，若锁定维度涉及服装则在 outfit_breakdown 中标明锁定目标参考；其余未锁定维度按原片如实反推。"
+	influencerMotionDepthModuleStyleRef = "- 独立风格参考图规则：若存在独立风格参考图（@图片K，role: \"style\"），须在【素材分工】与【场景与光线】中显式写明「整体影像载体、曝光、色调、高光晕染与柔焦颗粒质感严格锁定@图片K」并写出从该图观测到的具体光学特征；并在【画质、声音与锁定项】写明「仅参考@图片K的光学曝光、色温、高光晕染与柔焦颗粒质感，不带入@图片K的人物五官、脸型与发型」。"
+	influencerMotionDepthModuleUserText = "- 用户明确要求优先：用户要求中明确点名的服饰、发型、妆容、配饰、场景、道具或风格享有最高优先级并直接落盘；用户未点名的其余维度仍按原片如实反推，不可因局部要求遗漏原片其余视觉元素。"
+)
+
+var (
+	influencerMotionDepthAnchorKeywords    = []string{"styled_anchor", "定妆", "锚点", "首帧", "综合参考", "first_frame"}
+	influencerMotionDepthUserAnchorPhrases = []string{"定妆锚点", "styled_anchor", "first_frame", "综合参考", "按首帧", "锁定首帧"}
+	influencerMotionDepthMultiIDExact      = []string{"角色", "人物", "character", "人脸标准卡", "素衣全身卡", "人脸参考", "人脸参考照", "人物多视角参考", "角色正脸", "角色半身", "角色全身", "角色侧全身", "角色多视角", "角色正面", "角色背面", "角色侧面"}
+	influencerMotionDepthMultiIDSub        = []string{"人脸标准卡", "素衣全身卡", "多视角", "半身", "全身", "正面", "侧面", "背面"}
+	influencerMotionDepthNonIDSlotKeywords = []string{"服装", "服饰", "穿搭", "outfit", "衣", "裙", "裤", "鞋", "外套", "发型", "hair", "妆容", "makeup", "配饰", "饰品", "accessory", "场景", "scene", "道具", "prop", "风格", "style", "调色", "滤镜", "光影"}
+	influencerMotionDepthStyleKeywords     = []string{"风格", "style", "调色", "滤镜", "光影"}
+)
+
+func normalizeInfluencerMotionImageTag(idx int, tags []string) string {
+	tag := "未标注"
+	if idx == 0 {
+		tag = "角色"
+	}
+	if idx < len(tags) && strings.TrimSpace(tags[idx]) != "" {
+		tag = strings.TrimSpace(tags[idx])
+	}
+	return tag
+}
+
+func containsAnyKeywordFold(s string, keywords []string) bool {
+	lower := strings.ToLower(s)
+	for _, kw := range keywords {
+		if strings.Contains(lower, strings.ToLower(kw)) {
+			return true
+		}
+	}
+	return false
+}
+
+func isInfluencerMotionIdentityTag(tag string) bool {
+	trimmed := strings.TrimSpace(tag)
+	if trimmed == "" {
+		return false
+	}
+	if slices.Contains(influencerMotionDepthMultiIDExact, trimmed) || slices.Contains(influencerMotionDepthMultiIDExact, strings.ToLower(trimmed)) {
+		return true
+	}
+	if containsAnyKeywordFold(trimmed, influencerMotionDepthAnchorKeywords) || containsAnyKeywordFold(trimmed, influencerMotionDepthNonIDSlotKeywords) {
+		return false
+	}
+	return containsAnyKeywordFold(trimmed, influencerMotionDepthMultiIDSub)
+}
+
+// BuildInfluencerMotionDepthSystemPrompt assembles the lean, universal base
+// planner prompt with only the conditional rule modules needed for the current
+// input slots and user request.
+func BuildInfluencerMotionDepthSystemPrompt(in InfluencerMotionPlanInput) string {
+	var (
+		hasAnchor   bool
+		hasMultiID  bool
+		hasSlotRef  bool
+		hasStyleRef bool
+		idCount     int
+	)
+	imgCount := len(in.ImageURLs)
+	if imgCount == 0 && len(in.ImageTags) > 0 {
+		imgCount = len(in.ImageTags)
+	}
+	for i := range imgCount {
+		tag := normalizeInfluencerMotionImageTag(i, in.ImageTags)
+		tagIsAnchor := containsAnyKeywordFold(tag, influencerMotionDepthAnchorKeywords)
+		tagIsStyle := !tagIsAnchor && containsAnyKeywordFold(tag, influencerMotionDepthStyleKeywords)
+		tagIsID := !tagIsAnchor && isInfluencerMotionIdentityTag(tag)
+		tagIsUnlabeled := tag == "未标注"
+
+		if tagIsAnchor {
+			hasAnchor = true
+		}
+		if imgCount > 1 {
+			if tagIsID || tagIsUnlabeled {
+				idCount++
+			}
+			if !tagIsAnchor && !containsAnyKeywordFold(tag, influencerMotionDepthNonIDSlotKeywords) && containsAnyKeywordFold(tag, influencerMotionDepthMultiIDSub) {
+				hasMultiID = true
+			}
+			if !tagIsID && !tagIsAnchor {
+				hasSlotRef = true
+			}
+			if tagIsStyle || tagIsUnlabeled {
+				hasStyleRef = true
+			}
+		}
+	}
+	if idCount >= 2 {
+		hasMultiID = true
+	}
+	userPrompt := strings.TrimSpace(in.UserPrompt)
+	if containsAnyKeywordFold(userPrompt, influencerMotionDepthUserAnchorPhrases) {
+		hasAnchor = true
+	}
+
+	var modules []string
+	if hasAnchor {
+		modules = append(modules, influencerMotionDepthModuleAnchor)
+	}
+	if hasMultiID {
+		modules = append(modules, influencerMotionDepthModuleMultiID)
+	}
+	if hasSlotRef {
+		modules = append(modules, influencerMotionDepthModuleSlotRef)
+	}
+	if hasStyleRef {
+		modules = append(modules, influencerMotionDepthModuleStyleRef)
+	}
+	if userPrompt != "" {
+		modules = append(modules, influencerMotionDepthModuleUserText)
+	}
+
+	base := strings.TrimSpace(influencerMotionDepthJointSystem)
+	if len(modules) == 0 {
+		return base
+	}
+	var b strings.Builder
+	b.WriteString(base)
+	b.WriteString("\n\n")
+	b.WriteString(influencerMotionDepthAddendumHeader)
+	for _, m := range modules {
+		b.WriteByte('\n')
+		b.WriteString(m)
+	}
+	return b.String()
+}
+
+// FinalizeInfluencerMotionDepthPrompt deterministically injects fixed protocol
+// sentences into the five-section depth motion prompt without duplicating them.
+// Prompts missing required headings or with out-of-order headings are returned
+// unchanged so GuardInfluencerMotionDepthPrompt rejects them explicitly.
+func FinalizeInfluencerMotionDepthPrompt(prompt string) string {
+	trimmed := strings.TrimSpace(prompt)
+	if trimmed == "" {
+		return trimmed
+	}
+	starts := make([]int, len(influencerMotionDepthSections))
+	prevIdx := -1
+	for i, heading := range influencerMotionDepthSections {
+		idx := strings.Index(trimmed, heading)
+		if idx < 0 || idx <= prevIdx {
+			return trimmed
+		}
+		starts[i] = idx
+		prevIdx = idx
+	}
+
+	const (
+		timelineIdx = 3
+		qualityIdx  = 4
+	)
+
+	var b strings.Builder
+	b.WriteString(trimmed[:starts[timelineIdx]])
+
+	// 【首帧与动作时间轴】
+	timelineHeading := influencerMotionDepthSections[timelineIdx]
+	timelineBody := strings.TrimSpace(trimmed[starts[timelineIdx]+len(timelineHeading) : starts[qualityIdx]])
+	b.WriteString(timelineHeading)
+	b.WriteByte('\n')
+	if !strings.Contains(timelineBody, "同步@视频1") && !strings.Contains(timelineBody, "跟随@视频1") {
+		b.WriteString(influencerMotionDepthTimelineOpenMandate)
+		if timelineBody != "" {
+			b.WriteByte('\n')
+		}
+	}
+	if timelineBody != "" {
+		b.WriteString(timelineBody)
+	}
+	if !strings.Contains(timelineBody, "以@视频1逐帧为准") {
+		if timelineBody != "" || (!strings.Contains(timelineBody, "同步@视频1") && !strings.Contains(timelineBody, "跟随@视频1")) {
+			b.WriteByte('\n')
+		}
+		b.WriteString(influencerMotionDepthTimelineCloseMandate)
+	}
+	b.WriteString("\n\n")
+
+	// 【画质、声音与锁定项】
+	qualityHeading := influencerMotionDepthSections[qualityIdx]
+	qualityBody := strings.TrimSpace(trimmed[starts[qualityIdx]+len(qualityHeading):])
+	b.WriteString(qualityHeading)
+	b.WriteByte('\n')
+	if qualityBody != "" {
+		b.WriteString(qualityBody)
+	}
+	hasContent := qualityBody != ""
+	if !strings.Contains(qualityBody, influencerMotionDepthSilentMandate) {
+		if hasContent {
+			b.WriteByte('\n')
+		}
+		b.WriteString(influencerMotionDepthSilentMandate)
+		hasContent = true
+	}
+	if !strings.Contains(qualityBody, "灰度深度图白模轮廓或驱动黑底") &&
+		!strings.Contains(qualityBody, "彩色骨骼线条") &&
+		!strings.Contains(qualityBody, "纯白石膏人偶") {
+		if hasContent {
+			b.WriteByte('\n')
+		}
+		b.WriteString(influencerMotionDepthDriverLockMandate)
+	}
+	return b.String()
+}
+
 var (
 	influencerMotionStickerNegationRe = regexp.MustCompile(`(?:(?:严禁|禁止|避免)(?:出现|添补|带入)|不凭空添补|不添补|不含|不带|无)[^，,。；;\n【】的且但并]{0,18}(?:贴纸|贴片|标签|水印|徽标)(?:装饰|水印|贴纸|贴片|标签|徽标)*`)
 	influencerMotionStickerMotifs     = []string{"兔耳", "兔子", "猫耳", "熊耳", "蝴蝶结", "徽章", "爱心", "卡通", "昵称", "花字"}
@@ -467,6 +682,7 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	}
 
 	modelName := ResolveInfluencerMotionPlannerModel()
+	systemPrompt := BuildInfluencerMotionDepthSystemPrompt(in)
 	var shaKey, publicURIKey string
 	if trimmedSHA := strings.ToLower(strings.TrimSpace(in.VideoSHA256)); trimmedSHA != "" {
 		shaKey = influencerMotionDepthCacheKey(in, modelName, "sha256:"+trimmedSHA)
@@ -478,7 +694,7 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	}
 	for _, key := range []string{shaKey, publicURIKey} {
 		if cached, hit := influencerMotionPlanCacheGet(ctx, key); hit {
-			if guarded, guardErr := GuardInfluencerMotionDepthPrompt(cached.Prompt); guardErr == nil {
+			if guarded, guardErr := GuardInfluencerMotionDepthPrompt(FinalizeInfluencerMotionDepthPrompt(cached.Prompt)); guardErr == nil {
 				return InfluencerMotionPlan{Prompt: guarded, CacheHit: true}, nil
 			}
 		}
@@ -491,7 +707,7 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	if shaKey == "" {
 		shaKey = influencerMotionDepthCacheKey(in, modelName, "sha256:"+influencerRecreateBytesSHA256Hex(video))
 		if cached, hit := influencerMotionPlanCacheGet(ctx, shaKey); hit {
-			if guarded, guardErr := GuardInfluencerMotionDepthPrompt(cached.Prompt); guardErr == nil {
+			if guarded, guardErr := GuardInfluencerMotionDepthPrompt(FinalizeInfluencerMotionDepthPrompt(cached.Prompt)); guardErr == nil {
 				return InfluencerMotionPlan{Prompt: guarded, CacheHit: true}, nil
 			}
 		}
@@ -541,7 +757,7 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 	}
 
 	session := newInfluencerMotionPlanSession()
-	reply, err := InfluencerMotionChat(ctx, influencerMotionDepthJointSystem, content, shapeCheck, session)
+	reply, err := InfluencerMotionChat(ctx, systemPrompt, content, shapeCheck, session)
 	if err != nil {
 		return InfluencerMotionPlan{Traces: session.traces()}, fmt.Errorf("motion depth plan failed: %w", err)
 	}
@@ -556,7 +772,9 @@ func PlanInfluencerMotionDepthPrompt(parent context.Context, in InfluencerMotion
 			ctx,
 			validatedPrompt,
 			modReport,
-			GuardInfluencerMotionDepthPrompt,
+			func(candidate string) (string, error) {
+				return GuardInfluencerMotionDepthPrompt(FinalizeInfluencerMotionDepthPrompt(candidate))
+			},
 			session,
 		)
 	}
@@ -575,18 +793,12 @@ func parseAndGuardInfluencerMotionDepthPrompt(reply string) (string, error) {
 	if unmarshalErr := common.UnmarshalJsonStr(influencerMotionStripFence(reply), &parsed); unmarshalErr != nil {
 		return "", errors.New("no usable depth prompt")
 	}
-	return GuardInfluencerMotionDepthPrompt(parsed.FinalPrompt)
+	return GuardInfluencerMotionDepthPrompt(FinalizeInfluencerMotionDepthPrompt(parsed.FinalPrompt))
 }
 
 func appendInfluencerMotionImageParts(ctx context.Context, content []map[string]any, imageURLs, imageTags []string, labelFormat string) ([]map[string]any, error) {
 	for i, imgURL := range imageURLs {
-		tag := "未标注"
-		if i == 0 {
-			tag = "角色"
-		}
-		if i < len(imageTags) && strings.TrimSpace(imageTags[i]) != "" {
-			tag = strings.TrimSpace(imageTags[i])
-		}
+		tag := normalizeInfluencerMotionImageTag(i, imageTags)
 		imgBytes, err := influencerMotionFetchMedia(ctx, imgURL, influencerMotionMaxFrameBytes)
 		if err != nil {
 			return nil, err
@@ -1191,6 +1403,109 @@ func influencerMotionInlinePart(raw string) (map[string]any, error) {
 	return map[string]any{"inlineData": map[string]any{"mimeType": mimeType, "data": data}}, nil
 }
 
+func containsMotionRoleAnchor(s string) bool {
+	return strings.Contains(s, "@图片") || strings.Contains(s, "第0帧") || strings.Contains(s, "第 0 帧")
+}
+
+// replaceInfluencerMotionDriverRoleSection swaps the @视频1 driver wording inside
+// 【素材分工】 while retaining reference-image boundary and anti-collage clauses
+// (@图片K / 第0帧 / 第 0 帧) emitted by the planner. Splitting on the earliest of
+// "\n\n" and "\n【" avoids swallowing the next heading when no blank line separates sections.
+func replaceInfluencerMotionDriverRoleSection(cleaned, driverCue string) string {
+	rest, found := strings.CutPrefix(cleaned, "【素材分工】")
+	if !found {
+		return driverCue + "\n\n" + cleaned
+	}
+	driverCueBody := strings.TrimPrefix(driverCue, "【素材分工】\n")
+	breakIdx := strings.Index(rest, "\n\n")
+	nextHeaderIdx := strings.Index(rest, "\n【")
+	var roleBody, suffix string
+	switch {
+	case breakIdx >= 0 && (nextHeaderIdx < 0 || breakIdx < nextHeaderIdx):
+		roleBody = rest[:breakIdx]
+		suffix = "\n\n" + rest[breakIdx+len("\n\n"):]
+	case nextHeaderIdx >= 0:
+		roleBody = rest[:nextHeaderIdx]
+		suffix = "\n\n【" + rest[nextHeaderIdx+len("\n【"):]
+	default:
+		roleBody = rest
+		suffix = ""
+	}
+	if preserved := extractPreservedMotionRoleClauses(roleBody, driverCueBody); preserved != "" {
+		return driverCue + "\n" + preserved + suffix
+	}
+	return driverCue + suffix
+}
+
+// extractPreservedMotionRoleClauses keeps image-role and frame-0 anti-collage
+// clauses while dropping @视频1 driver-only text and any already-applied driver cue
+// so repeated pose/mannequin adaptation stays idempotent.
+func extractPreservedMotionRoleClauses(sectionBody, driverCueBody string) string {
+	body := strings.TrimLeft(sectionBody, "\n")
+	if stripped, hasCue := strings.CutPrefix(body, driverCueBody); hasCue {
+		body = stripped
+	}
+	var kept []string
+	for line := range strings.SplitSeq(body, "\n") {
+		remaining := strings.TrimSpace(line)
+		for remaining != "" {
+			part, tail, hasPeriod := strings.Cut(remaining, "。")
+			remaining = strings.TrimSpace(tail)
+			s := strings.TrimSpace(part)
+			if s == "" {
+				continue
+			}
+			end := ""
+			if hasPeriod {
+				end = "。"
+			}
+			if !strings.Contains(s, "@视频1") {
+				if containsMotionRoleAnchor(s) {
+					kept = append(kept, s+end)
+				}
+				continue
+			}
+			var sentenceKept []string
+			for semiClause := range strings.SplitSeq(s, "；") {
+				c := strings.TrimSpace(semiClause)
+				if c == "" {
+					continue
+				}
+				if !strings.Contains(c, "@视频1") {
+					if containsMotionRoleAnchor(c) {
+						sentenceKept = append(sentenceKept, c)
+					}
+					continue
+				}
+				inImage := false
+				var subKept []string
+				for commaClause := range strings.SplitSeq(c, "，") {
+					sc := strings.TrimSpace(commaClause)
+					if sc == "" {
+						continue
+					}
+					switch {
+					case strings.Contains(sc, "@视频1"):
+						inImage = false
+					case containsMotionRoleAnchor(sc):
+						inImage = true
+						subKept = append(subKept, sc)
+					case inImage:
+						subKept = append(subKept, sc)
+					}
+				}
+				if len(subKept) > 0 {
+					sentenceKept = append(sentenceKept, strings.Join(subKept, "，"))
+				}
+			}
+			if len(sentenceKept) > 0 {
+				kept = append(kept, strings.Join(sentenceKept, "；")+end)
+			}
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
 // AdaptInfluencerMotionPromptForPoseDriver rewrites depth-driver wording when the
 // motion sidecar selected the black-background OpenPose skeleton driver for a tight
 // close-up shot so the video model ignores skeleton visuals and locks facial shape
@@ -1201,22 +1516,14 @@ func AdaptInfluencerMotionPromptForPoseDriver(prompt string) string {
 		return ""
 	}
 	const poseCue = "【素材分工】\n@视频1为纯黑底彩色骨骼动作参考视频（仅含关节与肢体轨迹，不含人脸、下颌或发型轮廓），严格跟随其动作、手势与景别运镜；人物脸型、下颌轮廓、五官与发型严格锁定@图片1与其余人物参考图。成片为真实实拍画面，严禁出现骨骼线条或纯黑驱动背景。"
-	cleaned := strings.ReplaceAll(trimmed, "灰度深度视频", "彩色骨骼动作参考视频")
+	cleaned := strings.ReplaceAll(trimmed, "灰度深度图白模轮廓或驱动黑底", "彩色骨骼线条或纯黑驱动背景")
+	cleaned = strings.ReplaceAll(cleaned, "灰度深度视频", "彩色骨骼动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "灰度深度", "骨骼动作")
 	cleaned = strings.ReplaceAll(cleaned, "深度运动交换模式", "骨骼动作驱动模式")
 	cleaned = strings.ReplaceAll(cleaned, "深度视频", "骨骼动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "深度轮廓", "动作参考轮廓")
 	cleaned = strings.ReplaceAll(cleaned, "深度图", "骨骼动作参考图")
-	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
-		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
-			return poseCue + "\n\n" + afterSection
-		}
-		if _, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
-			return poseCue + "\n\n【" + afterHeader
-		}
-		return poseCue + "\n" + strings.TrimLeft(rest, "\n")
-	}
-	return poseCue + "\n\n" + cleaned
+	return replaceInfluencerMotionDriverRoleSection(cleaned, poseCue)
 }
 
 // AdaptInfluencerMotionPromptForMannequinDriver rewrites depth-driver wording when
@@ -1236,16 +1543,7 @@ func AdaptInfluencerMotionPromptForMannequinDriver(prompt string) string {
 	cleaned = strings.ReplaceAll(cleaned, "深度视频", "白模动作参考视频")
 	cleaned = strings.ReplaceAll(cleaned, "深度轮廓", "动作参考轮廓")
 	cleaned = strings.ReplaceAll(cleaned, "深度图", "白模动作参考图")
-	if rest, found := strings.CutPrefix(cleaned, "【素材分工】"); found {
-		if _, afterSection, hasBreak := strings.Cut(rest, "\n\n"); hasBreak {
-			return mannequinCue + "\n\n" + afterSection
-		}
-		if _, afterHeader, hasNext := strings.Cut(rest, "\n【"); hasNext {
-			return mannequinCue + "\n\n【" + afterHeader
-		}
-		return mannequinCue + "\n" + strings.TrimLeft(rest, "\n")
-	}
-	return mannequinCue + "\n\n" + cleaned
+	return replaceInfluencerMotionDriverRoleSection(cleaned, mannequinCue)
 }
 
 // AdaptInfluencerMotionPromptForStyleVideo augments a planned five-section motion

@@ -1,31 +1,35 @@
 (function () {
-  var EXCLUDED_PREFIXES = [
-    '/system-settings',
-    '/system-info',
-    '/hosted-admin',
-    '/channels',
-    '/users',
-    '/models',
-    '/redemption-codes',
-    '/subscriptions',
-    '/task-plugins',
-    '/dashboard/users',
-    '/console/models',
-    '/console/deployment',
-    '/console/subscription',
-    '/console/channel',
-    '/console/redemption',
-    '/console/user',
-    '/console/setting',
-    '/setup',
-    '/errors',
-    '/forbidden',
-    '/401',
-    '/403',
-    '/404',
-    '/500',
-    '/503',
+  // Match excluded paths by segment arrays instead of leading-slash string literals
+  // so inline-script crawler extractors cannot treat them as relative site URLs.
+  var EXCLUDED_SEGMENTS = [
+    ['system-settings'],
+    ['system-info'],
+    ['hosted-admin'],
+    ['channels'],
+    ['users'],
+    ['models'],
+    ['redemption-codes'],
+    ['subscriptions'],
+    ['task-plugins'],
+    ['dashboard', 'users'],
+    ['console', 'models'],
+    ['console', 'deployment'],
+    ['console', 'subscription'],
+    ['console', 'channel'],
+    ['console', 'redemption'],
+    ['console', 'user'],
+    ['console', 'setting'],
+    ['setup'],
+    ['errors'],
+    ['forbidden'],
+    ['401'],
+    ['403'],
+    ['404'],
+    ['500'],
+    ['503'],
   ];
+
+  var GITHUB_AUTH_SEGMENTS = ['login', 'sessions'];
 
   var ALLOWED_QUERY_KEYS = new Set([
     'utm_source',
@@ -39,19 +43,33 @@
 
   var SAFE_HASH = /^#[A-Za-z0-9_-]{1,64}$/;
 
-  function normalizePath(pathname) {
-    var normalized = String(pathname || '/')
-      .toLowerCase()
-      .replace(/\/+/g, '/')
-      .replace(/\/+$/, '');
-    return normalized || '/';
+  function pathSegments(pathname) {
+    var parts = String(pathname || '').toLowerCase().split('/');
+    var segments = [];
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i]) {
+        segments.push(parts[i]);
+      }
+    }
+    return segments;
+  }
+
+  function hasSegmentPrefix(segments, prefix) {
+    if (segments.length < prefix.length) {
+      return false;
+    }
+    for (var i = 0; i < prefix.length; i++) {
+      if (segments[i] !== prefix[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   function isExcludedPath(pathname) {
-    var normalized = normalizePath(pathname);
-    for (var i = 0; i < EXCLUDED_PREFIXES.length; i++) {
-      var prefix = EXCLUDED_PREFIXES[i];
-      if (normalized === prefix || normalized.indexOf(prefix + '/') === 0) {
+    var segments = pathSegments(pathname);
+    for (var i = 0; i < EXCLUDED_SEGMENTS.length; i++) {
+      if (hasSegmentPrefix(segments, EXCLUDED_SEGMENTS[i])) {
         return true;
       }
     }
@@ -82,13 +100,8 @@
       return true;
     }
     if (host === 'github.com') {
-      var refPath = normalizePath(refUrl.pathname);
-      if (
-        refPath === '/login' ||
-        refPath.indexOf('/login/') === 0 ||
-        refPath === '/sessions' ||
-        refPath.indexOf('/sessions/') === 0
-      ) {
+      var refSegments = pathSegments(refUrl.pathname);
+      if (refSegments.length > 0 && GITHUB_AUTH_SEGMENTS.indexOf(refSegments[0]) !== -1) {
         return true;
       }
     }
