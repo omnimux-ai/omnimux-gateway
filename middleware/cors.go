@@ -21,6 +21,7 @@ func CORS() gin.HandlerFunc {
 		"X-Starmiro-Edition",
 		"X-Telemetry-Opt-Out",
 		"X-Starmiro-Device-Id",
+		"X-Omnimux-Wire-Alias",
 	}
 	return cors.New(config)
 }

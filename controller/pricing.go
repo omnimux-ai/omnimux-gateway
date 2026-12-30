@@ -277,6 +277,16 @@ func GetPricing(c *gin.Context) {
 				}
 			}
 		} else if wireRewrite {
+			if alias := common.ModelDisplayAliasForHost("omnimux.cn", item.ModelName); alias != "" {
+				item.DisplayName = alias
+				if item.Contract != nil {
+					contractCopy := *item.Contract
+					contractCopy.DisplayName = alias
+					contractCopy.BrandID = ""
+					contractCopy.BrandName = ""
+					item.Contract = &contractCopy
+				}
+			}
 			if wireKey := common.ModelWireAlias(item.ModelName); wireKey != "" {
 				item.WireModelName = wireKey
 				item.ModelName = wireKey
