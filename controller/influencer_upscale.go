@@ -77,16 +77,6 @@ type influencerCLIUpscaleRequest struct {
 	EnhanceStyle    string   `json:"enhance_style,omitempty"`
 }
 
-func resolveDefaultImageUpscaleModel(volcImgAvail, nb3Avail bool) string {
-	if volcImgAvail {
-		return service.ModelVolcImageUpscale
-	}
-	if nb3Avail {
-		return nanoBanana3ModelName
-	}
-	return service.ModelVolcImageUpscale
-}
-
 func resolveInfluencerCLIUpscaleOptions(c *gin.Context) (imageAvailable bool, videoAvailable bool, payload gin.H) {
 	return resolveInfluencerCLIUpscaleOptionsForSurface(c, resolveDefaultInfluencerSurface(c))
 }
@@ -117,7 +107,7 @@ func resolveInfluencerCLIUpscaleOptionsForSurface(c *gin.Context, surface servic
 
 	payload = gin.H{
 		"image": gin.H{
-			"default_model": resolveDefaultImageUpscaleModel(volcImgAvail, nb3Avail),
+			"default_model": service.ModelVolcImageUpscale,
 			"models": []gin.H{
 				withQuote(service.ModelVolcImageUpscale, volcImgGroup, volcImgAvail, gin.H{
 					"id":           service.ModelVolcImageUpscale,
@@ -246,7 +236,7 @@ func attachPreparedVideoUpscaleProbe(c *gin.Context, task *model.Task) {
 	}
 }
 
-func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequest, surface service.InfluencerSurface) bool {
+func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequest) bool {
 	req.MediaType = strings.ToLower(strings.TrimSpace(req.MediaType))
 	req.Model = strings.TrimSpace(req.Model)
 	req.SourceTaskID = strings.TrimSpace(req.SourceTaskID)
@@ -274,9 +264,7 @@ func normalizeUpscaleRequestFields(c *gin.Context, req *influencerCLIUpscaleRequ
 			if req.Resolution != "" || req.OutputFormat != "" || len(req.ImageURLs) > 1 {
 				req.Model = nanoBanana3ModelName
 			} else {
-				_, volcImgAvail := resolveInfluencerCLIImageModelGroupForSurface(c, service.ModelVolcImageUpscale, surface)
-				_, nb3Avail := resolveInfluencerCLIImageModelGroupForSurface(c, nanoBanana3ModelName, surface)
-				req.Model = resolveDefaultImageUpscaleModel(volcImgAvail, nb3Avail)
+				req.Model = service.ModelVolcImageUpscale
 			}
 		} else {
 			req.Model = service.ModelVolcVideoUpscaleGen
@@ -329,7 +317,7 @@ func PostInfluencerUpscale(c *gin.Context) {
 	) {
 		return
 	}
-	if !normalizeUpscaleRequestFields(c, &req, resolveDefaultInfluencerSurface(c)) {
+	if !normalizeUpscaleRequestFields(c, &req) {
 		return
 	}
 
@@ -412,7 +400,7 @@ func PostInfluencerCLIUpscale(c *gin.Context) {
 	if service.UsesSharedAppBilling(surface) {
 		common.SetContextKey(c, constant.ContextKeyAppBillingSurface, "app")
 	}
-	if !normalizeUpscaleRequestFields(c, &req, surface) {
+	if !normalizeUpscaleRequestFields(c, &req) {
 		return
 	}
 
