@@ -7,8 +7,11 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	jspluginadaptor "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
+	tasksora "github.com/QuantumNous/new-api/relay/channel/task/sora"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,4 +98,46 @@ func TestGetTaskAdaptorForRequestPinsLegacyMappedPlugin(t *testing.T) {
 	require.NotNil(t, pinned.Plugin)
 	assert.Equal(t, "sora", pinned.Plugin.Meta.Key)
 	assert.Same(t, pinned.Generation, pluginruntime.DefaultRegistry.Generation())
+}
+
+func TestNanoBanana3PersistsImageTaskPlatformV1AndPollsNativeAdaptor(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+	c.Set("original_model", "nano-banana-3")
+
+	platform, submitAdaptor := getTaskAdaptorForRequest(c, constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeOpenAI)))
+	require.NotNil(t, submitAdaptor)
+	assert.Equal(t, tasksora.ImageTaskPlatformV1, platform)
+	_, submitNative := submitAdaptor.(*tasksora.TaskAdaptor)
+	assert.True(t, submitNative, "submit adaptor must be native Go sora TaskAdaptor")
+
+	pollAdaptor := GetTaskAdaptor(platform)
+	require.NotNil(t, pollAdaptor)
+	_, pollNative := pollAdaptor.(*tasksora.TaskAdaptor)
+	assert.True(t, pollNative, "polling adaptor for persisted platform must be native Go sora TaskAdaptor, not factory JS plugin")
+
+	// Legacy Sora platform "55" must keep resolving to the factory JS plugin.
+	_, legacyIsJS := GetTaskAdaptor(constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora))).(*jspluginadaptor.TaskAdaptor)
+	assert.True(t, legacyIsJS)
+
+	task := &model.Task{
+		TaskID:     "task_nb3_native_poll",
+		Platform:   platform,
+		Properties: model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"},
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				TieredSnapshot: &billingexpr.BillingSnapshot{
+					UsageFacts: map[string]any{"mode": "layer_decomposition", "stage": "estimate", "resolution": "1K", "image_count": float64(1), "credits": float64(0)},
+				},
+			},
+		},
+	}
+	pollBody := []byte(`{"code":200,"data":{"id":"up_nb3","status":"completed","progress":100,"billing_status":"settled","cost":0.18305,"result":{"images":[{"url":["https://cdn.example/l0.png","https://cdn.example/l1.png","https://cdn.example/l2.png"]}]}}}`)
+	parsed, err := pollAdaptor.ParseTaskResult(task, &http.Response{StatusCode: http.StatusOK}, pollBody)
+	require.NoError(t, err)
+	require.NotNil(t, parsed)
+	assert.Equal(t, string(model.TaskStatusSuccess), parsed.Status)
+	assert.Equal(t, "https://cdn.example/l0.png", parsed.Url)
+	assert.Equal(t, []string{"https://cdn.example/l0.png", "https://cdn.example/l1.png", "https://cdn.example/l2.png"}, parsed.Urls)
+	assert.Equal(t, map[string]any{"stage": "settled", "credits": 0.18305, "image_count": float64(3)}, parsed.UsageFacts)
 }
