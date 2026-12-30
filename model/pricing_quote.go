@@ -407,7 +407,7 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 		return dynamicBillingQuote(visible)
 	}
 
-	qtyKey, unit, dimValues, ok := p.resolveTaskQuoteSchema(features)
+	qtyKey, unit, dimValues, fixedDims, ok := p.resolveTaskQuoteSchema(features)
 	if !ok {
 		return dynamicBillingQuote(visible)
 	}
@@ -417,7 +417,7 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 			return dynamicBillingQuote(visible)
 		}
 		if qtyKey == "input_tokens" && unit == "token" {
-			_, rate, probeOK := probeTaskUsageRate(p.BillingExpr, nil, qtyKey, 1_000_000)
+			_, rate, probeOK := probeTaskUsageRate(p.BillingExpr, fixedDims, qtyKey, 1_000_000)
 			if !probeOK {
 				return dynamicBillingQuote(visible)
 			}
@@ -425,7 +425,7 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 				InputUSDPer1M: common.GetPointer(rate),
 			}, visible)
 		}
-		_, rate, probeOK := probeTaskUsageRate(p.BillingExpr, nil, qtyKey, 1)
+		_, rate, probeOK := probeTaskUsageRate(p.BillingExpr, fixedDims, qtyKey, 1)
 		if !probeOK {
 			return dynamicBillingQuote(visible)
 		}
@@ -445,9 +445,25 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 
 	tiers := make([]BillingQuoteTier, 0, len(combinations))
 	for _, when := range combinations {
-		matchedTier, rate, probeOK := probeTaskUsageRate(p.BillingExpr, when, qtyKey, 1)
+		probeDims := when
+		if len(fixedDims) > 0 {
+			probeDims = make(map[string]any, len(fixedDims)+len(when))
+			maps.Copy(probeDims, fixedDims)
+			maps.Copy(probeDims, when)
+		}
+		matchedTier, rate, probeOK := probeTaskUsageRate(p.BillingExpr, probeDims, qtyKey, 1)
 		if !probeOK {
 			return dynamicBillingQuote(visible)
+		}
+		if fixedDims["mode"] == "standard" {
+			settledDims := make(map[string]any, len(probeDims))
+			maps.Copy(settledDims, probeDims)
+			settledDims["stage"] = "settled"
+			settledDims["credits"] = float64(1)
+			settledTier, settledRate, settledOK := probeTaskUsageRate(p.BillingExpr, settledDims, qtyKey, 1)
+			if !settledOK || settledTier != matchedTier || !quoteApproxEqual(settledRate, rate) {
+				return dynamicBillingQuote(visible)
+			}
 		}
 		tiers = append(tiers, BillingQuoteTier{
 			Tier:    matchedTier,
@@ -573,23 +589,23 @@ func tierMatchesDimensionValues(when map[string]any, allowed map[string]map[stri
 	return true
 }
 
-func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyKey, unit string, dimValues map[string][]any, ok bool) {
+func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyKey, unit string, dimValues map[string][]any, fixedDims map[string]any, ok bool) {
 	if len(p.BillingUsageSchema) == 0 {
 		if len(features.UsedUsageKeys) != 1 || features.HasConditionals {
-			return "", "", nil, false
+			return "", "", nil, nil, false
 		}
 		for key := range features.UsedUsageKeys {
 			qtyKey = key
 		}
 		switch qtyKey {
 		case "seconds":
-			return qtyKey, "second", nil, true
+			return qtyKey, "second", nil, nil, true
 		case "image_count":
-			return qtyKey, "image", nil, true
+			return qtyKey, "image", nil, nil, true
 		case "units":
-			return qtyKey, "count", nil, true
+			return qtyKey, "count", nil, nil, true
 		default:
-			return "", "", nil, false
+			return "", "", nil, nil, false
 		}
 	}
 
@@ -598,7 +614,7 @@ func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyK
 	for key := range features.UsedUsageKeys {
 		field, exists := p.BillingUsageSchema[key]
 		if !exists {
-			return "", "", nil, false
+			return "", "", nil, nil, false
 		}
 		switch {
 		case len(field.Enum) > 0:
@@ -606,7 +622,7 @@ func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyK
 			values := make([]any, 0, len(field.Enum))
 			for _, item := range field.Enum {
 				if _, dup := seen[item]; dup {
-					return "", "", nil, false
+					return "", "", nil, nil, false
 				}
 				seen[item] = struct{}{}
 				values = append(values, item)
@@ -617,15 +633,38 @@ func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyK
 		case strings.EqualFold(field.Type, "number") || strings.EqualFold(field.Type, "integer"):
 			qtyKeys = append(qtyKeys, key)
 		default:
-			return "", "", nil, false
+			return "", "", nil, nil, false
 		}
 	}
+	_, hasModeDim := dimValues["mode"]
+	_, hasStageDim := dimValues["stage"]
+	if len(qtyKeys) == 2 &&
+		hasModeDim &&
+		hasStageDim &&
+		slices.Contains(qtyKeys, "credits") &&
+		p.BillingUsageSchema["credits"].Unit == "credit" &&
+		slices.Contains(p.BillingUsageSchema["mode"].Enum, "standard") &&
+		slices.Contains(p.BillingUsageSchema["stage"].Enum, "estimate") &&
+		slices.Contains(p.BillingUsageSchema["stage"].Enum, "settled") {
+		primary := qtyKeys[0]
+		if primary == "credits" {
+			primary = qtyKeys[1]
+		}
+		qtyKeys = []string{primary}
+		fixedDims = map[string]any{
+			"mode":    "standard",
+			"stage":   "estimate",
+			"credits": float64(0),
+		}
+		delete(dimValues, "mode")
+		delete(dimValues, "stage")
+	}
 	if len(qtyKeys) != 1 {
-		return "", "", nil, false
+		return "", "", nil, nil, false
 	}
 	qtyKey = qtyKeys[0]
 	if features.ConditionalUsageKeys[qtyKey] {
-		return "", "", nil, false
+		return "", "", nil, nil, false
 	}
 	unit = p.BillingUsageSchema[qtyKey].Unit
 	if qtyKey == "image_count" && (unit == "" || unit == "count") {
@@ -633,7 +672,7 @@ func (p Pricing) resolveTaskQuoteSchema(features billingexpr.ExprFeatures) (qtyK
 	} else if unit == "" {
 		unit = qtyKey
 	}
-	return qtyKey, unit, dimValues, true
+	return qtyKey, unit, dimValues, fixedDims, true
 }
 
 func buildDimensionCombinations(dimKeys []string, dimValues map[string][]any, limit int) ([]map[string]any, bool) {

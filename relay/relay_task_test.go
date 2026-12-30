@@ -1430,3 +1430,189 @@ func TestVoiceCloneAudioCaseInsensitiveAndDoRequestConflict(t *testing.T) {
 	require.NoError(t, model.DB.Model(&model.VoiceClone{}).Select("user_id").Where("speaker_id = ?", "omnimux_race_voice01").Scan(&owner).Error)
 	assert.Equal(t, 99, owner)
 }
+
+func TestNanoBanana3LayerDecompositionBillingGuardSettlementAndFetchArtifacts(t *testing.T) {
+	const oldExpr = `u("route") == "official" && u("resolution") == "8K" ? tier("official_8k", u("image_count") * 0.360) : u("route") == "official" && u("resolution") == "4K" ? tier("official_4k", u("image_count") * 0.130) : u("route") == "official" && u("resolution") == "2K" ? tier("official_2k", u("image_count") * 0.060) : u("route") == "official" && u("resolution") == "1K" ? tier("official_1k", u("image_count") * 0.042) : u("route") == "ext" && u("resolution") == "8K" ? tier("ext_8k", u("image_count") * 0.028) : u("route") == "ext" && u("resolution") == "4K" ? tier("ext_4k", u("image_count") * 0.025) : u("route") == "ext" && u("resolution") == "2K" ? tier("ext_2k", u("image_count") * 0.019) : tier("ext_1k", u("image_count") * 0.016)`
+	const newExpr = `u("mode") == "layer_decomposition" && u("stage") == "settled" ? tier("layer_decomp_settled", u("credits") * 1.5) : u("mode") == "layer_decomposition" && u("resolution") == "2K" ? tier("layer_decomp_2k_hold", u("image_count") * 0.50) : u("mode") == "layer_decomposition" ? tier("layer_decomp_1k_hold", u("image_count") * 0.35) : ` + oldExpr
+
+	t.Run("old expression fails closed for layer_decomposition submission", func(t *testing.T) {
+		c, info := newTaskSubmitContext(t, "nano-banana-3", "")
+		saveBillingConfig(t)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode": `{"nano-banana-3":"tiered_expr"}`,
+			"billing_setting.billing_expr": `{"nano-banana-3":` + strconv.Quote(oldExpr) + `}`,
+		}))
+		payload := `{"model":"nano-banana-3","layer_decomposition":true,"resolution":"2K","image_urls":["https://cdn.example/src.png"]}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("platform", strconv.Itoa(constant.ChannelTypeSora))
+		c.Set("group", "default")
+		info.ChannelMeta = &relaycommon.ChannelMeta{
+			ChannelType:       constant.ChannelTypeOpenAI,
+			ChannelId:         1,
+			UpstreamModelName: "nano-banana-3-ext",
+		}
+		info.OriginModelName = "nano-banana-3"
+		info.UserGroup, info.UsingGroup = "default", "default"
+		info.Billing = &imageReservation{limit: 1 << 30}
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		assert.Nil(t, result)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+		assert.Equal(t, "model_price_error", taskErr.Code)
+	})
+
+	t.Run("requestScopedFixed expression fails closed for layer_decomposition submission", func(t *testing.T) {
+		c, info := newTaskSubmitContext(t, "nano-banana-3", "")
+		saveBillingConfig(t)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+			"billing_setting.billing_mode": `{"nano-banana-3":"tiered_expr"}`,
+			"billing_setting.billing_expr": `{"nano-banana-3":"tier(\"flat\", fixed(0.05))"}`,
+		}))
+		payload := `{"model":"nano-banana-3","layer_decomposition":true,"resolution":"1K","image_urls":["https://cdn.example/src.png"]}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("platform", strconv.Itoa(constant.ChannelTypeSora))
+		c.Set("group", "default")
+		info.ChannelMeta = &relaycommon.ChannelMeta{
+			ChannelType:       constant.ChannelTypeOpenAI,
+			ChannelId:         1,
+			UpstreamModelName: "nano-banana-3-ext",
+		}
+		info.OriginModelName = "nano-banana-3"
+		info.UserGroup, info.UsingGroup = "default", "default"
+		info.Billing = &imageReservation{limit: 1 << 30}
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		assert.Nil(t, result)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, http.StatusBadRequest, taskErr.StatusCode)
+		assert.Equal(t, "model_price_error", taskErr.Code)
+	})
+
+	t.Run("completion settlement handles 1K refund, 2K refund, high-cost debit, missing cost hold, and clamp", func(t *testing.T) {
+		for _, tc := range []struct {
+			name            string
+			res             string
+			completionFacts map[string]any
+			wantUSD         float64
+			wantClamp       bool
+		}{
+			{"1K settled refund", "1K", map[string]any{"stage": "settled", "credits": 0.158912, "image_count": float64(3)}, 0.158912 * 1.5, false},
+			{"2K settled refund", "2K", map[string]any{"stage": "settled", "credits": 0.200432, "image_count": float64(3)}, 0.200432 * 1.5, false},
+			{"2K high-cost supplemental debit", "2K", map[string]any{"stage": "settled", "credits": 0.40, "image_count": float64(6)}, 0.60, false},
+			{"missing cost retains conservative 2K hold", "2K", nil, 0.50, false},
+			{"oversized cost clamps cleanly", "2K", map[string]any{"stage": "settled", "credits": float64(common.MaxQuota), "image_count": float64(3)}, 0, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				snap := &billingexpr.BillingSnapshot{
+					ModelName:        "nano-banana-3",
+					ExprString:       newExpr,
+					GroupRatio:       1,
+					QuotaPerUnit:     common.QuotaPerUnit,
+					TaskUsageBilling: true,
+					UsageFacts: map[string]any{
+						"image_count": float64(1),
+						"resolution":  tc.res,
+						"route":       "official",
+						"mode":        "layer_decomposition",
+						"stage":       "estimate",
+						"credits":     float64(0),
+					},
+				}
+				res, _, err := service.EvaluateTaskCompletionUsage(snap, tc.completionFacts)
+				require.NoError(t, err)
+				if tc.wantClamp {
+					require.NotNil(t, res.Clamp)
+					assert.Equal(t, common.MaxQuota, res.ActualQuotaAfterGroup)
+					return
+				}
+				assert.Nil(t, res.Clamp)
+				wantQuota, clamp := common.QuotaRoundChecked(tc.wantUSD * common.QuotaPerUnit)
+				require.Nil(t, clamp)
+				assert.Equal(t, wantQuota, res.ActualQuotaAfterGroup)
+			})
+		}
+	})
+
+	t.Run("fetch response attaches ordered multi-layer artifacts", func(t *testing.T) {
+		db := setupRelayChannelDB(t)
+		require.NoError(t, db.AutoMigrate(&model.Task{}))
+		task := &model.Task{
+			TaskID:     "task_nb3_fetch_layers",
+			UserId:     42,
+			ChannelId:  1,
+			Platform:   constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora)),
+			Action:     constant.TaskActionImageEdit,
+			Status:     model.TaskStatusSuccess,
+			Progress:   "100%",
+			Properties: model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"},
+			PrivateData: model.TaskPrivateData{
+				Execution: &model.TaskExecutionSnapshot{
+					RequestID:   "req_native_nb3",
+					RequestPath: "/v1/images/generations",
+				},
+				ResultURL: "https://cdn.example/bg.png",
+				ResultURLs: []string{
+					"https://cdn.example/bg.png",
+					"https://cdn.example/fg1.avif#layer=2",
+					"https://cdn.example/fg2.jpg?sig=1#frag",
+					"https://cdn.example/fg3.gif",
+				},
+			},
+		}
+		require.NoError(t, db.Create(task).Error)
+
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/images/tasks/"+task.TaskID, nil)
+		c.Set("id", 42)
+		c.Params = gin.Params{{Key: "task_id", Value: task.TaskID}}
+		body, taskErr := videoFetchByIDRespBodyBuilder(c)
+		require.Nil(t, taskErr)
+		var resp dto.TaskResponse[dto.TaskDto]
+		require.NoError(t, common.Unmarshal(body, &resp))
+		require.Len(t, resp.Data.Artifacts, 4)
+		assert.Equal(t, "image", resp.Data.Artifacts[0].Key)
+		assert.Equal(t, "image/png", resp.Data.Artifacts[0].MimeType)
+		assert.Equal(t, "image-2", resp.Data.Artifacts[1].Key)
+		assert.Equal(t, "image/avif", resp.Data.Artifacts[1].MimeType)
+		assert.Equal(t, "image-3", resp.Data.Artifacts[2].Key)
+		assert.Equal(t, "image/jpeg", resp.Data.Artifacts[2].MimeType)
+		assert.Equal(t, "image-4", resp.Data.Artifacts[3].Key)
+		assert.Equal(t, "image/gif", resp.Data.Artifacts[3].MimeType)
+
+		pluginTask := &model.Task{
+			TaskID:     "task_nb3_fetch_plugin_excluded",
+			UserId:     42,
+			ChannelId:  1,
+			Platform:   constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora)),
+			Action:     constant.TaskActionImageEdit,
+			Status:     model.TaskStatusSuccess,
+			Progress:   "100%",
+			Properties: model.Properties{OriginModelName: "nano-banana-3", UpstreamModelName: "gemini-nano-banana-3"},
+			PrivateData: model.TaskPrivateData{
+				Execution: &model.TaskExecutionSnapshot{
+					RequestID:  "req_plugin",
+					TaskPlugin: &model.TaskPluginSnapshot{Key: "demo-plugin"},
+				},
+				ResultURL: "https://cdn.example/bg.png",
+				ResultURLs: []string{
+					"https://cdn.example/bg.png",
+					"https://cdn.example/fg1.png",
+				},
+			},
+		}
+		require.NoError(t, db.Create(pluginTask).Error)
+
+		cPlugin, _ := gin.CreateTestContext(httptest.NewRecorder())
+		cPlugin.Request = httptest.NewRequest(http.MethodGet, "/v1/images/tasks/"+pluginTask.TaskID, nil)
+		cPlugin.Set("id", 42)
+		cPlugin.Params = gin.Params{{Key: "task_id", Value: pluginTask.TaskID}}
+		pluginBody, pluginErr := videoFetchByIDRespBodyBuilder(cPlugin)
+		require.Nil(t, pluginErr)
+		var pluginResp dto.TaskResponse[dto.TaskDto]
+		require.NoError(t, common.Unmarshal(pluginBody, &pluginResp))
+		assert.Empty(t, pluginResp.Data.Artifacts)
+	})
+}

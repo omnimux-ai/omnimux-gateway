@@ -82,7 +82,9 @@ func taskArtifactPreheatWorker() {
 		func(task *model.Task) {
 			defer taskArtifactPreheatWG.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), taskArtifactPreheatTimeout)
-			if err := preheatTaskVideoArtifact(ctx, task); err != nil {
+			if taskNativeMultiImagePreheatCandidate(task) {
+				preheatTaskNativeImages(ctx, task)
+			} else if err := preheatTaskVideoArtifact(ctx, task); err != nil {
 				logger.LogWarn(ctx, fmt.Sprintf("task %s artifact preheat failed: %v", task.TaskID, err))
 			}
 			cancel()
@@ -324,10 +326,13 @@ func FinalizeCompletedTaskArtifactBeforeSuccess(ctx context.Context, task *model
 }
 
 // ScheduleCompletedTaskArtifactPersist queues one newly succeeded task so its
-// temporary upstream video artifact is copied into durable object storage
-// immediately on completion rather than waiting for the first UI poll/playback.
+// temporary upstream video or multi-layer image artifacts are copied into
+// durable object storage immediately on completion rather than waiting for the
+// first UI poll/playback.
 func ScheduleCompletedTaskArtifactPersist(_ context.Context, task *model.Task) {
-	if !taskArtifactPreheatCandidate(task) || task.IsImageTask() || task.Platform == constant.TaskPlatformSuno {
+	isVideoCandidate := taskArtifactPreheatCandidate(task) && !task.IsImageTask() && task.Platform != constant.TaskPlatformSuno
+	isMultiImageCandidate := taskNativeMultiImagePreheatCandidate(task)
+	if !isVideoCandidate && !isMultiImageCandidate {
 		return
 	}
 	taskArtifactPreheatOnce.Do(startTaskArtifactPreheat)
@@ -340,6 +345,53 @@ func ScheduleCompletedTaskArtifactPersist(_ context.Context, task *model.Task) {
 	default:
 		taskArtifactPreheatInflight.Delete(task.TaskID)
 		taskArtifactPreheatWG.Done()
+	}
+}
+
+func taskNativeMultiImagePreheatCandidate(task *model.Task) bool {
+	return task != nil &&
+		task.Status == model.TaskStatusSuccess &&
+		task.ResultRetrievable() &&
+		!taskHasPluginExecution(task) &&
+		legacyImageAvailable(task) &&
+		len(task.GetRawUpstreamURLs()) > 1
+}
+
+// preheatTaskNativeImages copies every layer of a completed native multi-image
+// task (such as layer decomposition) into durable object storage in order. A
+// failure on one layer logs a warning and continues so remaining layers still
+// persist before expiring upstream links vanish.
+func preheatTaskNativeImages(ctx context.Context, task *model.Task) {
+	for _, img := range legacyImageArtifacts(task, false) {
+		if ctx.Err() != nil {
+			logger.LogWarn(ctx, fmt.Sprintf("task %s image preheat cancelled at %s: %v", task.TaskID, img.key, ctx.Err()))
+			return
+		}
+		if strings.TrimSpace(img.rawURL) == "" || service.IsTaskArtifactStored(task, img.key) {
+			continue
+		}
+		descriptor := &relaychannel.TaskContentRequest{
+			URL:            img.rawURL,
+			Method:         http.MethodGet,
+			Credentialless: true,
+		}
+		buffered, err := fetchTaskMediaForPersistContext(ctx, nil, task, descriptor, service.ImageThumbnailMaxInputBytes, nil)
+		if err != nil {
+			logger.LogWarn(ctx, fmt.Sprintf("task %s artifact %s preheat fetch failed: %v", task.TaskID, img.key, err))
+			continue
+		}
+		if len(buffered.data) == 0 {
+			logger.LogWarn(ctx, fmt.Sprintf("task %s artifact %s preheat returned empty image", task.TaskID, img.key))
+			continue
+		}
+		mimeType, ok := resolveSafeLegacyImageMIME(buffered.mimeType, buffered.data)
+		if !ok {
+			logger.LogWarn(ctx, fmt.Sprintf("task %s artifact %s preheat rejected unsupported image mime %q", task.TaskID, img.key, buffered.mimeType))
+			continue
+		}
+		if _, err := service.PersistTaskArtifact(ctx, task, img.key, mimeType, buffered.data); err != nil {
+			logger.LogWarn(ctx, fmt.Sprintf("task %s artifact %s preheat persist failed: %v", task.TaskID, img.key, err))
+		}
 	}
 }
 

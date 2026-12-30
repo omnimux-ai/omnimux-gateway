@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -848,6 +850,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		key = privateData.Key
 	}
 	snap := task.Snapshot()
+	snapResultURLs := append([]string(nil), task.PrivateData.ResultURLs...)
 	snapPostUpscale := task.PrivateData.ClonePostUpscale()
 	isStage2Polling := snapPostUpscale != nil && (snapPostUpscale.State == model.PostUpscaleStateStage2Polling || snapPostUpscale.State == model.PostUpscaleStateStage2Finalizing)
 	// fork: a durable synchronous receipt already contains the original
@@ -981,7 +984,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		}
 	case model.TaskStatusSuccess:
 		resolvedURL := ""
-		if strings.HasPrefix(taskResult.Url, "data:") {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(taskResult.Url)), "data:") {
 			// data: URI (e.g. Vertex base64 encoded video) — keep in Data, not in ResultURL
 			resolvedURL = taskcommon.BuildProxyURL(task.TaskID)
 		} else if taskResult.Url != "" {
@@ -1044,6 +1047,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			task.FinishTime = now
 		}
 		task.PrivateData.ResultURL = resolvedURL
+		if cleanURLs := cleanPersistableResultURLs(taskResult.Urls); len(cleanURLs) > 1 {
+			task.PrivateData.ResultURLs = cleanURLs
+		}
 		shouldFinalizeBilling = true
 	case model.TaskStatusFailure:
 		if isStage2Polling && HandlePostUpscaleStage2FailureFunc != nil {
@@ -1087,6 +1093,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			task.FinishTime = snap.FinishTime
 			task.Data = snap.Data
 			task.PrivateData.ResultURL = snap.ResultURL
+			task.PrivateData.ResultURLs = snapResultURLs
 			task.PrivateData.PluginState = snap.PluginState
 			task.PrivateData.MotionAudioMuxStatus = ""
 			task.PrivateData.MotionFaceLockStatus = ""
@@ -1119,6 +1126,33 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	return nil
+}
+
+const maxPersistableResultURLLen = 64 << 10
+
+func cleanPersistableResultURLs(rawURLs []string) []string {
+	if len(rawURLs) == 0 {
+		return nil
+	}
+	cleanURLs := make([]string, 0, min(len(rawURLs), kitdto.MaxImageN))
+	for _, raw := range rawURLs {
+		if len(cleanURLs) >= kitdto.MaxImageN {
+			break
+		}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || len(trimmed) > maxPersistableResultURLLen {
+			continue
+		}
+		parsed, err := url.Parse(trimmed)
+		if err != nil || parsed.Host == "" {
+			continue
+		}
+		if scheme := strings.ToLower(parsed.Scheme); scheme != "http" && scheme != "https" {
+			continue
+		}
+		cleanURLs = append(cleanURLs, trimmed)
+	}
+	return cleanURLs
 }
 
 // finalizeTerminalTask 终态统一收尾（状态 CAS 赢家调用，恰好一次）：采样 + 结算 + 失败兜底退款 + 成功产物持久化钩子。

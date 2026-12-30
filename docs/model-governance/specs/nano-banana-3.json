@@ -167,7 +167,7 @@
   ],
   "status": "documented",
   "basis": "line_restricted",
-  "checked_at": "2026-12-09",
+  "checked_at": "2026-12-30",
   "sources": [
     {
       "claim": "Google 官方文档确认 gemini-nano-banana-3 支持 1K(默认)/2K/4K/8K、background 与 configurable thinking (minimal/medium/high)",
@@ -214,8 +214,26 @@
     {
       "claim": "reference_images max = 14 与 max_bytes_each = 10485760，prompt_max_chars = 32000：网关双线保守校验上限",
       "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
-      "quote": "nanoBanana3MaxReferences     = 14\n\tnanoBanana3MaxReferenceBytes = 10 * 1024 * 1024 // 10485760 bytes (10 MiB)\n\tnanoBanana3MaxPromptChars    = 32000",
-      "retrieved_at": "2026-12-09"
+      "quote": "nanoBanana3MaxReferences            = 14\n\tnanoBanana3MaxReferenceBytes        = 10 * 1024 * 1024 // 10485760 bytes (10 MiB)\n\tnanoBanana3MaxPromptChars           = 32000",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "图层分离（layer_decomposition）仅开放 1K/2K 分辨率",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "nanoBanana3LayerDecompResolutions = map[string]string{\n\t\t\"1k\": \"1K\", \"2k\": \"2K\",\n\t}",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "图层分离（layer_decomposition）仅支持单张输入图",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "return nanoBanana3Params{}, fmt.Errorf(\"nano-banana-3 layer_decomposition requires exactly 1 input image\")",
+      "retrieved_at": "2026-12-30"
+    },
+    {
+      "claim": "图层分离（layer_decomposition）固定使用 PNG 输出",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "return nanoBanana3Params{}, fmt.Errorf(\"nano-banana-3 layer_decomposition requires png output_format\")",
+      "retrieved_at": "2026-12-30"
     }
   ],
   "reference_images": {
@@ -241,9 +259,9 @@
   ],
   "prompt_max_chars": 32000,
   "unknowns": [
-    "遮罩编辑、独立图层分解（layer_decomposition）、分层 SVG 与联网搜图暂未在本服务公开线路开放"
+    "遮罩编辑、图层分离 4K/8K 档位、分层 SVG 与联网搜图暂未在本服务公开线路开放"
   ],
-  "notes": "本 ID 是 OmniMux 的 Nano Banana 3 单一公开型号（basis: line_restricted），通过双对称分组提供标准按张与官方原厂两条异步图像线路。请求能力与拒绝边界以 service_notes 与结构化字段为准；蒙版编辑、layer_decomposition、分层 SVG、Google 网页/图片搜索、media_resolution=ultra_high、nsfw_check 与 n>1 均明确拒绝，完成态按实际交付图片张数结算。",
+  "notes": "本 ID 是 OmniMux 的 Nano Banana 3 单一公开型号（basis: line_restricted），通过双对称分组提供标准按张与官方原厂两条异步图像线路。图层分离（layer_decomposition=true）支持单张输入图与 1K/2K PNG 输出，由网关路由至官方同源模型并在完成态按有序多图层产物交付与结算；蒙版编辑、图层分离 4K/8K、分层 SVG、Google 网页/图片搜索、media_resolution=ultra_high、nsfw_check 与 n>1 均明确拒绝。",
   "billing": {
     "unit": "per_image",
     "unit_label": {
@@ -252,9 +270,9 @@
     },
     "pricing_basis": "image_count",
     "notes": {
-      "zh": "按实际交付图片张数与分辨率（1K / 2K / 4K / 8K）计费；批量超分按输入图片张数预扣并按完成态实际交付张数多退少补。不同线路分组执行对应阶梯价，具体以 /api/pricing 实时报价与提交前估算为准。",
-      "en": "Charged per delivered image by resolution tier (1K / 2K / 4K / 8K); batch upscales pre-authorize input image count and settle by actual delivered images on completion. Rates vary by serving route and group in /api/pricing shown before submission."
+      "zh": "文生图、参考图编辑与批量超分按实际交付图片张数与分辨率（1K / 2K / 4K / 8K）计费；批量超分按输入图片张数预扣并按完成态实际交付张数多退少补。图层分离（layer_decomposition=true）仅开放 1K / 2K，提交时按保守上限预冻，完成态按上游实际结算用量多退少补。具体价格以 /api/pricing 实时报价与提交前估算为准。",
+      "en": "Text-to-image, reference editing, and batch upscales are charged per delivered image by resolution tier (1K / 2K / 4K / 8K); batch upscales pre-authorize input image count and settle by actual delivered images on completion. Layer decomposition (layer_decomposition=true) supports 1K / 2K only, placing a conservative pre-authorization hold and settling against actual upstream usage on completion. Rates are shown in /api/pricing before submission."
     }
   },
-  "service_notes": "标准与官方两条线路均仅使用 JSON 提交。支持文生图、1 至 14 张参考图编辑（分辨率 1K/2K/4K/8K，默认 1K；支持 auto 与 14 种比例，background 支持 auto/opaque/transparent，thinking_level 支持 minimal/medium/high，media_resolution 支持 low/medium/high，n 省略或固定为 1）以及 1 至 14 张批量超分（传入 task/generation_type=\"upscale\"，分辨率 2K/4K/8K 默认 2K，不传提示词）。输出格式支持 png 与 jpeg（透明背景须选 png），单张参考图不超过 10 MiB，提示词不超过 32000 个 Unicode 字符。multipart 上传、蒙版编辑、layer_decomposition、分层 SVG、Google 搜索、ultra_high、nsfw_check 与 n>1 均明确拒绝。"
+  "service_notes": "标准与官方两条线路均仅使用 JSON 提交。支持文生图、1 至 14 张参考图编辑（分辨率 1K/2K/4K/8K，默认 1K；支持 auto 与 14 种比例，background 支持 auto/opaque/transparent，thinking_level 支持 minimal/medium/high，media_resolution 支持 low/medium/high，n 省略或固定为 1）、1 至 14 张批量超分（传入 task/generation_type=\"upscale\"，分辨率 2K/4K/8K 默认 2K，不传提示词），以及单图图层分离（传入 layer_decomposition=true 或 task/generation_type=\"layer_decomposition\"，仅支持 1K/2K 默认 1K，输出 png，不传 size/aspect_ratio/background/thinking_level/media_resolution，完成后按从底到顶顺序返回多图层产物）。单张参考图不超过 10 MiB，提示词不超过 32000 个 Unicode 字符。multipart 上传、蒙版编辑、图层分离 4K/8K、分层 SVG、Google 搜索、ultra_high、nsfw_check 与 n>1 均明确拒绝。"
 }
