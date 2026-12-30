@@ -87,3 +87,4 @@
 | 必需检查跨分页、App 来源与 Head SHA 绑定校验 | `scripts/ops/required-pr-checks.mjs` 与 `scripts/ops/pr-wait.mjs` |
 | 多模态参考跨槽最小总数约束与有效分组报价裁剪（PR #197） | `modelcontracts/operations.go`（`deriveOperationInputGroups`）与 `model/pricing_quote.go` |
 | MVP / 分期裁剪披露与自引纯文生图拦截及运行时一致校验（PR #200） | `scripts/ops/check-spec-hygiene.mjs`（`undisclosed_mvp_restriction`）与 `relay/channel/task/sora/grok_imagine_image_test.go` |
+| App 收费接口统一计费登记、防绕过静态扫描与行为契约回归门禁 | `router/app_billing_gate_test.go` 与 `controller/influencer_app_billing_test.go` |

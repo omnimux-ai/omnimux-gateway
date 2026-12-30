@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,9 +18,14 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -907,4 +915,438 @@ func TestInfluencerAppBillingSingleViewOnboardingGating(t *testing.T) {
 		"use_free_onboarding_single_view": true,
 	})
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+}
+
+func TestUnifiedAppBillingContractInfluencerRoutes(t *testing.T) {
+	fundingModes := []struct {
+		name              string
+		allowFallback     bool
+		walletQuota       int
+		appPermanentQuota int64
+		wantStatus        int
+	}{
+		{
+			name:              "app_wallet_only_fallback_disabled",
+			allowFallback:     false,
+			walletQuota:       0,
+			appPermanentQuota: 500_000,
+			wantStatus:        http.StatusOK,
+		},
+		{
+			name:              "gateway_wallet_fallback_enabled",
+			allowFallback:     true,
+			walletQuota:       500_000,
+			appPermanentQuota: 0,
+			wantStatus:        http.StatusOK,
+		},
+		{
+			name:              "fallback_disabled_rejects_gateway_only_wallet",
+			allowFallback:     false,
+			walletQuota:       500_000,
+			appPermanentQuota: 0,
+			wantStatus:        http.StatusForbidden,
+		},
+	}
+
+	routes := []struct {
+		name string
+		path string
+		body func(parentTaskID, imageURL, videoURL string, reqID string) gin.H
+	}{
+		{
+			name: "characters",
+			path: "/characters",
+			body: func(_, _, _ string, reqID string) gin.H {
+				return gin.H{
+					"request_id": reqID,
+					"surface":    "app",
+					"model":      "gpt-image-2.6",
+					"view_mode":  "portrait",
+					"resolution": "1K",
+					"prompt":     "studio portrait",
+				}
+			},
+		},
+		{
+			name: "multiview",
+			path: "/characters/app-billing-parent/multiview",
+			body: func(_, _, _ string, reqID string) gin.H {
+				return gin.H{
+					"request_id": reqID,
+					"surface":    "app",
+				}
+			},
+		},
+		{
+			name: "styling",
+			path: "/styling",
+			body: func(_, imageURL, _ string, reqID string) gin.H {
+				return gin.H{
+					"request_id":     reqID,
+					"surface":        "app",
+					"model":          "gpt-image-2.6",
+					"subject_images": []string{imageURL},
+					"prompt":         "editorial portrait",
+				}
+			},
+		},
+		{
+			name: "style_extracts",
+			path: "/style-extracts",
+			body: func(_, imageURL, _ string, reqID string) gin.H {
+				return gin.H{
+					"request_id":  reqID,
+					"surface":     "app",
+					"dimension":   "outfit",
+					"image_url":   imageURL,
+					"source_kind": "album",
+				}
+			},
+		},
+		{
+			name: "videos",
+			path: "/videos",
+			body: func(_, imageURL, videoURL string, reqID string) gin.H {
+				return gin.H{
+					"request_id": reqID,
+					"surface":    "app",
+					"video_url":  videoURL,
+					"image_urls": []string{imageURL},
+				}
+			},
+		},
+		{
+			name: "upscales",
+			path: "/upscales",
+			body: func(_, imageURL, _ string, reqID string) gin.H {
+				return gin.H{
+					"request_id": reqID,
+					"surface":    "app",
+					"media_type": "image",
+					"model":      service.ModelVolcImageUpscale,
+					"image_url":  imageURL,
+				}
+			},
+		},
+	}
+
+	for _, route := range routes {
+		for _, mode := range fundingModes {
+			t.Run(route.name+"/"+mode.name, func(t *testing.T) {
+				engine, user, _ := seedPrivateInfControlPlaneFixture(t)
+				require.NoError(t, model.DB.AutoMigrate(
+					&model.AppCreditWallet{},
+					&model.AppSubscription{},
+					&model.AppQuotaReservation{},
+					&model.AppOnboardingGrant{},
+					&model.AppBenefitCounter{},
+					&model.AppBillingOrder{},
+					&model.SubscriptionPreConsumeRecord{},
+				))
+
+				// Seed legacy sunburst route for multiview and seedance-2-6 route for videos.
+				sunburstCh := model.Channel{
+					Id: 26, Name: "multiview-fixture", Type: constant.ChannelTypeOpenAI,
+					Status: common.ChannelStatusEnabled, Models: influencerImageModel,
+					Group: influencerImageGroup, Key: "k-mv",
+					OtherSettings: `{"image_task_contract":{"protocol":"openai_multipart","modes":["text","reference"],"sizes":["1024x576"]}}`,
+				}
+				require.NoError(t, model.DB.Create(&sunburstCh).Error)
+				require.NoError(t, model.DB.Create(&model.Ability{
+					Group: influencerImageGroup, Model: influencerImageModel, ChannelId: sunburstCh.Id, Enabled: true,
+				}).Error)
+				require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", 25).Update("type", constant.ChannelTypeApiMart).Error)
+				video26Ch := model.Channel{
+					Id: 27, Name: "video-26-720p-fixture", Type: constant.ChannelTypeApiMart,
+					Status: common.ChannelStatusEnabled, Models: service.InfluencerVideoModelSeedance26,
+					Group: "seedance-2-6-720p-plus", Key: "k-vid26",
+				}
+				require.NoError(t, model.DB.Create(&video26Ch).Error)
+				require.NoError(t, model.DB.Create(&model.Ability{
+					Group: "seedance-2-6-720p-plus", Model: service.InfluencerVideoModelSeedance26, ChannelId: video26Ch.Id, Enabled: true,
+				}).Error)
+				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","gpt-image-2.6-eco":"Standard Eco","gpt-image-2.5-sunburst-image":"Image","seedance-2-5-720p-plus":"Video 720p","seedance-2-6-720p-plus":"Video 26 720p"}`))
+				require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.6-eco":0.5,"gpt-image-2.5-sunburst-image":1,"seedance-2-5-720p-plus":1,"seedance-2-6-720p-plus":1,"inf-gpt-image-2.6":0.8,"inf-volc-image-upscale":2,"inf-planner-multimodal":1}`))
+				require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt-image-2.5-sunburst-image"]`))
+				modeBytes, err := common.Marshal(map[string]string{
+					"gpt-image-2.6":                        billing_setting.BillingModeTieredExpr,
+					influencerImageModel:                   billing_setting.BillingModeTieredExpr,
+					service.ModelVolcImageUpscale:          billing_setting.BillingModeTieredExpr,
+					influencerMotionModel:                  billing_setting.BillingModeTieredExpr,
+					service.InfluencerVideoModelSeedance26: billing_setting.BillingModeTieredExpr,
+				})
+				require.NoError(t, err)
+				exprBytes, err := common.Marshal(map[string]string{
+					"gpt-image-2.6":                        `u("resolution") == "4K" ? tier("4k", u("image_count") * 0.052) : u("resolution") == "2K" ? tier("2k", u("image_count") * 0.039) : tier("1k", u("image_count") * 0.011)`,
+					influencerImageModel:                   `tier("fixture", fixed(0.01)) * image_count`,
+					service.ModelVolcImageUpscale:          `tier("image", fixed(0.001)) * image_count`,
+					influencerMotionModel:                  `tier("base", u("seconds") * 0.01)`,
+					service.InfluencerVideoModelSeedance26: `tier("base", u("seconds") * 0.01)`,
+				})
+				require.NoError(t, err)
+				require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+					"billing_setting.billing_mode": string(modeBytes),
+					"billing_setting.billing_expr": string(exprBytes),
+				}))
+				model.InvalidatePricingCache()
+
+				restoreBilling := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+					Enabled:                    true,
+					AllowGatewayWalletFallback: mode.allowFallback,
+					AppleBundleID:              "app.xingjingpai",
+					AccountTokenSalt:           "ctrl-contract-salt-only",
+					OnboardingDeviceMaxGrants:  2,
+				})
+				t.Cleanup(restoreBilling)
+
+				const clip = "synthetic reference bytes"
+				metadata := service.InfluencerVideoMetadata{Duration: 5, VideoDuration: 5, Width: 720, Height: 1280, FrameRate: 24, VideoCodec: "h264", Container: "mp4", SizeBytes: int64(len(clip))}
+				local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.WriteString(w, clip)
+				}))
+				t.Cleanup(local.Close)
+
+				fetch := system_setting.GetFetchSetting()
+				oldFetch := *fetch
+				fetch.EnableSSRFProtection = false
+				if service.GetHttpClient() == nil {
+					service.InitHttpClient()
+				}
+				oldClient, oldBrowser, oldInspector := influencerReferenceHTTPClient, service.InfluencerBrowserVideoPreparer, service.InfluencerVideoInspector
+				oldResolver := net.DefaultResolver
+				net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+					return nil, fmt.Errorf("unexpected DNS in app billing contract test")
+				}}
+				t.Cleanup(func() {
+					requireBackgroundJobsDrained(t)
+					*fetch = oldFetch
+					net.DefaultResolver = oldResolver
+					influencerReferenceHTTPClient, service.InfluencerBrowserVideoPreparer, service.InfluencerVideoInspector = oldClient, oldBrowser, oldInspector
+				})
+				service.InfluencerBrowserVideoPreparer = func(ctx context.Context, _ string, userID int, declaration service.InfluencerVideoMetadata, valid func(string) bool) (service.PreparedInfluencerVideo, error) {
+					return oldBrowser(ctx, local.URL+"/reference", userID, declaration, valid)
+				}
+				service.InfluencerVideoInspector = func(ctx context.Context, _ string, userID int, valid func(string) bool) (service.PreparedInfluencerVideo, error) {
+					return oldBrowser(ctx, local.URL+"/reference", userID, metadata, valid)
+				}
+				pngBytes := influencerPresetTestPNG(t, 128, 128)
+				influencerReferenceHTTPClient = &http.Client{Transport: influencerImageTransport{pngBytes}}
+
+				parent := model.Task{
+					TaskID:      "app-billing-parent",
+					UserId:      user.Id,
+					Action:      ActionInfluencerSheet,
+					Status:      model.TaskStatusSuccess,
+					Properties:  model.Properties{OriginModelName: influencerImageModel, Input: `{"tier":"normal","selection":{},"brief":"a portrait"}`},
+					PrivateData: model.TaskPrivateData{ResultURL: "https://example.test/parent.png"},
+				}
+				require.NoError(t, model.DB.Create(&parent).Error)
+
+				imageURL := createInfluencerCLIImageUpload(t, user.Id, "uploads/app-billing-in.png", pngBytes)
+				driver, ok := storage.GetStorageDriver().(*influencerCLIImageTestDriver)
+				require.True(t, ok)
+				videoURL := driver.GetPublicURL("uploads/app-billing-ref.mp4")
+				require.NoError(t, model.CreateFile(&model.File{
+					FileId: "app-billing-ref-video", UserId: user.Id, FileName: "app-billing-ref.mp4",
+					StorageKey: "uploads/app-billing-ref.mp4", UploadPath: "uploads", FileUrl: videoURL,
+					MimeType: "video/mp4", FileSize: metadata.SizeBytes, Status: model.FileStatusActive,
+					ExpiresAt: time.Now().Add(time.Hour),
+				}))
+
+				require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", mode.walletQuota).Error)
+				require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+					UserID: user.Id, PermanentQuota: mode.appPermanentQuota, UpdatedAt: time.Now().Unix(),
+				}).Error)
+
+				reqID := fmt.Sprintf("abg-%s-%s", route.name, mode.name)
+				rec, resp := influencerCLIAPIRequest(t, engine, http.MethodPost, route.path, route.body(parent.TaskID, imageURL, videoURL, reqID))
+				require.Equal(t, mode.wantStatus, rec.Code, rec.Body.String())
+
+				if mode.wantStatus == http.StatusOK {
+					data, ok := resp["data"].(map[string]any)
+					require.True(t, ok, rec.Body.String())
+					taskID, _ := data["task_id"].(string)
+					require.NotEmpty(t, taskID)
+					var task model.Task
+					require.NoError(t, model.DB.Where("task_id = ?", taskID).First(&task).Error)
+					assert.Equal(t, "app", task.PrivateData.GenerationQueue.BillingSurface)
+					return
+				}
+				assert.Equal(t, "insufficient_user_quota", resp["code"], rec.Body.String())
+			})
+		}
+	}
+}
+
+func TestUnifiedAppBillingContractResearchRoutes(t *testing.T) {
+	publicRT := controllerRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "www.tiktok.com" {
+			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{"Content-Type": []string{"text/html"}}, Body: io.NopCloser(strings.NewReader("captcha"))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: io.NopCloser(strings.NewReader("unused"))}, nil
+	})
+	upstreamRT := controllerRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(r.URL.Path, "fetch_one_video"):
+			body := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717150431624957210","desc":"Douyin test","author":{"unique_id":"dyuser","nickname":"DY"},"video":{"duration":5000,"play_addr":{"url_list":["https://v26-web.douyinvod.com/clip.mp4"]}}}}}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		case strings.Contains(r.URL.Path, "/v1/audio/transcriptions"):
+			body := `{"language":"en","duration":10,"segments":[{"start":0,"end":2,"text":"ASR hook"}]}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		case strings.Contains(r.URL.Path, "comments"):
+			body := `{"code":200,"data":{"comments":[{"comment_id":"c1","author":{"name":"Alice"},"content":"First comment","like_count":25}]}}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		case strings.Contains(r.URL.Path, "get_channel_id"):
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"code":200,"data":{"channel_id":"UCtest1234567890123456"}}`))}, nil
+		case strings.Contains(r.URL.Path, "get_channel_videos"):
+			body := `{"code":200,"data":{"videos":[{"video_id":"v1","title":"Clip","author_handle":"@demo","length_seconds":120,"view_count":500}]}}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		default:
+			body := `{"code":200,"data":{"videos":[{"video_id":"abc12345678","title":"Viral clip","author_handle":"@creator","length_seconds":60,"view_count":12000}]}}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+	})
+
+	routes := []struct {
+		name string
+		path string
+		body string
+	}{
+		{"video", "/api/research/v1/video", `{"url":"https://www.douyin.com/video/7717150431624957210"}`},
+		{"transcript", "/api/research/v1/transcript", `{"url":"https://www.tiktok.com/@mason.automate/video/7717060767236902159","head_sec":15,"asr_fallback":true}`},
+		{"search", "/api/research/v1/search", `{"platform":"yt","query":"ai"}`},
+		{"channel", "/api/research/v1/channel", `{"platform":"yt","handle":"@demo","limit":10}`},
+		{"comments", "/api/research/v1/comments", `{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","top":1}`},
+	}
+
+	modes := []struct {
+		name              string
+		headers           map[string]string
+		allowFallback     bool
+		walletQuota       int
+		appPermanentQuota int64
+		wantStatus        int
+		wantPackCharged   bool
+		wantWalletCharged bool
+	}{
+		{
+			name:              "app_wallet_only_fallback_disabled",
+			headers:           map[string]string{"X-Client-Surface": "ios"},
+			allowFallback:     false,
+			walletQuota:       0,
+			appPermanentQuota: 500_000,
+			wantStatus:        http.StatusOK,
+			wantPackCharged:   true,
+		},
+		{
+			name:              "gateway_wallet_fallback_enabled",
+			headers:           map[string]string{"X-Client-Surface": "ios"},
+			allowFallback:     true,
+			walletQuota:       500_000,
+			appPermanentQuota: 0,
+			wantStatus:        http.StatusOK,
+			wantWalletCharged: true,
+		},
+		{
+			name:              "fallback_disabled_rejects_gateway_only_wallet",
+			headers:           map[string]string{"X-Client-Surface": "ios"},
+			allowFallback:     false,
+			walletQuota:       500_000,
+			appPermanentQuota: 0,
+			wantStatus:        http.StatusPaymentRequired,
+		},
+	}
+
+	for _, route := range routes {
+		for _, mode := range modes {
+			t.Run(route.name+"/"+mode.name, func(t *testing.T) {
+				restoreBilling := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+					Enabled:                    true,
+					AllowGatewayWalletFallback: mode.allowFallback,
+				})
+				t.Cleanup(restoreBilling)
+
+				engine, user, grantedPAT, _ := setupResearchControllerFixture(t, publicRT, upstreamRT)
+				require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", mode.walletQuota).Error)
+				require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+					UserID: user.Id, PermanentQuota: mode.appPermanentQuota, UpdatedAt: time.Now().Unix(),
+				}).Error)
+
+				req := httptest.NewRequest(http.MethodPost, route.path, strings.NewReader(route.body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+grantedPAT)
+				for k, v := range mode.headers {
+					req.Header.Set(k, v)
+				}
+				rec := httptest.NewRecorder()
+				engine.ServeHTTP(rec, req)
+
+				require.Equal(t, mode.wantStatus, rec.Code, rec.Body.String())
+
+				var reloadedUser model.User
+				require.NoError(t, model.DB.First(&reloadedUser, user.Id).Error)
+				var reloadedWallet model.AppCreditWallet
+				require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&reloadedWallet).Error)
+
+				if mode.wantStatus == http.StatusPaymentRequired {
+					assert.Contains(t, rec.Body.String(), "insufficient_balance")
+					assert.Equal(t, mode.walletQuota, reloadedUser.Quota)
+					assert.Equal(t, mode.appPermanentQuota, reloadedWallet.PermanentQuota)
+					return
+				}
+
+				var resvs []model.AppQuotaReservation
+				require.NoError(t, model.DB.Where("user_id = ?", user.Id).Order("id ASC").Find(&resvs).Error)
+				require.NotEmpty(t, resvs)
+				var totalPack, totalWallet int64
+				for _, resv := range resvs {
+					assert.Equal(t, model.AppReservationStatusSettled, resv.Status)
+					assert.True(t, strings.HasSuffix(resv.ReservationKey, ":research"))
+					totalPack += resv.PackConsumed
+					totalWallet += resv.WalletConsumed
+				}
+				if mode.wantPackCharged {
+					assert.Greater(t, totalPack, int64(0))
+					assert.Equal(t, int64(0), totalWallet)
+					assert.Less(t, reloadedWallet.PermanentQuota, mode.appPermanentQuota)
+					assert.Equal(t, 0, reloadedUser.Quota)
+				}
+				if mode.wantWalletCharged {
+					assert.Greater(t, totalWallet, int64(0))
+					assert.Equal(t, int64(0), totalPack)
+					assert.Less(t, reloadedUser.Quota, mode.walletQuota)
+					assert.Equal(t, int64(0), reloadedWallet.PermanentQuota)
+				}
+			})
+		}
+	}
+
+	for _, edition := range []string{"cn", "global"} {
+		t.Run("video/edition_header_"+edition, func(t *testing.T) {
+			restoreBilling := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+				Enabled:                    true,
+				AllowGatewayWalletFallback: false,
+			})
+			t.Cleanup(restoreBilling)
+
+			engine, user, grantedPAT, _ := setupResearchControllerFixture(t, publicRT, upstreamRT)
+			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", 0).Error)
+			require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+				UserID: user.Id, PermanentQuota: 500_000, UpdatedAt: time.Now().Unix(),
+			}).Error)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/research/v1/video", strings.NewReader(`{"url":"https://www.douyin.com/video/7717150431624957210"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+grantedPAT)
+			req.Header.Set("X-Client-Surface", "web")
+			req.Header.Set("X-Starmiro-Edition", edition)
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var w model.AppCreditWallet
+			require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&w).Error)
+			assert.Less(t, w.PermanentQuota, int64(500_000))
+		})
+	}
 }
