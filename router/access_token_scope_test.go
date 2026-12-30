@@ -715,7 +715,7 @@ func TestSetRouterExplorePreflightAllowsClientHeaders(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/api/influencer/v1/explore/feed?surface=app", nil)
 	req.Header.Set("Origin", "https://app.example.com")
 	req.Header.Set("Access-Control-Request-Method", "GET")
-	req.Header.Set("Access-Control-Request-Headers", "Authorization, Content-Type, X-Client-Surface, X-App-Version, X-Telemetry-Opt-Out, X-Starmiro-Device-Id")
+	req.Header.Set("Access-Control-Request-Headers", "Authorization, Content-Type, X-Client-Surface, X-App-Version, X-Starmiro-Edition, X-Telemetry-Opt-Out, X-Starmiro-Device-Id")
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, req)
 
@@ -728,6 +728,7 @@ func TestSetRouterExplorePreflightAllowsClientHeaders(t *testing.T) {
 		"X-Requested-With",
 		"X-Client-Surface",
 		"X-App-Version",
+		"X-Starmiro-Edition",
 		"X-Telemetry-Opt-Out",
 		"X-Starmiro-Device-Id",
 	} {

@@ -162,7 +162,7 @@ func findExistingActivationForInvitee(ctx context.Context, inviteeUserID int) (s
 	}
 	var resv AppQuotaReservation
 	err = DB.WithContext(ctx).
-		Where("user_id = ? AND status = ? AND total_quota > 0", inviteeUserID, AppReservationStatusSettled).
+		Where("user_id = ? AND status = ? AND total_quota > 0 AND reservation_key NOT LIKE ?", inviteeUserID, AppReservationStatusSettled, "%:research").
 		Order("updated_at ASC, id ASC").
 		First(&resv).Error
 	if err == nil {

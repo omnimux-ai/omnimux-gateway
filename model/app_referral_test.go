@@ -434,3 +434,76 @@ func TestAppReferralClaimConflictRollsBackWithoutCreditingWallets(t *testing.T) 
 	require.NoError(t, db.Where("code = ?", camp.Code).First(&gotCamp).Error)
 	assert.Equal(t, int64(0), gotCamp.SpentBudgetQuota)
 }
+
+func TestAppReferralIgnoresResearchReservations(t *testing.T) {
+	db := openAppReferralTestDB(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	seedActiveReferralCampaign(t, "starmiro_research_ignore", AppReferralDefaultRewardQuota, AppReferralDefaultMaxPerInviter, AppReferralDefaultTotalBudgetQuota)
+
+	inviter := &User{Id: 400, Username: "inviter400", AffCode: "i400", Status: common.UserStatusEnabled, CreatedAt: now - 7200}
+	liveInvitee := &User{Id: 401, Username: "invitee401", AffCode: "i401", Status: common.UserStatusEnabled, CreatedAt: now - 600}
+	retroInvitee := &User{Id: 402, Username: "invitee402", AffCode: "i402", Status: common.UserStatusEnabled, CreatedAt: now - 600}
+	for _, u := range []*User{inviter, liveInvitee, retroInvitee} {
+		require.NoError(t, db.Create(u).Error)
+		require.NoError(t, db.Create(&AppCreditWallet{UserID: u.Id, PermanentQuota: 100_000, UpdatedAt: now}).Error)
+	}
+	code, err := EnsureAppReferralCode(ctx, inviter.Id)
+	require.NoError(t, err)
+
+	// 1. Live settlement of a :research reservation (both delta==0 and delta>0) must not reward.
+	liveBinding, _, err := BindAppReferralCode(ctx, BindAppReferralRequest{
+		InviteeUserID: liveInvitee.Id, Code: code.Code, InviteeDeviceHash: "d-401", NowUnix: now,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, AppReferralBindingStatusPending, liveBinding.Status)
+
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey: "req-401-eq:research", UserID: liveInvitee.Id, ModelName: "douyin-video", Amount: 5000, NowUnix: now,
+	})
+	require.NoError(t, err)
+	_, err = SettleAppBillingReservation(ctx, "req-401-eq:research", 5000, false)
+	require.NoError(t, err)
+
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey: "req-401-delta:research", UserID: liveInvitee.Id, ModelName: "douyin-video", Amount: 5000, NowUnix: now,
+	})
+	require.NoError(t, err)
+	_, err = SettleAppBillingReservation(ctx, "req-401-delta:research", 6000, false)
+	require.NoError(t, err)
+
+	var reloadedLive AppReferralBinding
+	require.NoError(t, db.First(&reloadedLive, liveBinding.ID).Error)
+	assert.Equal(t, AppReferralBindingStatusPending, reloadedLive.Status)
+
+	// 2. Retroactive detection on bind must also ignore settled :research reservations.
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey: "req-402:research", UserID: retroInvitee.Id, ModelName: "douyin-video", Amount: 5000, NowUnix: now,
+	})
+	require.NoError(t, err)
+	_, err = SettleAppBillingReservation(ctx, "req-402:research", 5000, false)
+	require.NoError(t, err)
+
+	retroBinding, retroSettle, err := BindAppReferralCode(ctx, BindAppReferralRequest{
+		InviteeUserID: retroInvitee.Id, Code: code.Code, InviteeDeviceHash: "d-402", NowUnix: now,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, retroSettle)
+	assert.Equal(t, AppReferralBindingStatusPending, retroBinding.Status)
+
+	// 3. A normal paid creation task still triggers the reward.
+	_, err = PreConsumeAppBilling(ctx, AppBillingPreConsumeRequest{
+		ReservationKey: "task-401-paid", UserID: liveInvitee.Id, TaskID: "task-401-paid", ModelName: "gpt-image-2.6", Amount: 5000, NowUnix: now,
+	})
+	require.NoError(t, err)
+	_, err = SettleAppBillingReservation(ctx, "task-401-paid", 5000, false)
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		var b AppReferralBinding
+		if err := db.First(&b, liveBinding.ID).Error; err != nil {
+			return false
+		}
+		return b.Status == AppReferralBindingStatusRewarded && b.TriggerKind == AppReferralTriggerFirstPaidTask
+	}, 3*time.Second, 20*time.Millisecond)
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/research"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -79,6 +80,12 @@ func setupResearchControllerFixture(t *testing.T, publicRT, upstreamRT controlle
 		&model.SubscriptionPreConsumeRecord{},
 		&model.ResearchVideoImportEvent{},
 		&model.ResearchVideoLink{},
+		&model.AppCreditWallet{},
+		&model.AppSubscription{},
+		&model.AppQuotaReservation{},
+		&model.AppOnboardingGrant{},
+		&model.AppBenefitCounter{},
+		&model.AppBillingOrder{},
 	))
 	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
 	require.NoError(t, model.InitLogDB())
@@ -1343,4 +1350,237 @@ func TestResearchVideoImportRealAsyncRaceAndReplay(t *testing.T) {
 		}
 		return reloaded.LinkedTaskID == "task_async_01" && link.RemakeConvertCount == 1
 	}, 5*time.Second, 20*time.Millisecond)
+}
+
+func TestResearchVideoAppBillingSurfaceRouting(t *testing.T) {
+	restoreBilling := setting.SetAppBillingConfigOverride(&setting.AppBillingConfig{
+		Enabled:                    true,
+		AllowGatewayWalletFallback: false,
+	})
+	t.Cleanup(restoreBilling)
+
+	const videoBody = `{"url":"https://www.douyin.com/video/7717150431624957210"}`
+	const upstreamUnitQuota = int64(5000)
+
+	cases := []struct {
+		name               string
+		headers            map[string]string
+		walletQuota        int
+		appPermanentQuota  int64
+		upstreamFail       bool
+		wantStatus         int
+		wantAppPermanent   int64
+		wantWalletQuota    int
+		wantReservation    string
+		wantErrorSubstring string
+	}{
+		{
+			name:              "ios_app_charges_app_wallet_and_settles_on_zero_delta",
+			headers:           map[string]string{"X-Client-Surface": "ios"},
+			walletQuota:       0,
+			appPermanentQuota: 500_000,
+			wantStatus:        http.StatusOK,
+			wantAppPermanent:  500_000 - upstreamUnitQuota,
+			wantWalletQuota:   0,
+			wantReservation:   model.AppReservationStatusSettled,
+		},
+		{
+			name:              "starmiro_h5_charges_app_wallet",
+			headers:           map[string]string{"X-Client-Surface": "web", "X-Starmiro-Edition": "cn"},
+			walletQuota:       0,
+			appPermanentQuota: 500_000,
+			wantStatus:        http.StatusOK,
+			wantAppPermanent:  500_000 - upstreamUnitQuota,
+			wantWalletQuota:   0,
+			wantReservation:   model.AppReservationStatusSettled,
+		},
+		{
+			name:               "gateway_web_without_edition_uses_gateway_wallet",
+			headers:            map[string]string{"X-Client-Surface": "web"},
+			walletQuota:        0,
+			appPermanentQuota:  500_000,
+			wantStatus:         http.StatusPaymentRequired,
+			wantAppPermanent:   500_000,
+			wantWalletQuota:    0,
+			wantErrorSubstring: "insufficient_balance",
+		},
+		{
+			name:               "cli_without_headers_uses_gateway_wallet",
+			headers:            nil,
+			walletQuota:        0,
+			appPermanentQuota:  500_000,
+			wantStatus:         http.StatusPaymentRequired,
+			wantAppPermanent:   500_000,
+			wantWalletQuota:    0,
+			wantErrorSubstring: "insufficient_balance",
+		},
+		{
+			name:               "ios_app_with_empty_app_wallet_returns_402",
+			headers:            map[string]string{"X-Client-Surface": "ios"},
+			walletQuota:        0,
+			appPermanentQuota:  0,
+			wantStatus:         http.StatusPaymentRequired,
+			wantAppPermanent:   0,
+			wantWalletQuota:    0,
+			wantErrorSubstring: "insufficient_balance",
+		},
+		{
+			name:              "ios_app_upstream_failure_refunds_app_wallet",
+			headers:           map[string]string{"X-Client-Surface": "ios"},
+			walletQuota:       0,
+			appPermanentQuota: 500_000,
+			upstreamFail:      true,
+			wantStatus:        http.StatusServiceUnavailable,
+			wantAppPermanent:  500_000,
+			wantWalletQuota:   0,
+			wantReservation:   model.AppReservationStatusRefunded,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, user, grantedPAT, _ := setupResearchControllerFixture(
+				t,
+				func(r *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: http.StatusNotFound,
+						Header:     http.Header{"Content-Type": []string{"text/plain"}},
+						Body:       io.NopCloser(strings.NewReader("unused")),
+					}, nil
+				},
+				func(r *http.Request) (*http.Response, error) {
+					if tc.upstreamFail {
+						return &http.Response{
+							StatusCode: http.StatusBadGateway,
+							Header:     http.Header{"Content-Type": []string{"text/plain"}},
+							Body:       io.NopCloser(strings.NewReader("upstream down")),
+						}, nil
+					}
+					body := `{"code":200,"data":{"aweme_detail":{"aweme_id":"7717150431624957210","desc":"Douyin test","author":{"unique_id":"dyuser","nickname":"DY"},"video":{"duration":5000,"play_addr":{"url_list":["https://v26-web.douyinvod.com/clip.mp4"]}}}}}`
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				},
+			)
+			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", tc.walletQuota).Error)
+			require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+				UserID:         user.Id,
+				PermanentQuota: tc.appPermanentQuota,
+				UpdatedAt:      time.Now().Unix(),
+			}).Error)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/research/v1/video", strings.NewReader(videoBody))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+grantedPAT)
+			for k, v := range tc.headers {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+
+			require.Equal(t, tc.wantStatus, rec.Code, rec.Body.String())
+			if tc.wantErrorSubstring != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantErrorSubstring)
+			}
+
+			if tc.wantReservation != "" {
+				require.Eventually(t, func() bool {
+					var resv model.AppQuotaReservation
+					if err := model.DB.Where("user_id = ?", user.Id).Order("id DESC").First(&resv).Error; err != nil {
+						return false
+					}
+					var w model.AppCreditWallet
+					if err := model.DB.Where("user_id = ?", user.Id).First(&w).Error; err != nil {
+						return false
+					}
+					return resv.Status == tc.wantReservation &&
+						strings.HasSuffix(resv.ReservationKey, ":research") &&
+						w.PermanentQuota == tc.wantAppPermanent
+				}, 5*time.Second, 20*time.Millisecond)
+			} else {
+				var w model.AppCreditWallet
+				require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&w).Error)
+				assert.Equal(t, tc.wantAppPermanent, w.PermanentQuota)
+				var resvCount int64
+				require.NoError(t, model.DB.Model(&model.AppQuotaReservation{}).Where("user_id = ?", user.Id).Count(&resvCount).Error)
+				assert.Equal(t, int64(0), resvCount)
+			}
+
+			var reloadedUser model.User
+			require.NoError(t, model.DB.First(&reloadedUser, user.Id).Error)
+			assert.Equal(t, tc.wantWalletQuota, reloadedUser.Quota)
+		})
+	}
+
+	t.Run("zero_delta_settlement_ignores_canceled_request_context", func(t *testing.T) {
+		_, user, _, _ := setupResearchControllerFixture(
+			t,
+			func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("unused"))}, nil
+			},
+			func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("unused"))}, nil
+			},
+		)
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", 0).Error)
+		require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+			UserID:         user.Id,
+			PermanentQuota: 500_000,
+			UpdatedAt:      time.Now().Unix(),
+		}).Error)
+
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		reqCtx, cancel := context.WithCancel(context.Background())
+		req := httptest.NewRequest(http.MethodPost, "/api/research/v1/video", nil).WithContext(reqCtx)
+		req.Header.Set("X-Client-Surface", "ios")
+		c.Request = req
+		c.Set(common.RequestIdKey, "req-cancel-zero-delta")
+
+		charge := makeResearchChargeCallback(c, user.Id)
+		commit, _, rErr := charge(context.Background(), "douyin-video", 0.01)
+		require.Nil(t, rErr)
+
+		// Cancel the client HTTP context after upstream work succeeded but before commit runs.
+		cancel()
+		require.NoError(t, commit(0.01))
+
+		var resv model.AppQuotaReservation
+		require.NoError(t, model.DB.Where("reservation_key = ?", "req-cancel-zero-delta:research").First(&resv).Error)
+		assert.Equal(t, model.AppReservationStatusSettled, resv.Status)
+		var w model.AppCreditWallet
+		require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&w).Error)
+		assert.Equal(t, int64(500_000-upstreamUnitQuota), w.PermanentQuota)
+	})
+
+	t.Run("unknown_edition_header_does_not_route_to_app_billing", func(t *testing.T) {
+		engine, user, grantedPAT, _ := setupResearchControllerFixture(
+			t,
+			func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("unused"))}, nil
+			},
+			func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("unused"))}, nil
+			},
+		)
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("quota", 0).Error)
+		require.NoError(t, model.DB.Create(&model.AppCreditWallet{
+			UserID:         user.Id,
+			PermanentQuota: 500_000,
+			UpdatedAt:      time.Now().Unix(),
+		}).Error)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/research/v1/video", strings.NewReader(videoBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+grantedPAT)
+		req.Header.Set("X-Client-Surface", "web")
+		req.Header.Set("X-Starmiro-Edition", "invalid-edition")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusPaymentRequired, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), "insufficient_balance")
+	})
 }

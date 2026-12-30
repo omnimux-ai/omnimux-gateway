@@ -126,9 +126,10 @@ func GetStatus(c *gin.Context) {
 		// require_consent and at least one legal document is configured.
 		"legal_consent_required": legalSetting.RequireConsent &&
 			(legalSetting.UserAgreement != "" || legalSetting.PrivacyPolicy != ""),
-		"checkin_enabled":    operation_setting.GetCheckinSetting().Enabled,
-		"log_export_enabled": operation_setting.GetLogSetting().UserExportEnabled,
-		"log_max_range_days": operation_setting.GetLogSetting().MaxRangeDays,
+		"checkin_enabled":     operation_setting.GetCheckinSetting().Enabled,
+		"log_export_enabled":  operation_setting.GetLogSetting().UserExportEnabled,
+		"log_max_range_days":  operation_setting.GetLogSetting().MaxRangeDays,
+		"app_billing_enabled": setting.IsAppBillingEnabled(),
 	}
 
 	// 根据启用状态注入可选内容
