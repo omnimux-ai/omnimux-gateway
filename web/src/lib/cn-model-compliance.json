@@ -48,7 +48,10 @@
     "tiktok-",
     "instagram-",
     "youtube-",
-    "x-"
+    "x-posts",
+    "x-search",
+    "x-tweet",
+    "x-user"
   ],
   "models": [
     {

@@ -7,8 +7,10 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/modelcontracts"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -317,12 +319,34 @@ func TestCNModelComplianceWireAliasesAndHostActivation(t *testing.T) {
 
 	// CN host suffix (default omnimux.cn or extra configured host) enables Om display + wire rewrite.
 	assert.True(t, common.ModelComplianceActiveForHost("omnimux.cn"))
+	assert.True(t, common.ModelComplianceActiveForHost("omnimux.cn.:443"))
 	assert.True(t, common.ModelComplianceActiveForHost("api.cn.example.test:443"))
 	assert.Equal(t, "Om Image 2.6", common.ModelDisplayAliasForHost("omnimux.cn", "gpt-image-2.6"))
 	assert.Equal(t, "Om Banana 3", common.ModelDisplayAliasForHost("omnimux.cn", "nano-banana-3"))
 	assert.Equal(t, "", common.ModelDisplayAliasForHost("omnimux.cn", "seedream-5-5"))
+	assert.Equal(t, "Om Image 2.6", common.EmbeddedModelDisplayAlias("gpt-image-2.6"))
+	assert.True(t, common.IsHiddenFromCNPublic("gemini-helium"))
+	assert.False(t, common.IsHiddenFromCNPublic("seedream-5-5"))
 	assert.True(t, common.ShouldRewriteWireModelNames("omnimux.cn", "", ""))
 	assert.True(t, common.ShouldRewriteWireModelNames("omnimux.ai", "1", ""))
+	assert.True(t, common.ShouldRewriteWireModelNames("omnimux.ai", "on", ""))
+
+	// Explicit MODEL_DISPLAY_ALIASES_JSON alone must NOT activate CN compliance on overseas hosts.
+	restoreExplicit := common.SetModelComplianceForTest(
+		map[string]string{"custom-alpha": "gpt-image-2.6 custom"},
+		nil,
+		false,
+		false,
+	)
+	t.Cleanup(restoreExplicit)
+	assert.False(t, common.ModelComplianceActiveForHost("omnimux.ai"))
+	assert.Equal(t, "gpt-image-2.6 custom", common.ModelDisplayAliasForHost("omnimux.ai", "custom-alpha"))
+	// Single-pass non-rescan on CN host: explicit replacement containing an embedded ID is not rewritten again.
+	assert.Equal(
+		t,
+		"gpt-image-2.6 custom and Om Banana 3",
+		common.ApplyModelDisplayAliasesForHost("omnimux.cn", "custom-alpha and nano-banana-3"),
+	)
 
 	// Error text replacement uses embedded Om table on CN hosts.
 	assert.Equal(
@@ -423,4 +447,286 @@ func TestGetPricingRewritesWireModelNamesOnCNHost(t *testing.T) {
 	assert.Contains(t, seen, "om-image-2.6-cn")
 	assert.NotContains(t, seen, "gpt-image-2.6")
 	assert.Contains(t, seen, "seedream-5-5")
+}
+
+func TestCNModelComplianceNonCNIsolationWireRewriteAndRetrieveModel(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	db := setupModelListControllerTestDB(t)
+
+	originalMemoryCacheEnabled := common.MemoryCacheEnabled
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = originalMemoryCacheEnabled
+		model.InvalidatePricingCache()
+	})
+
+	require.NoError(t, db.Create(&model.Vendor{Id: 77, Name: "OpenAI", Icon: "OpenAI", Status: 1}).Error)
+	require.NoError(t, db.Create(&model.Model{ModelName: "gpt-image-2.6", VendorID: 77, Icon: "OpenAI", Status: 1}).Error)
+	require.NoError(t, db.Create(&model.Model{ModelName: "nano-banana-3", VendorID: 77, Icon: "Google", Status: 1}).Error)
+	require.NoError(t, db.Create(&model.Channel{
+		Id:     883,
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "non-cn-isolation-key",
+		Status: common.ChannelStatusEnabled,
+		Name:   "non-cn-isolation-channel",
+		Group:  "default",
+	}).Error)
+	for _, modelName := range []string{"gpt-image-2.6", "nano-banana-3", "seedream-5-5", "gemini-helium"} {
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "default",
+			Model:     modelName,
+			ChannelId: 883,
+			Enabled:   true,
+		}).Error)
+	}
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+
+	// 1. Overseas host with explicit display alias keeps canonical IDs, vendor, and no wire_model_name.
+	restoreExplicit := common.SetModelComplianceForTest(map[string]string{"gpt-image-2.6": "Studio 2.6"}, nil, false, false)
+	t.Cleanup(restoreExplicit)
+
+	recOverseas := httptest.NewRecorder()
+	ctxOverseas, _ := gin.CreateTestContext(recOverseas)
+	reqOverseas := httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	reqOverseas.Host = "omnimux.ai"
+	ctxOverseas.Request = reqOverseas
+	GetPricing(ctxOverseas)
+	require.Equal(t, http.StatusOK, recOverseas.Code)
+
+	type pricingPayload struct {
+		Vendors []model.PricingVendor `json:"vendors"`
+		Data    []struct {
+			ModelName     string `json:"model_name"`
+			WireModelName string `json:"wire_model_name"`
+			DisplayName   string `json:"display_name"`
+			VendorID      int    `json:"vendor_id"`
+			Icon          string `json:"icon"`
+			OwnerBy       string `json:"owner_by"`
+			BrandID       string `json:"brand_id"`
+			BrandName     string `json:"brand_name"`
+			Contract      *struct {
+				DisplayName string `json:"display_name"`
+				BrandID     string `json:"brand_id"`
+				BrandName   string `json:"brand_name"`
+			} `json:"contract"`
+		} `json:"data"`
+	}
+	var overseas pricingPayload
+	require.NoError(t, common.Unmarshal(recOverseas.Body.Bytes(), &overseas))
+	assert.NotEmpty(t, overseas.Vendors)
+	foundGpt := false
+	foundUnaliased := false
+	for _, row := range overseas.Data {
+		if row.ModelName == "gpt-image-2.6" {
+			foundGpt = true
+			assert.Equal(t, "", row.WireModelName)
+			assert.Equal(t, "Studio 2.6", row.DisplayName)
+			assert.Equal(t, 0, row.VendorID)
+		}
+		if row.ModelName == "nano-banana-3" {
+			foundUnaliased = true
+			assert.Equal(t, "", row.WireModelName)
+			assert.Equal(t, 77, row.VendorID)
+		}
+	}
+	assert.True(t, foundGpt)
+	assert.True(t, foundUnaliased)
+
+	// 2. Overseas host opting into X-Omnimux-Wire-Alias: 1 rewrites IDs and scrubs vendor/brand/contract.
+	restoreEmbedded := common.SetModelComplianceForTest(nil, nil, false, false)
+	t.Cleanup(restoreEmbedded)
+
+	recWire := httptest.NewRecorder()
+	ctxWire, _ := gin.CreateTestContext(recWire)
+	reqWire := httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	reqWire.Host = "omnimux.ai"
+	reqWire.Header.Set("X-Omnimux-Wire-Alias", "1")
+	ctxWire.Request = reqWire
+	GetPricing(ctxWire)
+	require.Equal(t, http.StatusOK, recWire.Code)
+
+	var wireResp pricingPayload
+	require.NoError(t, common.Unmarshal(recWire.Body.Bytes(), &wireResp))
+	assert.Empty(t, wireResp.Vendors)
+	foundWire := false
+	for _, row := range wireResp.Data {
+		if row.ModelName == "om-image-2.6-cn" {
+			foundWire = true
+			assert.Equal(t, "om-image-2.6-cn", row.WireModelName)
+			assert.Equal(t, "Om Image 2.6", row.DisplayName)
+			assert.Equal(t, 0, row.VendorID)
+			assert.Equal(t, "", row.Icon)
+			assert.Equal(t, "", row.BrandID)
+			assert.Equal(t, "", row.BrandName)
+			if row.Contract != nil {
+				assert.Equal(t, "Om Image 2.6", row.Contract.DisplayName)
+				assert.Equal(t, "", row.Contract.BrandID)
+				assert.Equal(t, "", row.Contract.BrandName)
+			}
+		}
+	}
+	assert.True(t, foundWire)
+
+	// 3. CN host hides hidden_from_public models on RetrieveModel & leaves cached openAIModelsMap intact.
+	prevMap := openAIModelsMap
+	t.Cleanup(func() { openAIModelsMap = prevMap })
+	openAIModelsMap = map[string]dto.OpenAIModels{
+		"gpt-image-2.6": {Id: "gpt-image-2.6", OwnedBy: "openai", Object: "model"},
+		"gemini-helium": {Id: "gemini-helium", OwnedBy: "google", Object: "model"},
+	}
+
+	recRetCN := httptest.NewRecorder()
+	ctxRetCN, _ := gin.CreateTestContext(recRetCN)
+	reqRetCN := httptest.NewRequest(http.MethodGet, "/v1/models/om-image-2.6-cn", nil)
+	reqRetCN.Host = "omnimux.cn"
+	ctxRetCN.Request = reqRetCN
+	ctxRetCN.Params = gin.Params{{Key: "model", Value: "om-image-2.6-cn"}}
+	RetrieveModel(ctxRetCN, constant.ChannelTypeOpenAI)
+	require.Equal(t, http.StatusOK, recRetCN.Code)
+	var retCN dto.OpenAIModels
+	require.NoError(t, common.Unmarshal(recRetCN.Body.Bytes(), &retCN))
+	assert.Equal(t, "om-image-2.6-cn", retCN.Id)
+	assert.Equal(t, "", retCN.OwnedBy)
+	// Cached entry must remain untouched for overseas callers.
+	assert.Equal(t, "gpt-image-2.6", openAIModelsMap["gpt-image-2.6"].Id)
+	assert.Equal(t, "openai", openAIModelsMap["gpt-image-2.6"].OwnedBy)
+
+	recHidden := httptest.NewRecorder()
+	ctxHidden, _ := gin.CreateTestContext(recHidden)
+	reqHidden := httptest.NewRequest(http.MethodGet, "/v1/models/gemini-helium", nil)
+	reqHidden.Host = "omnimux.cn"
+	ctxHidden.Request = reqHidden
+	ctxHidden.Params = gin.Params{{Key: "model", Value: "gemini-helium"}}
+	RetrieveModel(ctxHidden, constant.ChannelTypeOpenAI)
+	require.Equal(t, http.StatusOK, recHidden.Code)
+	var hiddenResp struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, common.Unmarshal(recHidden.Body.Bytes(), &hiddenResp))
+	assert.Equal(t, "model_not_found", hiddenResp.Error.Code)
+	assert.NotContains(t, hiddenResp.Error.Message, "gemini-helium")
+	assert.Contains(t, hiddenResp.Error.Message, "Om Vision")
+
+	// 4. CORS preflight permits X-Omnimux-Wire-Alias.
+	r := gin.New()
+	r.Use(middleware.CORS())
+	r.GET("/api/pricing", func(c *gin.Context) { c.Status(http.StatusOK) })
+	recCors := httptest.NewRecorder()
+	reqCors := httptest.NewRequest(http.MethodOptions, "/api/pricing", nil)
+	reqCors.Header.Set("Origin", "https://omnimux.cn")
+	reqCors.Header.Set("Access-Control-Request-Method", "GET")
+	reqCors.Header.Set("Access-Control-Request-Headers", "X-Omnimux-Wire-Alias")
+	r.ServeHTTP(recCors, reqCors)
+	assert.Equal(t, http.StatusNoContent, recCors.Code)
+	assert.Contains(t, recCors.Header().Get("Access-Control-Allow-Headers"), "X-Omnimux-Wire-Alias")
+}
+
+func TestListModelsCNComplianceAndFormats(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	db := setupModelListControllerTestDB(t)
+	originalMemoryCacheEnabled := common.MemoryCacheEnabled
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = originalMemoryCacheEnabled
+		model.InvalidatePricingCache()
+	})
+	restore := common.SetModelComplianceForTest(nil, nil, false, false)
+	t.Cleanup(restore)
+	t.Setenv("OMNIMUX_MODEL_CATALOG_ALLOW_UNCONTRACTED", "1")
+	withTieredBillingConfig(t, map[string]string{
+		"gpt-image-2.6": "tiered_expr",
+		"seedream-5-5":  "tiered_expr",
+		"gemini-helium": "tiered_expr",
+	}, map[string]string{
+		"gpt-image-2.6": `tier("base", p * 1)`,
+		"seedream-5-5":  `tier("base", p * 1)`,
+		"gemini-helium": `tier("base", p * 1)`,
+	})
+
+	require.NoError(t, db.Create(&model.Channel{
+		Id:     884,
+		Type:   constant.ChannelTypeOpenAI,
+		Key:    "list-models-cn-key",
+		Status: common.ChannelStatusEnabled,
+		Name:   "list-models-cn-channel",
+		Group:  "default",
+		Models: "gpt-image-2.6,seedream-5-5,gemini-helium",
+	}).Error)
+	for _, modelName := range []string{"gpt-image-2.6", "seedream-5-5", "gemini-helium"} {
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "default",
+			Model:     modelName,
+			ChannelId: 884,
+			Enabled:   true,
+		}).Error)
+	}
+	model.InitChannelCache()
+	model.InvalidatePricingCache()
+	model.GetPricing()
+
+	callList := func(host string, modelType int) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		req.Host = host
+		c.Request = req
+		common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, "default")
+		ListModels(c, modelType)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec
+	}
+
+	var cnOpenAI struct {
+		Data []dto.OpenAIModels `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(callList("omnimux.cn", constant.ChannelTypeOpenAI).Body.Bytes(), &cnOpenAI))
+	cnIds := map[string]string{}
+	for _, m := range cnOpenAI.Data {
+		cnIds[m.Id] = m.OwnedBy
+	}
+	assert.Contains(t, cnIds, "om-image-2.6-cn")
+	assert.Equal(t, "", cnIds["om-image-2.6-cn"])
+	assert.NotContains(t, cnIds, "gpt-image-2.6")
+	assert.NotContains(t, cnIds, "gemini-helium")
+	assert.Contains(t, cnIds, "seedream-5-5")
+
+	var cnAnthropic struct {
+		Data []dto.AnthropicModel `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(callList("omnimux.cn", constant.ChannelTypeAnthropic).Body.Bytes(), &cnAnthropic))
+	anthDisplay := map[string]string{}
+	for _, m := range cnAnthropic.Data {
+		anthDisplay[m.ID] = m.DisplayName
+	}
+	assert.Equal(t, "Om Image 2.6", anthDisplay["om-image-2.6-cn"])
+
+	var cnGemini struct {
+		Models []struct {
+			Name        string `json:"name"`
+			DisplayName string `json:"displayName"`
+		} `json:"models"`
+	}
+	require.NoError(t, common.Unmarshal(callList("omnimux.cn", constant.ChannelTypeGemini).Body.Bytes(), &cnGemini))
+	gemDisplay := map[string]string{}
+	for _, m := range cnGemini.Models {
+		gemDisplay[m.Name] = m.DisplayName
+	}
+	assert.Equal(t, "Om Image 2.6", gemDisplay["om-image-2.6-cn"])
+
+	var globalOpenAI struct {
+		Data []dto.OpenAIModels `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(callList("omnimux.ai", constant.ChannelTypeOpenAI).Body.Bytes(), &globalOpenAI))
+	globalIds := map[string]struct{}{}
+	for _, m := range globalOpenAI.Data {
+		globalIds[m.Id] = struct{}{}
+	}
+	assert.Contains(t, globalIds, "gpt-image-2.6")
+	assert.Contains(t, globalIds, "gemini-helium")
+	assert.NotContains(t, globalIds, "om-image-2.6-cn")
 }

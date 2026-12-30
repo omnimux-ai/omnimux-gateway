@@ -26,9 +26,11 @@ function normalizeHost(raw?: string): string {
   )
     .trim()
     .toLowerCase()
-    .replace(/\.$/, '')
   if (!base) return ''
-  return base.replace(/:\d+$/, '').replaceAll(/^\[|\]$/g, '')
+  return base
+    .replace(/:\d+$/, '')
+    .replaceAll(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
 }
 
 export function isCnComplianceHost(hostname?: string): boolean {
@@ -70,11 +72,13 @@ export function resolveModelHeading(
   model: ComplianceModelLike,
   hostname?: string
 ): string {
-  const explicit = model.display_name?.trim()
-  if (explicit) return explicit
   if (isCnComplianceHost(hostname)) {
-    const omName = lookupOmDisplayName(model.model_name)
+    const omName =
+      lookupOmDisplayName(model.model_name) ||
+      lookupOmDisplayName(model.wire_model_name)
     if (omName) return omName
+    const explicit = model.display_name?.trim()
+    if (explicit) return explicit
   }
   return model.model_name ?? ''
 }

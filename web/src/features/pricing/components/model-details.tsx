@@ -58,6 +58,7 @@ import {
 } from '@/features/performance-metrics/lib/format'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
 import {
+  isCnComplianceHost,
   resolveModelHeading,
   resolvePublicModelId,
   shouldHideVendorBrand,
@@ -633,9 +634,12 @@ export function ModelHeader(props: {
   const hideBrand = shouldHideVendorBrand(model)
   const modelIconKey = hideBrand ? undefined : model.icon || model.vendor_icon
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 20) : null
-  const modelHeading = resolveModelHeading(model)
+  const modelHeading = isCnComplianceHost()
+    ? resolveModelHeading(model)
+    : model.display_name?.trim() || model.model_name || ''
   const publicModelId = resolvePublicModelId(model)
-  const description = model.description || model.vendor_description || null
+  const description =
+    model.description || (hideBrand ? null : model.vendor_description) || null
   const capabilities = buildParamSchema(model).capabilities
   // Reuse the page's own base-price path so the hook cannot drift from the
   // pricing table below it; an empty result means we show no hook at all.

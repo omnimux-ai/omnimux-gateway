@@ -53,6 +53,16 @@ export function validateCnModelCatalog({ catalog, mirrorCatalog, contracts }) {
     errors.push('forbidden_display_terms must be non-empty')
   }
 
+  const hostSuffixes = Array.isArray(catalog.default_cn_host_suffixes)
+    ? catalog.default_cn_host_suffixes.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
+    : []
+  if (
+    hostSuffixes.length === 0 ||
+    hostSuffixes.some((h) => !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(h) || !h.includes('.'))
+  ) {
+    errors.push('default_cn_host_suffixes must contain at least one valid domain suffix')
+  }
+
   const preserved = Array.isArray(catalog.preserved_prefixes)
     ? catalog.preserved_prefixes.map((p) => String(p).trim().toLowerCase()).filter(Boolean)
     : []
@@ -103,6 +113,12 @@ export function validateCnModelCatalog({ catalog, mirrorCatalog, contracts }) {
     }
   }
 
+  for (const [wire, cid] of seenWires.entries()) {
+    if (seenKeys.has(wire)) {
+      errors.push(`${cid}: wire_id "${wire}" collides with canonical_id/alias of ${seenKeys.get(wire)}`)
+    }
+  }
+
   const contractModels = contracts?.models && typeof contracts.models === 'object'
     ? Object.keys(contracts.models).sort()
     : []
@@ -134,6 +150,6 @@ function main() {
   )
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main()
 }

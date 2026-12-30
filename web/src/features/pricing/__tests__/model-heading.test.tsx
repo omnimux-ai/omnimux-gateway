@@ -91,6 +91,7 @@ describe('model page heading', () => {
 
     const overseasModel = {
       model_name: 'gpt-image-2.6',
+      display_name: 'GPT Image 2.6',
       vendor_name: 'OpenAI',
       icon: 'OpenAI',
     }
@@ -112,14 +113,19 @@ describe('model page heading', () => {
 
     const domesticModel = {
       model_name: 'seedream-5-5',
+      display_name: 'Seedream 5.5',
       vendor_name: 'ByteDance',
     }
-    expect(resolveModelHeading(domesticModel, 'omnimux.cn')).toBe(
+    expect(resolveModelHeading(domesticModel, 'omnimux.ai')).toBe(
       'seedream-5-5'
+    )
+    expect(resolveModelHeading(domesticModel, 'omnimux.cn')).toBe(
+      'Seedream 5.5'
     )
     expect(resolvePublicModelId(domesticModel, 'omnimux.cn')).toBe(
       'seedream-5-5'
     )
     expect(shouldHideVendorBrand(domesticModel, 'omnimux.cn')).toBe(false)
+    expect(isCnComplianceHost('omnimux.cn.:443')).toBe(true)
   })
 })

@@ -262,13 +262,21 @@ func ListModels(c *gin.Context, modelType int) {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
 	}
 	host := ""
+	wireHeader := ""
+	wireQuery := ""
 	if c.Request != nil {
 		host = c.Request.Host
+		wireHeader = c.GetHeader("X-Omnimux-Wire-Alias")
+		wireQuery = c.Query("wire_alias")
 	}
-	wireRewrite := common.ShouldRewriteWireModelNames(host, c.GetHeader("X-Omnimux-Wire-Alias"), c.Query("wire_alias"))
+	wireRewrite := common.ShouldRewriteWireModelNames(host, wireHeader, wireQuery)
 	complianceActive := common.ModelComplianceActiveForHost(host)
 	userOpenAiModels := make([]dto.OpenAIModels, 0, len(userModelNames))
+	visibleModelNames := make([]string, 0, len(userModelNames))
 	for _, modelName := range userModelNames {
+		if complianceActive && common.IsHiddenFromCNPublic(modelName) {
+			continue
+		}
 		entry := buildOpenAIModel(modelName, ownerByModel)
 		if complianceActive || wireRewrite {
 			if wireKey := common.ModelWireAlias(modelName); wireKey != "" {
@@ -278,6 +286,7 @@ func ListModels(c *gin.Context, modelType int) {
 				}
 			}
 		}
+		visibleModelNames = append(visibleModelNames, modelName)
 		userOpenAiModels = append(userOpenAiModels, entry)
 	}
 
@@ -287,7 +296,7 @@ func ListModels(c *gin.Context, modelType int) {
 		for i, model := range userOpenAiModels {
 			display := model.Id
 			if complianceActive {
-				if alias := common.ModelDisplayAliasForHost(host, userModelNames[i]); alias != "" {
+				if alias := common.ModelDisplayAliasForHost(host, visibleModelNames[i]); alias != "" {
 					display = alias
 				}
 			}
@@ -315,7 +324,7 @@ func ListModels(c *gin.Context, modelType int) {
 		for i, model := range userOpenAiModels {
 			display := model.Id
 			if complianceActive {
-				if alias := common.ModelDisplayAliasForHost(host, userModelNames[i]); alias != "" {
+				if alias := common.ModelDisplayAliasForHost(host, visibleModelNames[i]); alias != "" {
 					display = alias
 				}
 			}
@@ -371,12 +380,16 @@ func RetrieveModel(c *gin.Context, modelType int) {
 	rawModelId := c.Param("model")
 	modelId := common.ResolveModelWireAlias(rawModelId)
 	host := ""
+	wireHeader := ""
+	wireQuery := ""
 	if c.Request != nil {
 		host = c.Request.Host
+		wireHeader = c.GetHeader("X-Omnimux-Wire-Alias")
+		wireQuery = c.Query("wire_alias")
 	}
 	complianceActive := common.ModelComplianceActiveForHost(host)
-	wireRewrite := common.ShouldRewriteWireModelNames(host, c.GetHeader("X-Omnimux-Wire-Alias"), c.Query("wire_alias"))
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
+	wireRewrite := common.ShouldRewriteWireModelNames(host, wireHeader, wireQuery)
+	if aiModel, ok := openAIModelsMap[modelId]; ok && !(complianceActive && common.IsHiddenFromCNPublic(modelId)) {
 		if complianceActive || wireRewrite {
 			if wireKey := common.ModelWireAlias(modelId); wireKey != "" {
 				aiModel.OwnedBy = ""

@@ -2,6 +2,7 @@ package common
 
 import (
 	_ "embed"
+	"maps"
 	"net"
 	"os"
 	"regexp"
@@ -35,15 +36,16 @@ type modelDisplayAliasTable struct {
 }
 
 type modelComplianceState struct {
-	explicitDisplay  modelDisplayAliasTable
-	embeddedDisplay  modelDisplayAliasTable
-	canonicalToWire  map[string]string
-	wireToCanonical  map[string]string
-	aliasToCanonical map[string]string
-	defaultCNHosts   []string
-	extraCNHosts     []string
-	forceCompliance  bool
-	forceWireRewrite bool
+	explicitDisplay    modelDisplayAliasTable
+	embeddedDisplay    modelDisplayAliasTable
+	combinedDisplay    modelDisplayAliasTable
+	canonicalToWire    map[string]string
+	wireToCanonical    map[string]string
+	hiddenFromCNPublic map[string]struct{}
+	defaultCNHosts     []string
+	extraCNHosts       []string
+	forceCompliance    bool
+	forceWireRewrite   bool
 }
 
 var (
@@ -107,14 +109,14 @@ func parseHostSuffixList(raw string) []string {
 
 func normalizeHostname(raw string) string {
 	trimmed := strings.ToLower(strings.TrimSpace(raw))
-	trimmed = strings.TrimSuffix(trimmed, ".")
 	if trimmed == "" {
 		return ""
 	}
 	if host, _, err := net.SplitHostPort(trimmed); err == nil {
 		trimmed = host
 	}
-	return strings.Trim(strings.TrimSpace(trimmed), "[]")
+	trimmed = strings.Trim(strings.TrimSpace(trimmed), "[]")
+	return strings.TrimSuffix(trimmed, ".")
 }
 
 func parseEnvBoolTrue(name string) bool {
@@ -134,7 +136,7 @@ func buildEmbeddedComplianceState(explicitRaw, wireRaw, hostsRaw string, forceCo
 	embeddedAliases := make(map[string]string, len(catalog.Models)*2)
 	canonicalToWire := make(map[string]string, len(catalog.Models)*2)
 	wireToCanonical := make(map[string]string, len(catalog.Models))
-	aliasToCanonical := make(map[string]string, len(catalog.Models))
+	hiddenFromCNPublic := make(map[string]struct{})
 
 	for _, entry := range catalog.Models {
 		cid := strings.ToLower(strings.TrimSpace(entry.CanonicalID))
@@ -142,6 +144,9 @@ func buildEmbeddedComplianceState(explicitRaw, wireRaw, hostsRaw string, forceCo
 		wire := strings.ToLower(strings.TrimSpace(entry.WireKey))
 		if cid == "" {
 			continue
+		}
+		if entry.HiddenFromPublic {
+			hiddenFromCNPublic[cid] = struct{}{}
 		}
 		if disp != "" {
 			embeddedAliases[cid] = disp
@@ -159,7 +164,9 @@ func buildEmbeddedComplianceState(explicitRaw, wireRaw, hostsRaw string, forceCo
 			if ak == "" {
 				continue
 			}
-			aliasToCanonical[ak] = cid
+			if entry.HiddenFromPublic {
+				hiddenFromCNPublic[ak] = struct{}{}
+			}
 			if disp != "" {
 				embeddedAliases[ak] = disp
 			}
@@ -176,10 +183,23 @@ func buildEmbeddedComplianceState(explicitRaw, wireRaw, hostsRaw string, forceCo
 			if lk == "" || lv == "" {
 				continue
 			}
+			if oldWire, ok := canonicalToWire[lk]; ok && oldWire != lv {
+				if wireToCanonical[oldWire] == lk {
+					delete(wireToCanonical, oldWire)
+				}
+			}
 			canonicalToWire[lk] = lv
 			wireToCanonical[lv] = lk
+			if disp := embeddedAliases[lk]; disp != "" {
+				embeddedAliases[lv] = disp
+			}
 		}
 	}
+
+	explicitAliases := ParseModelDisplayAliases(explicitRaw)
+	combinedAliases := make(map[string]string, len(embeddedAliases)+len(explicitAliases))
+	maps.Copy(combinedAliases, embeddedAliases)
+	maps.Copy(combinedAliases, explicitAliases)
 
 	defaultHosts := make([]string, 0, len(catalog.DefaultCNHostSuffixes))
 	for _, h := range catalog.DefaultCNHostSuffixes {
@@ -190,15 +210,16 @@ func buildEmbeddedComplianceState(explicitRaw, wireRaw, hostsRaw string, forceCo
 	}
 
 	return modelComplianceState{
-		explicitDisplay:  compileAliasTable(ParseModelDisplayAliases(explicitRaw)),
-		embeddedDisplay:  compileAliasTable(embeddedAliases),
-		canonicalToWire:  canonicalToWire,
-		wireToCanonical:  wireToCanonical,
-		aliasToCanonical: aliasToCanonical,
-		defaultCNHosts:   defaultHosts,
-		extraCNHosts:     parseHostSuffixList(hostsRaw),
-		forceCompliance:  forceCompliance,
-		forceWireRewrite: forceWireRewrite,
+		explicitDisplay:    compileAliasTable(explicitAliases),
+		embeddedDisplay:    compileAliasTable(embeddedAliases),
+		combinedDisplay:    compileAliasTable(combinedAliases),
+		canonicalToWire:    canonicalToWire,
+		wireToCanonical:    wireToCanonical,
+		hiddenFromCNPublic: hiddenFromCNPublic,
+		defaultCNHosts:     defaultHosts,
+		extraCNHosts:       parseHostSuffixList(hostsRaw),
+		forceCompliance:    forceCompliance,
+		forceWireRewrite:   forceWireRewrite,
 	}
 }
 
@@ -275,9 +296,13 @@ func SetModelDisplayAliasesForTest(aliases map[string]string) func() {
 		next.embeddedDisplay = embedded.embeddedDisplay
 		next.canonicalToWire = embedded.canonicalToWire
 		next.wireToCanonical = embedded.wireToCanonical
-		next.aliasToCanonical = embedded.aliasToCanonical
+		next.hiddenFromCNPublic = embedded.hiddenFromCNPublic
 		next.defaultCNHosts = embedded.defaultCNHosts
 	}
+	combined := make(map[string]string, len(next.embeddedDisplay.aliases)+len(next.explicitDisplay.aliases))
+	maps.Copy(combined, next.embeddedDisplay.aliases)
+	maps.Copy(combined, next.explicitDisplay.aliases)
+	next.combinedDisplay = compileAliasTable(combined)
 	modelComplianceCurrent = next
 	modelDisplayAliasMu.Unlock()
 	return func() {
@@ -293,7 +318,12 @@ func SetModelComplianceForTest(aliases map[string]string, extraHosts []string, f
 	modelDisplayAliasMu.Lock()
 	prev := modelComplianceCurrent
 	next := buildEmbeddedComplianceState("", "", strings.Join(extraHosts, ","), forceCompliance, forceWireRewrite)
-	next.explicitDisplay = compileAliasTable(aliases)
+	explicit := normalizeModelDisplayAliases(aliases)
+	next.explicitDisplay = compileAliasTable(explicit)
+	combined := make(map[string]string, len(next.embeddedDisplay.aliases)+len(explicit))
+	maps.Copy(combined, next.embeddedDisplay.aliases)
+	maps.Copy(combined, explicit)
+	next.combinedDisplay = compileAliasTable(combined)
 	modelComplianceCurrent = next
 	modelDisplayAliasMu.Unlock()
 	return func() {
@@ -328,11 +358,13 @@ func HasModelDisplayAliases() bool {
 	return len(loadModelComplianceState().explicitDisplay.aliases) > 0
 }
 
-// ModelComplianceActiveForHost reports whether CN model display compliance is active
-// for the given request Host (via explicit aliases, env mode, or CN host suffix).
+// ModelComplianceActiveForHost reports whether CN model compliance mode is active
+// for the given request Host (via env mode or CN host suffix). Explicit
+// MODEL_DISPLAY_ALIASES_JSON overrides alone do not enable CN wire metadata or
+// brand stripping on non-CN hosts.
 func ModelComplianceActiveForHost(host string) bool {
 	state := loadModelComplianceState()
-	return len(state.explicitDisplay.aliases) > 0 || state.forceCompliance || IsModelComplianceHost(host)
+	return state.forceCompliance || IsModelComplianceHost(host)
 }
 
 // ShouldRewriteWireModelNames reports whether outbound model_name/id fields should
@@ -343,11 +375,36 @@ func ShouldRewriteWireModelNames(host, headerValue, queryValue string) bool {
 		return true
 	}
 	hv := strings.ToLower(strings.TrimSpace(headerValue))
-	if hv == "1" || hv == "true" || hv == "yes" {
+	if hv == "1" || hv == "true" || hv == "yes" || hv == "on" {
 		return true
 	}
 	qv := strings.ToLower(strings.TrimSpace(queryValue))
-	return qv == "1" || qv == "true" || qv == "yes"
+	return qv == "1" || qv == "true" || qv == "yes" || qv == "on"
+}
+
+// EmbeddedModelDisplayAlias returns the host-independent Om display alias from the
+// embedded compliance catalog (or explicit override if present), or "".
+func EmbeddedModelDisplayAlias(modelName string) string {
+	key := strings.ToLower(strings.TrimSpace(modelName))
+	if key == "" {
+		return ""
+	}
+	state := loadModelComplianceState()
+	if alias := state.explicitDisplay.aliases[key]; alias != "" {
+		return alias
+	}
+	return state.embeddedDisplay.aliases[key]
+}
+
+// IsHiddenFromCNPublic reports whether modelName is flagged hidden_from_public in
+// the CN model compliance catalog.
+func IsHiddenFromCNPublic(modelName string) bool {
+	key := strings.ToLower(strings.TrimSpace(modelName))
+	if key == "" {
+		return false
+	}
+	_, hidden := loadModelComplianceState().hiddenFromCNPublic[key]
+	return hidden
 }
 
 // ModelDisplayAlias returns the explicit display alias override for modelName, or "".
@@ -475,17 +532,15 @@ func ApplyModelDisplayAliases(text string) string {
 	return applyAliasTable(loadModelComplianceState().explicitDisplay, text)
 }
 
-// ApplyModelDisplayAliasesForHost applies explicit display aliases first, and when CN
-// compliance mode is active for host (via env or CN host suffix) also applies embedded
-// Om display names.
+// ApplyModelDisplayAliasesForHost performs a single-pass replacement using explicit
+// aliases, or explicit merged over embedded Om defaults when CN compliance is active.
 func ApplyModelDisplayAliasesForHost(host, text string) string {
 	if text == "" {
 		return text
 	}
 	state := loadModelComplianceState()
-	out := applyAliasTable(state.explicitDisplay, text)
 	if state.forceCompliance || IsModelComplianceHost(host) {
-		out = applyAliasTable(state.embeddedDisplay, out)
+		return applyAliasTable(state.combinedDisplay, text)
 	}
-	return out
+	return applyAliasTable(state.explicitDisplay, text)
 }
