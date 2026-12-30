@@ -179,6 +179,11 @@ describe('safe-zone pure geometry and file classification', () => {
 
   it('draws pixel labels only when simulated UI is hidden or exporting template', () => {
     const fillText = vi.fn()
+    let currentFillStyle = ''
+    const fillCalls: string[] = []
+    const fill = vi.fn(() => {
+      fillCalls.push(currentFillStyle)
+    })
     const ctx = {
       clearRect: vi.fn(),
       save: vi.fn(),
@@ -193,11 +198,17 @@ describe('safe-zone pure geometry and file classification', () => {
       arcTo: vi.fn(),
       closePath: vi.fn(),
       roundRect: vi.fn(),
-      fill: vi.fn(),
+      fill,
       stroke: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
       fillText,
+      get fillStyle() {
+        return currentFillStyle
+      },
+      set fillStyle(val: string) {
+        currentFillStyle = val
+      },
     } as unknown as CanvasRenderingContext2D
 
     drawSafeZoneOverlay(ctx, {
@@ -210,6 +221,8 @@ describe('safe-zone pure geometry and file classification', () => {
     expect(fillText.mock.calls.map((c) => c[0])).not.toContain('240px')
 
     fillText.mockClear()
+    fill.mockClear()
+    fillCalls.length = 0
     drawSafeZoneOverlay(ctx, {
       presetId: 'tiktok-organic',
       showZone: true,
@@ -218,8 +231,11 @@ describe('safe-zone pure geometry and file classification', () => {
       templateMode: false,
     })
     expect(fillText.mock.calls.map((c) => c[0])).toContain('240px')
+    expect(fill).not.toHaveBeenCalled()
 
     fillText.mockClear()
+    fill.mockClear()
+    fillCalls.length = 0
     drawSafeZoneOverlay(ctx, {
       presetId: 'tiktok-organic',
       showZone: true,
@@ -230,6 +246,9 @@ describe('safe-zone pure geometry and file classification', () => {
     const exportedLabels = fillText.mock.calls.map((c) => c[0])
     expect(exportedLabels).toContain('240px')
     expect(exportedLabels).toContain('780 x 1260 px')
+    expect(exportedLabels).toContain('TIKTOK ORGANIC')
+    expect(fill).toHaveBeenCalledTimes(2)
+    expect(fillCalls).toEqual(['rgba(9, 9, 11, 0.82)', 'rgba(9, 9, 11, 0.82)'])
   })
 })
 

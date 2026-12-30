@@ -2374,8 +2374,19 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 /* TikTok Safe Zone Checker */
-.omc .sz-hero {
-  padding-bottom: 24px;
+.omc .tool.sz-hero {
+  padding-top: 96px;
+  padding-bottom: 16px;
+}
+.omc .sz-hero .tool-crumb {
+  margin-bottom: 12px;
+}
+.omc .sz-hero .h1 {
+  font-size: clamp(32px, 3.6vw, 44px);
+}
+.omc .sz-hero .tool-sub {
+  margin-top: 8px;
+  font-size: 16px;
 }
 .omc .sz-bench-sec {
   padding-top: 0;
@@ -2778,6 +2789,9 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 @media (max-width: 680px) {
+  .omc .tool.sz-hero {
+    padding-top: 88px;
+  }
   .omc .sz-card {
     padding: 16px;
     border-radius: 20px;
