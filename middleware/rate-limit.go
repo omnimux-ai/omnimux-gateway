@@ -2,15 +2,22 @@ package middleware
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 )
 
 const redisRateLimitNamespace = "rateLimit:v2"
@@ -337,4 +344,182 @@ func SearchRateLimit() func(c *gin.Context) {
 		return defNext
 	}
 	return userRateLimitFactory(common.SearchRateLimitNum, common.SearchRateLimitDuration, "SR")
+}
+
+const (
+	LoginFailureMaxAttempts         = 10
+	LoginFailureWindowSeconds int64 = 15 * 60
+	loginFailureMaxEntries          = 10000
+	loginFailureRedisPrefix         = redisRateLimitNamespace + ":loginFail:acct:"
+)
+
+type loginFailureEntry struct {
+	count     int64
+	expiresAt time.Time
+}
+
+var (
+	loginFailureMu  sync.Mutex
+	loginFailureMap = make(map[string]loginFailureEntry)
+)
+
+func loginFailureRedisKey(identifier string) string {
+	normalized := strings.ToLower(strings.TrimSpace(identifier))
+	sum := sha256.Sum256([]byte(normalized))
+	return loginFailureRedisPrefix + hex.EncodeToString(sum[:])
+}
+
+// evictLoginFailureEntriesLocked drops expired entries and bounds memory when
+// Redis is unavailable by batch-evicting the soonest-expiring entries down to
+// 90% capacity if still at cap.
+func evictLoginFailureEntriesLocked(now time.Time) {
+	for k, entry := range loginFailureMap {
+		if !now.Before(entry.expiresAt) {
+			delete(loginFailureMap, k)
+		}
+	}
+	if len(loginFailureMap) < loginFailureMaxEntries {
+		return
+	}
+	type keyExpiry struct {
+		key       string
+		expiresAt time.Time
+	}
+	items := make([]keyExpiry, 0, len(loginFailureMap))
+	for k, entry := range loginFailureMap {
+		items = append(items, keyExpiry{key: k, expiresAt: entry.expiresAt})
+	}
+	slices.SortFunc(items, func(a, b keyExpiry) int {
+		return a.expiresAt.Compare(b.expiresAt)
+	})
+	target := loginFailureMaxEntries * 9 / 10
+	evictCount := len(items) - target
+	for i := range evictCount {
+		delete(loginFailureMap, items[i].key)
+	}
+}
+
+// ResetLoginFailureState clears in-memory login failure counters for tests.
+func ResetLoginFailureState() {
+	loginFailureMu.Lock()
+	defer loginFailureMu.Unlock()
+	clear(loginFailureMap)
+}
+
+// CheckLoginFailureLimit reports whether the given login identifier has
+// reached the per-account failed password limit without incrementing it.
+// Identifiers are hashed so non-existent accounts behave identically to real ones.
+func CheckLoginFailureLimit(ctx context.Context, identifier string) (blocked bool, retryAfter int64, err error) {
+	if strings.TrimSpace(identifier) == "" {
+		return false, 0, nil
+	}
+	key := loginFailureRedisKey(identifier)
+	if common.RedisEnabled && common.RDB != nil {
+		raw, redisErr := common.RDB.Get(ctx, key).Result()
+		if errors.Is(redisErr, redis.Nil) {
+			return false, 0, nil
+		}
+		if redisErr == nil {
+			count, parseErr := strconv.ParseInt(raw, 10, 64)
+			if parseErr == nil {
+				if count < LoginFailureMaxAttempts {
+					return false, 0, nil
+				}
+				ttl, ttlErr := common.RDB.TTL(ctx, key).Result()
+				if ttlErr == nil {
+					// Key expired between GET and TTL (-2).
+					if ttl == -2*time.Second {
+						return false, 0, nil
+					}
+					if ttl > 0 {
+						seconds := int64(ttl.Seconds())
+						if seconds <= 0 {
+							seconds = 1
+						}
+						return true, seconds, nil
+					}
+				}
+				return true, LoginFailureWindowSeconds, nil
+			}
+			redisErr = parseErr
+		}
+		logger.LogError(ctx, common.LogText("login failure check failed, using local fallback: %v", redisErr))
+	}
+
+	loginFailureMu.Lock()
+	defer loginFailureMu.Unlock()
+	entry, ok := loginFailureMap[key]
+	if !ok {
+		return false, 0, nil
+	}
+	now := time.Now()
+	if !now.Before(entry.expiresAt) {
+		delete(loginFailureMap, key)
+		return false, 0, nil
+	}
+	if entry.count < LoginFailureMaxAttempts {
+		return false, 0, nil
+	}
+	remaining := int64(entry.expiresAt.Sub(now).Seconds())
+	if remaining <= 0 {
+		remaining = 1
+	}
+	return true, remaining, nil
+}
+
+// RecordLoginFailure increments the failed password attempt counter for the
+// hashed login identifier inside the fixed window.
+func RecordLoginFailure(ctx context.Context, identifier string) (count int64, retryAfter int64, err error) {
+	if strings.TrimSpace(identifier) == "" {
+		return 0, 0, nil
+	}
+	key := loginFailureRedisKey(identifier)
+	if common.RedisEnabled && common.RDB != nil {
+		_, redisCount, ttlSeconds, redisErr := redisFixedWindowTake(ctx, key, LoginFailureMaxAttempts, LoginFailureWindowSeconds)
+		if redisErr == nil {
+			if ttlSeconds <= 0 {
+				ttlSeconds = LoginFailureWindowSeconds
+			}
+			return redisCount, ttlSeconds, nil
+		}
+		logger.LogError(ctx, common.LogText("login failure record failed, using local fallback: %v", redisErr))
+	}
+
+	loginFailureMu.Lock()
+	defer loginFailureMu.Unlock()
+	now := time.Now()
+	entry, ok := loginFailureMap[key]
+	if !ok || !now.Before(entry.expiresAt) {
+		if !ok && len(loginFailureMap) >= loginFailureMaxEntries {
+			evictLoginFailureEntriesLocked(now)
+		}
+		entry = loginFailureEntry{
+			count:     1,
+			expiresAt: now.Add(time.Duration(LoginFailureWindowSeconds) * time.Second),
+		}
+	} else {
+		entry.count++
+	}
+	loginFailureMap[key] = entry
+	remaining := int64(entry.expiresAt.Sub(now).Seconds())
+	if remaining <= 0 {
+		remaining = 1
+	}
+	return entry.count, remaining, nil
+}
+
+// ClearLoginFailures resets the failed password attempt counter after a valid login.
+func ClearLoginFailures(ctx context.Context, identifier string) {
+	if strings.TrimSpace(identifier) == "" {
+		return
+	}
+	key := loginFailureRedisKey(identifier)
+	if common.RedisEnabled && common.RDB != nil {
+		if err := common.RDB.Del(ctx, key).Err(); err != nil {
+			logger.LogError(ctx, common.LogText("login failure clear failed: %v", err))
+		}
+	}
+	loginFailureMu.Lock()
+	delete(loginFailureMap, key)
+	loginFailureMu.Unlock()
 }

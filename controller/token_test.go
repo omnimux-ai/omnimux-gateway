@@ -892,3 +892,36 @@ func verifyAPITokenAudit(t *testing.T) {
 		assert.EqualValues(t, 1, count)
 	})
 }
+
+func TestTokenCreateRateLimitPerUser(t *testing.T) {
+	setupTokenControllerTestDB(t)
+	prevCriticalEnable := common.CriticalRateLimitEnable
+	prevCriticalNum := common.CriticalRateLimitNum
+	prevCriticalDuration := common.CriticalRateLimitDuration
+	common.CriticalRateLimitEnable = true
+	common.CriticalRateLimitNum = 2
+	common.CriticalRateLimitDuration = 60
+	t.Cleanup(func() {
+		common.CriticalRateLimitEnable = prevCriticalEnable
+		common.CriticalRateLimitNum = prevCriticalNum
+		common.CriticalRateLimitDuration = prevCriticalDuration
+	})
+
+	router := gin.New()
+	router.POST(
+		"/api/token/",
+		func(c *gin.Context) { c.Set("id", 9001) },
+		middleware.UserCriticalRateLimit("token-create"),
+		func(c *gin.Context) { c.Status(http.StatusOK) },
+	)
+
+	for range 2 {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/token/", nil))
+		assert.Equal(t, http.StatusOK, w.Code)
+	}
+	wLimited := httptest.NewRecorder()
+	router.ServeHTTP(wLimited, httptest.NewRequest(http.MethodPost, "/api/token/", nil))
+	assert.Equal(t, http.StatusTooManyRequests, wLimited.Code)
+	assert.NotEmpty(t, wLimited.Header().Get("Retry-After"))
+}

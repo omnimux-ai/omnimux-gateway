@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -585,5 +586,174 @@ func TestInfluencerExploreAdminRateLimitIsolatedFromCriticalBucket(t *testing.T)
 		for range influencerExploreAdminRateLimitNum + 5 {
 			assert.Equal(t, http.StatusNoContent, post(router, "/explore-admin", "203.0.113.89:12345", "101").Code)
 		}
+	})
+}
+
+func TestLoginFailureLimiterTracksHashesAndClears(t *testing.T) {
+	t.Run("redis mode tracks normalized hashed identifiers and clears on success", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		ResetLoginFailureState()
+		t.Cleanup(ResetLoginFailureState)
+		ctx := context.Background()
+
+		for i := range LoginFailureMaxAttempts - 1 {
+			count, retryAfter, err := RecordLoginFailure(ctx, "  Alice@Example.com ")
+			require.NoError(t, err)
+			assert.Equal(t, int64(i+1), count)
+			assert.Positive(t, retryAfter)
+
+			blocked, _, err := CheckLoginFailureLimit(ctx, "alice@example.com")
+			require.NoError(t, err)
+			assert.False(t, blocked)
+		}
+
+		// Raw identifier must not appear in Redis keyspace.
+		for _, key := range redisServer.Keys() {
+			assert.NotContains(t, strings.ToLower(key), "alice")
+		}
+
+		count, retryAfter, err := RecordLoginFailure(ctx, "ALICE@example.com")
+		require.NoError(t, err)
+		assert.Equal(t, int64(LoginFailureMaxAttempts), count)
+		assert.Positive(t, retryAfter)
+
+		blocked, waitSeconds, err := CheckLoginFailureLimit(ctx, "alice@example.com")
+		require.NoError(t, err)
+		assert.True(t, blocked)
+		assert.Positive(t, waitSeconds)
+
+		// A distinct identifier stays unaffected.
+		otherBlocked, _, err := CheckLoginFailureLimit(ctx, "bob@example.com")
+		require.NoError(t, err)
+		assert.False(t, otherBlocked)
+
+		// Successful login clears the failure counter.
+		ClearLoginFailures(ctx, "alice@example.com")
+		blocked, _, err = CheckLoginFailureLimit(ctx, "alice@example.com")
+		require.NoError(t, err)
+		assert.False(t, blocked)
+	})
+
+	t.Run("in-memory fallback enforces limit and isolates identifiers", func(t *testing.T) {
+		prevRedis := common.RedisEnabled
+		common.RedisEnabled = false
+		ResetLoginFailureState()
+		t.Cleanup(func() {
+			common.RedisEnabled = prevRedis
+			ResetLoginFailureState()
+		})
+		ctx := context.Background()
+
+		for range LoginFailureMaxAttempts {
+			_, _, err := RecordLoginFailure(ctx, "user-a")
+			require.NoError(t, err)
+		}
+		blocked, waitSeconds, err := CheckLoginFailureLimit(ctx, "USER-A")
+		require.NoError(t, err)
+		assert.True(t, blocked)
+		assert.Positive(t, waitSeconds)
+
+		otherBlocked, _, err := CheckLoginFailureLimit(ctx, "user-b")
+		require.NoError(t, err)
+		assert.False(t, otherBlocked)
+
+		ClearLoginFailures(ctx, "user-a")
+		blocked, _, err = CheckLoginFailureLimit(ctx, "user-a")
+		require.NoError(t, err)
+		assert.False(t, blocked)
+	})
+
+	t.Run("in-memory eviction drops expired entries and enforces capacity cap", func(t *testing.T) {
+		prevRedis := common.RedisEnabled
+		common.RedisEnabled = false
+		ResetLoginFailureState()
+		t.Cleanup(func() {
+			common.RedisEnabled = prevRedis
+			ResetLoginFailureState()
+		})
+
+		now := time.Now()
+		loginFailureMu.Lock()
+		loginFailureMap["expired-key"] = loginFailureEntry{count: 5, expiresAt: now.Add(-time.Second)}
+		for i := range loginFailureMaxEntries {
+			loginFailureMap[loginFailureRedisKey("cap-"+strconv.Itoa(i))] = loginFailureEntry{
+				count:     1,
+				expiresAt: now.Add(time.Minute + time.Duration(i)*time.Millisecond),
+			}
+		}
+		sizeBeforeEvict := len(loginFailureMap)
+		evictLoginFailureEntriesLocked(now)
+		_, expiredStillPresent := loginFailureMap["expired-key"]
+		_, soonestStillPresent := loginFailureMap[loginFailureRedisKey("cap-0")]
+		_, latestStillPresent := loginFailureMap[loginFailureRedisKey("cap-"+strconv.Itoa(loginFailureMaxEntries-1))]
+		sizeAfterEvict := len(loginFailureMap)
+		loginFailureMu.Unlock()
+
+		assert.Equal(t, loginFailureMaxEntries+1, sizeBeforeEvict)
+		assert.False(t, expiredStillPresent)
+		assert.False(t, soonestStillPresent)
+		assert.True(t, latestStillPresent)
+		assert.Equal(t, loginFailureMaxEntries*9/10, sizeAfterEvict)
+	})
+
+	t.Run("redis outage falls back cleanly to local memory limiter", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		ResetLoginFailureState()
+		t.Cleanup(ResetLoginFailureState)
+		redisServer.Close()
+		ctx := context.Background()
+
+		for range LoginFailureMaxAttempts {
+			_, _, err := RecordLoginFailure(ctx, "outage-user")
+			require.NoError(t, err)
+		}
+		blocked, waitSeconds, err := CheckLoginFailureLimit(ctx, "outage-user")
+		require.NoError(t, err)
+		assert.True(t, blocked)
+		assert.Positive(t, waitSeconds)
+	})
+}
+
+func TestTurnstileCheckForRegister(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	prevTurnstile := common.TurnstileCheckEnabled
+	prevEmailVerify := common.EmailVerificationEnabled
+	common.TurnstileCheckEnabled = true
+	t.Cleanup(func() {
+		common.TurnstileCheckEnabled = prevTurnstile
+		common.EmailVerificationEnabled = prevEmailVerify
+	})
+
+	newRouter := func() *gin.Engine {
+		r := gin.New()
+		r.POST("/register", TurnstileCheckForRegister(), func(c *gin.Context) {
+			c.Status(http.StatusNoContent)
+		})
+		r.GET("/verification", TurnstileCheck(), func(c *gin.Context) {
+			c.Status(http.StatusNoContent)
+		})
+		return r
+	}
+
+	t.Run("requires turnstile when email verification is disabled", func(t *testing.T) {
+		common.EmailVerificationEnabled = false
+		w := httptest.NewRecorder()
+		newRouter().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/register", nil))
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "Turnstile token is empty")
+	})
+
+	t.Run("skips second turnstile on register when email verification is enabled", func(t *testing.T) {
+		common.EmailVerificationEnabled = true
+		r := newRouter()
+		wReg := httptest.NewRecorder()
+		r.ServeHTTP(wReg, httptest.NewRequest(http.MethodPost, "/register", nil))
+		assert.Equal(t, http.StatusNoContent, wReg.Code)
+
+		// Verification endpoint still enforces Turnstile.
+		wVerify := httptest.NewRecorder()
+		r.ServeHTTP(wVerify, httptest.NewRequest(http.MethodGet, "/verification", nil))
+		assert.Equal(t, http.StatusOK, wVerify.Code)
+		assert.Contains(t, wVerify.Body.String(), "Turnstile token is empty")
 	})
 }

@@ -81,6 +81,13 @@ func Login(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	if blocked, retryAfter, _ := middleware.CheckLoginFailureLimit(c.Request.Context(), username); blocked {
+		if retryAfter > 0 {
+			c.Header("Retry-After", strconv.FormatInt(retryAfter, 10))
+		}
+		common.ApiErrorStatus(c, http.StatusTooManyRequests, common.NewMessage("Too many failed login attempts, please try again later"))
+		return
+	}
 	user := model.User{
 		Username: username,
 		Password: password,
@@ -94,10 +101,13 @@ func Login(c *gin.Context) {
 		case errors.Is(err, model.ErrUserEmptyCredentials):
 			common.ApiErrorT(c, "Invalid parameters")
 		default:
+			count, _, _ := middleware.RecordLoginFailure(c.Request.Context(), username)
+			logger.LogWarn(c.Request.Context(), common.LogText("failed password login attempt from %s (account_failures=%d)", c.ClientIP(), count))
 			common.ApiErrorT(c, "Username or password is incorrect, or user has been banned")
 		}
 		return
 	}
+	middleware.ClearLoginFailures(c.Request.Context(), username)
 
 	setupLogin(&user, c)
 }
@@ -251,6 +261,14 @@ func Register(c *gin.Context) {
 	if err := common.Validate.Struct(&user); err != nil {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
 		return
+	}
+	if user.Email != "" {
+		validatedEmail, err := service.ValidateAccountEmail(user.Email)
+		if err != nil {
+			writeSecurityOperationError(c, err)
+			return
+		}
+		user.Email = validatedEmail
 	}
 	if common.EmailVerificationEnabled {
 		if user.Email == "" || user.VerificationCode == "" {
