@@ -176,6 +176,15 @@ func identityReferenceSlotRole(slot string) string {
 	}
 }
 
+func viewModeHasPortraitPanels(viewMode string) bool {
+	switch strings.TrimSpace(viewMode) {
+	case IdentityViewModeTurnaround3, IdentityViewModeOutfitSheet:
+		return false
+	default:
+		return true
+	}
+}
+
 // BuildIdentityDesignPrompt compiles a minimal, reference-binding identity generation
 // prompt from view mode, optional 1-4 angle reference photos, lock/inspiration mode, and prompt text.
 func BuildIdentityDesignPrompt(in IdentityDesignPromptInput) string {
@@ -235,7 +244,11 @@ func BuildIdentityDesignPrompt(in IdentityDesignPromptInput) string {
 	}
 	if viewMode != IdentityViewModePortrait {
 		if !IsAnimalTier(in.Tier) && viewMode != IdentityViewModeExpression4 {
-			lines = append(lines, "- Consistency: keep the exact same character with identical facial identity and hairstyle in close-up portrait panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			if viewModeHasPortraitPanels(viewMode) {
+				lines = append(lines, "- Consistency: keep the exact same character with identical facial identity and hairstyle in close-up portrait panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			} else {
+				lines = append(lines, "- Consistency: keep the exact same character with identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			}
 		} else {
 			lines = append(lines, "- Consistency: keep the exact same character, face, hairstyle, proportions, and outfit across every view.")
 		}

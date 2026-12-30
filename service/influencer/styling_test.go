@@ -467,6 +467,13 @@ func TestBuildIdentityDesignPromptMinimalContracts(t *testing.T) {
 			assert.NotContains(t, candidate, "head to shoes", tc.mode)
 			assert.NotContains(t, candidate, "never cropping", tc.mode)
 			assert.NotContains(t, candidate, "skin-tone cut", tc.mode)
+			if tc.mode == IdentityViewModeTurnaround3 || tc.mode == IdentityViewModeOutfitSheet {
+				assert.NotContains(t, candidate, "close-up portrait panels", tc.mode)
+				assert.NotContains(t, candidate, "facial identity", tc.mode)
+			} else {
+				assert.Contains(t, candidate, "close-up portrait panels", tc.mode)
+				assert.Contains(t, candidate, "facial identity", tc.mode)
+			}
 		}
 		assert.Contains(t, p, "- Texture: "+defaultHumanRealismTexture+".", tc.mode)
 		assert.NotContains(t, p, "photorealistic", tc.mode)

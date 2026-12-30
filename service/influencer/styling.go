@@ -411,7 +411,11 @@ func BuildStylingPrompt(in StylingPromptInput) string {
 	}
 	if viewMode != IdentityViewModePortrait {
 		if viewMode != IdentityViewModeExpression4 {
-			lines = append(lines, "- Consistency: keep the exact same subject with identical facial identity and hairstyle in close-up portrait panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			if viewModeHasPortraitPanels(viewMode) {
+				lines = append(lines, "- Consistency: keep the exact same subject with identical facial identity and hairstyle in close-up portrait panels, and identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			} else {
+				lines = append(lines, "- Consistency: keep the exact same subject with identical skin tone, natural body proportions, and outfit across all headless full-body panels.")
+			}
 		} else {
 			lines = append(lines, "- Consistency: keep the exact same subject, face, hairstyle, outfit, and styling across every view.")
 		}
