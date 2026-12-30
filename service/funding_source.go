@@ -7,7 +7,6 @@ import (
 
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting"
 )
 
 // ---------------------------------------------------------------------------
@@ -193,7 +192,7 @@ func (a *AppBillingFunding) Settle(delta int, _ *model.SettlementToken) error {
 		return err
 	}
 	actual := max(a.preConsumed+int64(delta), 0)
-	applied, err := model.SettleAppBillingReservation(context.Background(), a.reservationKey, actual, setting.AppBillingAllowGatewayWalletFallback())
+	applied, err := model.SettleAppBillingReservation(context.Background(), a.reservationKey, actual, a.allowFallback)
 	if err != nil {
 		return err
 	}

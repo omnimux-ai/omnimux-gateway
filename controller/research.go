@@ -577,6 +577,18 @@ func writeResearchError(c *gin.Context, rErr *research.ResearchError) {
 	c.JSON(rErr.HTTPStatus, payload)
 }
 
+func resolveResearchBillingSurface(c *gin.Context) string {
+	switch strings.ToLower(strings.TrimSpace(c.GetHeader("X-Client-Surface"))) {
+	case "ios", "android", "app":
+		return "app"
+	}
+	switch strings.ToLower(strings.TrimSpace(c.GetHeader("X-Starmiro-Edition"))) {
+	case "cn", "global":
+		return "app"
+	}
+	return ""
+}
+
 func makeResearchChargeCallback(c *gin.Context, userID int) research.ChargeCallback {
 	chargeSeq := 0
 	return func(_ context.Context, modelLabel string, estimatedUSD float64) (research.ChargeCommitFunc, research.ChargeRefundFunc, error) {
@@ -631,18 +643,23 @@ func makeResearchChargeCallback(c *gin.Context, userID int) research.ChargeCallb
 			}
 		}
 
+		billingSurface := resolveResearchBillingSurface(c)
 		relayInfo := &relaycommon.RelayInfo{
-			UserId:          userID,
-			IsPlayground:    true,
-			ForcePreConsume: true,
-			OriginModelName: modelLabel,
-			UserEmail:       user.Email,
-			UserGroup:       user.Group,
-			UsingGroup:      user.Group,
-			UserSetting:     user.GetSetting(),
-			RequestId:       sessionReqID,
-			StartTime:       time.Now(),
-			QuotaClamp:      clamp,
+			UserId:            userID,
+			IsPlayground:      true,
+			ForcePreConsume:   true,
+			OriginModelName:   modelLabel,
+			UserEmail:         user.Email,
+			UserGroup:         user.Group,
+			UsingGroup:        user.Group,
+			UserSetting:       user.GetSetting(),
+			RequestId:         sessionReqID,
+			StartTime:         time.Now(),
+			QuotaClamp:        clamp,
+			AppBillingSurface: billingSurface,
+		}
+		if billingSurface == "app" {
+			relayInfo.AppBillingReservationKeySuffix = ":research"
 		}
 
 		if apiErr := service.PreConsumeBilling(c, preQuota, relayInfo); apiErr != nil {
@@ -676,6 +693,14 @@ func makeResearchChargeCallback(c *gin.Context, userID int) research.ChargeCallb
 			}
 			if err := service.SettleBilling(c, relayInfo, actualQuota); err != nil {
 				return err
+			}
+			// SettleBilling returns early on delta == 0 so async tasks stay reserved until completion.
+			// Research charges are synchronous, so close the :research reservation here on zero delta
+			// using context.Background() so client disconnects cannot strand a post-upstream reservation.
+			if actualQuota == preQuota && relayInfo.BillingSource == service.BillingSourceApp && relayInfo.AppBillingReservationKey != "" {
+				if _, err := model.SettleAppBillingReservation(context.Background(), relayInfo.AppBillingReservationKey, int64(actualQuota), false); err != nil {
+					return err
+				}
 			}
 			if actualQuota > 0 {
 				model.UpdateUserUsedQuotaAndRequestCount(userID, actualQuota)

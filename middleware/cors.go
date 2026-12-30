@@ -18,6 +18,7 @@ func CORS() gin.HandlerFunc {
 		"X-Requested-With",
 		"X-Client-Surface",
 		"X-App-Version",
+		"X-Starmiro-Edition",
 		"X-Telemetry-Opt-Out",
 		"X-Starmiro-Device-Id",
 	}
