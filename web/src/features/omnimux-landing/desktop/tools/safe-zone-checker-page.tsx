@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 import { syncChatwootLocale } from '@/lib/chatwoot'
 
 import '../assets/cn/fonts/smiley/result.css'
+import safeZoneSampleImg from '../assets/tools/safe-zone-sample.webp'
 import '../desktop-cn.css'
 import './tools.css'
 import { DownloadProvider } from '../components/cn/download'
@@ -41,7 +42,6 @@ import {
   type SafeZonePresetId,
 } from './lib/safe-zone'
 import {
-  drawEditorialSample,
   drawSafeZoneOverlay,
   renderSafeZonePreviewCanvas,
   renderSafeZoneTemplateCanvas,
@@ -107,7 +107,7 @@ function SafeZoneCheckerView(props: SafeZoneCheckerPageProps) {
   const [isPlaying, setIsPlaying] = useState(true)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const sampleImageRef = useRef<HTMLImageElement | null>(null)
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -137,14 +137,6 @@ function SafeZoneCheckerView(props: SafeZoneCheckerPageProps) {
       }
     }
   }, [])
-
-  useEffect(() => {
-    if (customType !== null) return
-    const canvas = sampleCanvasRef.current
-    if (canvas) {
-      drawEditorialSample(canvas)
-    }
-  }, [customType])
 
   useEffect(() => {
     const canvas = overlayCanvasRef.current
@@ -223,11 +215,20 @@ function SafeZoneCheckerView(props: SafeZoneCheckerPageProps) {
 
   const handleExportPreview = useCallback(() => {
     try {
-      let source: CanvasImageSource | null = sampleCanvasRef.current
+      let source: CanvasImageSource | null = null
       let sourceWidth = SAFE_ZONE_CANVAS_WIDTH
       let sourceHeight = SAFE_ZONE_CANVAS_HEIGHT
 
-      if (customType === 'image' && imageRef.current) {
+      if (customType === null) {
+        const sampleImg = sampleImageRef.current
+        if (!sampleImg || !sampleImg.complete || sampleImg.naturalWidth === 0) {
+          toast.error(page.toastExportFailed)
+          return
+        }
+        source = sampleImg
+        sourceWidth = sampleImg.naturalWidth
+        sourceHeight = sampleImg.naturalHeight
+      } else if (customType === 'image' && imageRef.current) {
         if (!imageRef.current.complete || imageRef.current.naturalWidth === 0) {
           toast.error(page.toastExportFailed)
           return
@@ -336,10 +337,13 @@ function SafeZoneCheckerView(props: SafeZoneCheckerPageProps) {
                       className={`sz-media-layer${fit === 'contain' ? ' contain' : ''}`}
                     >
                       {customType === null && (
-                        <canvas
-                          ref={sampleCanvasRef}
+                        <img
+                          ref={sampleImageRef}
+                          src={safeZoneSampleImg}
+                          alt=''
                           width={SAFE_ZONE_CANVAS_WIDTH}
                           height={SAFE_ZONE_CANVAS_HEIGHT}
+                          decoding='async'
                         />
                       )}
                       {customType === 'image' && objectUrl && (
