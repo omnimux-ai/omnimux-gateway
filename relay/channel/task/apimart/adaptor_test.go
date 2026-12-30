@@ -174,9 +174,117 @@ func TestNormalizeEvoLinkWanRequestBodyKeepsExplicitUpstreamFields(t *testing.T)
 
 func TestIsEvoLinkWanUpstream(t *testing.T) {
 	assert.True(t, isEvoLinkWanUpstream("wan3.0-text-to-video"))
+	assert.True(t, isEvoLinkWanUpstream("wan3.0-image-to-video"))
+	assert.True(t, isEvoLinkWanUpstream("wan3.0-reference-video"))
+	assert.True(t, isEvoLinkWanUpstream("wan3.0-reference-to-video"))
+	assert.True(t, isEvoLinkWanUpstream("wan3.0-prime-text-to-video"))
 	assert.True(t, isEvoLinkWanUpstream("wan3.0-prime-reference-video"))
+	assert.False(t, isEvoLinkWanUpstream("wan3.0-video"))
+	assert.False(t, isEvoLinkWanUpstream("wan3.0-video-prime"))
+	assert.False(t, isEvoLinkWanUpstream("wan3.0-video-720p"))
+	assert.False(t, isEvoLinkWanUpstream("wan3.0-video-1080p"))
 	assert.False(t, isEvoLinkWanUpstream("wan30-720p"))
 	assert.False(t, isEvoLinkWanUpstream("wan-3.0"))
+}
+
+func TestBuildRequestBody_Wan30WireNormalization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name           string
+		upstream       string
+		payload        string
+		wantModel      string
+		wantResolution string
+		wantQuality    string
+		wantDuration   float64
+		wantAspect     string
+		forbidKeys     []string
+	}{
+		{
+			name:           "wan3.0-video preserves uppercase resolution and maps size to aspect_ratio",
+			upstream:       "wan3.0-video",
+			payload:        `{"model":"wan-3.0","prompt":"ocean wave","duration":4,"resolution":"480p","aspect_ratio":"16:9"}`,
+			wantModel:      "wan3.0-video",
+			wantResolution: "480P",
+			wantDuration:   4,
+			wantAspect:     "16:9",
+			forbidKeys:     []string{"quality", "seconds", "size"},
+		},
+		{
+			name:           "wan3.0-video-prime preserves 480P and adaptive aspect_ratio",
+			upstream:       "wan3.0-video-prime",
+			payload:        `{"model":"wan-3.0","prompt":"mountain lake","duration":4,"resolution":"480P","aspect_ratio":"adaptive"}`,
+			wantModel:      "wan3.0-video-prime",
+			wantResolution: "480P",
+			wantDuration:   4,
+			wantAspect:     "adaptive",
+			forbidKeys:     []string{"quality", "seconds", "size"},
+		},
+		{
+			name:           "wan3.0-video defaults omitted resolution to 720P and duration to 5",
+			upstream:       "wan3.0-video",
+			payload:        `{"model":"wan-3.0","prompt":"sunset"}`,
+			wantModel:      "wan3.0-video",
+			wantResolution: "720P",
+			wantDuration:   5,
+			forbidKeys:     []string{"quality", "seconds", "size"},
+		},
+		{
+			name:           "wan3.0-video-prime preserves auto duration -1 and explicit 720P",
+			upstream:       "wan3.0-video-prime",
+			payload:        `{"model":"wan-3.0","prompt":"forest","duration":-1,"resolution":"720P"}`,
+			wantModel:      "wan3.0-video-prime",
+			wantResolution: "720P",
+			wantDuration:   -1,
+			forbidKeys:     []string{"quality", "seconds", "size"},
+		},
+		{
+			name:         "wan3.0-text-to-video keeps quality lowercase and drops resolution",
+			upstream:     "wan3.0-text-to-video",
+			payload:      `{"model":"wan-3.0","prompt":"city","duration":4,"resolution":"480P","aspect_ratio":"16:9"}`,
+			wantModel:    "wan3.0-text-to-video",
+			wantQuality:  "480p",
+			wantDuration: 4,
+			wantAspect:   "16:9",
+			forbidKeys:   []string{"resolution", "seconds", "size"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(tc.payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "wan-3.0",
+				ChannelMeta: &relaycommon.ChannelMeta{
+					IsModelMapped:     true,
+					UpstreamModelName: tc.upstream,
+				},
+				TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+			}
+			a := &TaskAdaptor{}
+			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			reader, err := a.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			assert.Equal(t, tc.wantModel, sent["model"])
+			if tc.wantResolution != "" {
+				assert.Equal(t, tc.wantResolution, sent["resolution"])
+			}
+			if tc.wantQuality != "" {
+				assert.Equal(t, tc.wantQuality, sent["quality"])
+			}
+			assert.Equal(t, tc.wantDuration, sent["duration"])
+			if tc.wantAspect != "" {
+				assert.Equal(t, tc.wantAspect, sent["aspect_ratio"])
+			}
+			for _, key := range tc.forbidKeys {
+				assert.NotContains(t, sent, key)
+			}
+		})
+	}
 }
 
 func TestBuildRequestBody_SunoDurationByMode(t *testing.T) {

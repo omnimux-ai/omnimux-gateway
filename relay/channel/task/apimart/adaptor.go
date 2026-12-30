@@ -316,6 +316,8 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			normalizeHappyWanRequestBody(out, operation)
 		} else if isEvoLinkWanUpstream(upstream) {
 			normalizeEvoLinkWanRequestBody(out)
+		} else if isWanVideoUpstream(upstream) {
+			normalizeWanVideoRequestBody(out)
 		} else if isEvoLinkMagi25Upstream(upstream) {
 			normalizeEvoLinkMagiRequestBody(out, operation, "magi-2.5")
 		} else if isEvoLinkMagi2Upstream(upstream) {
@@ -384,7 +386,53 @@ func mapUpstreamModel(name string) string {
 // Without this translation EvoLink silently falls back to its 720p/5s defaults,
 // so the customer-facing resolution tier and the supplier cost diverge.
 func isEvoLinkWanUpstream(name string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(name)), "wan3.0")
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if !strings.HasPrefix(lower, "wan3.0-") || isWanVideoUpstream(lower) {
+		return false
+	}
+	return strings.Contains(lower, "text-to-video") ||
+		strings.Contains(lower, "image-to-video") ||
+		strings.Contains(lower, "reference-video") ||
+		strings.Contains(lower, "reference-to-video")
+}
+
+func isWanVideoUpstream(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return lower == "wan3.0-video" || lower == "wan3.0-video-prime"
+}
+
+// normalizeWanVideoRequestBody aligns canonical Wan 3.0 wire SKUs
+// (wan3.0-video / wan3.0-video-prime) with their upstream schema:
+// uppercase `resolution` (defaulting omitted requests to "720P" to match
+// billing), `duration` (defaulting omitted requests to defaultVideoSeconds),
+// and `aspect_ratio` (migrated from gateway `size`).
+func normalizeWanVideoRequestBody(body map[string]any) {
+	if value, ok := body["resolution"]; ok && value != nil && strings.TrimSpace(fmt.Sprint(value)) != "" {
+		body["resolution"] = strings.ToUpper(strings.TrimSpace(fmt.Sprint(value)))
+	} else if value, ok := body["quality"]; ok && value != nil && strings.TrimSpace(fmt.Sprint(value)) != "" {
+		body["resolution"] = strings.ToUpper(strings.TrimSpace(fmt.Sprint(value)))
+	} else {
+		body["resolution"] = "720P"
+	}
+	delete(body, "quality")
+
+	if value, ok := body["duration"]; !ok || value == nil {
+		if sec, hasSec := body["seconds"]; hasSec && sec != nil {
+			body["duration"] = sec
+		} else {
+			body["duration"] = defaultVideoSeconds
+		}
+	}
+	delete(body, "seconds")
+
+	if value, ok := body["size"]; ok {
+		if _, exists := body["aspect_ratio"]; !exists && value != nil {
+			if size := strings.TrimSpace(fmt.Sprint(value)); size != "" && size != "auto" {
+				body["aspect_ratio"] = size
+			}
+		}
+		delete(body, "size")
+	}
 }
 
 func normalizeEvoLinkWanRequestBody(body map[string]any) {
