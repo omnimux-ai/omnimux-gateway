@@ -495,8 +495,9 @@ func TestCNModelComplianceNonCNIsolationWireRewriteAndRetrieveModel(t *testing.T
 	require.Equal(t, http.StatusOK, recOverseas.Code)
 
 	type pricingPayload struct {
-		Vendors []model.PricingVendor `json:"vendors"`
-		Data    []struct {
+		CNWireAliasesSupported *bool                 `json:"cn_wire_aliases_supported"`
+		Vendors                []model.PricingVendor `json:"vendors"`
+		Data                   []struct {
 			ModelName     string `json:"model_name"`
 			WireModelName string `json:"wire_model_name"`
 			DisplayName   string `json:"display_name"`
@@ -514,6 +515,7 @@ func TestCNModelComplianceNonCNIsolationWireRewriteAndRetrieveModel(t *testing.T
 	}
 	var overseas pricingPayload
 	require.NoError(t, common.Unmarshal(recOverseas.Body.Bytes(), &overseas))
+	assert.Nil(t, overseas.CNWireAliasesSupported)
 	assert.NotEmpty(t, overseas.Vendors)
 	foundGpt := false
 	foundUnaliased := false
@@ -548,6 +550,8 @@ func TestCNModelComplianceNonCNIsolationWireRewriteAndRetrieveModel(t *testing.T
 
 	var wireResp pricingPayload
 	require.NoError(t, common.Unmarshal(recWire.Body.Bytes(), &wireResp))
+	require.NotNil(t, wireResp.CNWireAliasesSupported)
+	assert.True(t, *wireResp.CNWireAliasesSupported)
 	assert.Empty(t, wireResp.Vendors)
 	foundWire := false
 	for _, row := range wireResp.Data {

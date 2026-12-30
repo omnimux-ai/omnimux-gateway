@@ -352,15 +352,17 @@ func GetPricing(c *gin.Context) {
 	}
 
 	response := gin.H{
-		"success":                   true,
-		"data":                      rows,
-		"vendors":                   vendors,
-		"group_ratio":               groupRatio,
-		"usable_group":              usableGroup,
-		"supported_endpoint":        model.GetSupportedEndpointMap(),
-		"auto_groups":               filterPricingAutoGroups(service.GetUserAutoGroup(group), usableGroup),
-		"pricing_version":           "model-group-display-v1",
-		"cn_wire_aliases_supported": true,
+		"success":            true,
+		"data":               rows,
+		"vendors":            vendors,
+		"group_ratio":        groupRatio,
+		"usable_group":       usableGroup,
+		"supported_endpoint": model.GetSupportedEndpointMap(),
+		"auto_groups":        filterPricingAutoGroups(service.GetUserAutoGroup(group), usableGroup),
+		"pricing_version":    "model-group-display-v1",
+	}
+	if complianceActive || wireRewrite {
+		response["cn_wire_aliases_supported"] = true
 	}
 	if defaults := filterPricingDefaults(canonicalPricing, modelcontracts.All().Defaults); len(defaults) > 0 {
 		if wireRewrite {
