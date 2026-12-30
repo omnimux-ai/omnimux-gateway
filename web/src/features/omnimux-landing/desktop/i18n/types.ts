@@ -98,13 +98,16 @@ export type ToolPageCopy = {
   kindVideo: string
   kindPhoto: string
   kindTranscript: string
+  kindAvatar: string
   inputLabel: string
   placeholderVideo: string
   placeholderPhoto: string
   placeholderTranscript: string
+  placeholderAvatar: string
   paste: string
   parse: string
   extractTranscript: string
+  getAvatar: string
   parsing: string
   verifying: string
   turnstileAria: string
@@ -123,6 +126,21 @@ export type ToolPageCopy = {
   downloadZip: string
   zipLocked: string
   recreatePhotos: string
+  downloadAvatar: string
+  fullSize: string
+  close: string
+  statFollowers: string
+  statFollowing: string
+  statVideos: string
+  avatarBridgePrompt: string
+  avatarBridgeApi: string
+  avatarBridgeCli: string
+  avatarApiTitle: string
+  avatarApiBody: string
+  avatarApiPrimary: string
+  avatarApiSecondary: string
+  avatarInvalidInput: string
+  avatarUnavailable: string
   transcriptTracksAria: string
   transcriptViewAria: string
   transcriptAutoLabel: string
@@ -258,6 +276,7 @@ export interface LandingCopy {
       video: string
       photo: string
       transcript: string
+      avatar: string
       aiImageGenerator: string
       virtualTryOn: string
       aiInfluencer: string

@@ -17,12 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Lock } from 'lucide-react'
+import { CheckCircle2, Lock, Maximize2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { writeWorkbenchMode } from '@/features/influencer/lib/workbench-mode'
 import { trackToolCtaClick } from '@/lib/growth-tracking'
 
+import { AGENT_PATHS } from '../../agent/content'
 import { Icon } from '../../components/cn/icons'
 import { useCopy, useLanding } from '../../i18n/context'
 import type { ToolLocale } from '../content'
@@ -246,4 +248,213 @@ export function ToolTranscriptResult(props: {
   onResetDemo?: () => void
 }) {
   return <TranscriptWorkbench key={props.result.id} {...props} />
+}
+
+function formatCompactCount(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return '0'
+  if (value >= 1_000_000) {
+    const trimmed = (value / 1_000_000)
+      .toFixed(value >= 10_000_000 ? 1 : 2)
+      .replace(/\.0+$/, '')
+    return `${trimmed.includes('.') ? trimmed.replace(/0+$/, '') : trimmed}M`
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  }
+  return String(Math.round(value))
+}
+
+function socialUserDocsUrl(locale: ToolLocale): string {
+  const lang = locale === 'zh-CN' || locale === 'zh-TW' ? 'zh' : 'en'
+  return `https://docs.omnimux.ai/${lang}/api-reference/social-data/tiktok/user-profile`
+}
+
+export function ToolAvatarResult(props: {
+  result: ToolResult
+  locale: ToolLocale
+}) {
+  const copy = useCopy().toolPage
+  const profile = props.result.profile
+  const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [naturalSize, setNaturalSize] = useState<{
+    w: number
+    h: number
+  } | null>(null)
+
+  useEffect(() => {
+    setNaturalSize(null)
+    setLightboxOpen(false)
+  }, [profile?.preview_url])
+
+  useEffect(() => {
+    if (!lightboxOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLightboxOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [lightboxOpen])
+
+  if (!profile) return null
+  const displayName = profile.nickname || `@${profile.unique_id}`
+  const dimensions =
+    naturalSize && naturalSize.w > 0 && naturalSize.h > 0
+      ? `${naturalSize.w}×${naturalSize.h}`
+      : null
+
+  return (
+    <>
+      <div className='tool-result' aria-live='polite'>
+        <div className='pfp-grid'>
+          <button
+            type='button'
+            className='pfp-frame'
+            aria-label={copy.fullSize}
+            onClick={() => setLightboxOpen(true)}
+          >
+            <img
+              src={profile.preview_url}
+              alt={`${displayName} TikTok`}
+              decoding='async'
+              onLoad={(event) => {
+                const target = event.currentTarget
+                if (target.naturalWidth > 0 && target.naturalHeight > 0) {
+                  setNaturalSize({
+                    w: target.naturalWidth,
+                    h: target.naturalHeight,
+                  })
+                }
+              }}
+            />
+          </button>
+
+          <div className='pfp-meta'>
+            <div className='pfp-name-row'>
+              <h2 className='pfp-name'>{displayName}</h2>
+              {profile.verified ? (
+                <CheckCircle2 className='pfp-verified' aria-hidden='true' />
+              ) : null}
+            </div>
+            <div className='pfp-handle'>@{profile.unique_id}</div>
+            {profile.bio ? <p className='pfp-bio'>{profile.bio}</p> : null}
+
+            <div className='pfp-stats'>
+              <div className='pfp-stat'>
+                <strong>{formatCompactCount(profile.follower_count)}</strong>
+                <span>{copy.statFollowers}</span>
+              </div>
+              <div className='pfp-stat'>
+                <strong>{formatCompactCount(profile.following_count)}</strong>
+                <span>{copy.statFollowing}</span>
+              </div>
+              <div className='pfp-stat'>
+                <strong>{formatCompactCount(profile.video_count)}</strong>
+                <span>{copy.statVideos}</span>
+              </div>
+            </div>
+
+            <div className='pfp-specs'>
+              {dimensions ? <span>{dimensions}</span> : null}
+              <span>{profile.avatar_format}</span>
+            </div>
+
+            <div className='pfp-acts'>
+              <a
+                className='btn btn-primary'
+                href={profile.download_url}
+                download
+              >
+                <Icon name='dl' />
+                {copy.downloadAvatar}
+              </a>
+              <button
+                type='button'
+                className='btn btn-ghost'
+                onClick={() => setLightboxOpen(true)}
+              >
+                <Maximize2 className='ico' aria-hidden='true' />
+                {copy.fullSize}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className='tool-divider' />
+
+        <div className='pfp-bridge'>
+          <p>{copy.avatarBridgePrompt}</p>
+          <div className='pfp-bridge-btns'>
+            <a
+              className='btn btn-sm btn-ghost'
+              href={socialUserDocsUrl(props.locale)}
+              target='_blank'
+              rel='noopener noreferrer'
+              onClick={() =>
+                trackToolCtaClick({
+                  tool: 'avatar',
+                  locale: props.locale,
+                  cta_id: 'social_data_api',
+                  cta_variant: 'conservative',
+                  placement: 'result_primary',
+                })
+              }
+            >
+              {copy.avatarBridgeApi}
+            </a>
+            <Link
+              className='btn btn-sm btn-ghost'
+              to={AGENT_PATHS[props.locale].cli}
+              onClick={() =>
+                trackToolCtaClick({
+                  tool: 'avatar',
+                  locale: props.locale,
+                  cta_id: 'cli_install',
+                  cta_variant: 'conservative',
+                  placement: 'result_primary',
+                })
+              }
+            >
+              {copy.avatarBridgeCli}
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {lightboxOpen ? (
+        <div
+          className='pfp-lightbox'
+          role='dialog'
+          aria-modal='true'
+          aria-label={copy.fullSize}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setLightboxOpen(false)
+          }}
+        >
+          <div className='pfp-lightbox-inner'>
+            <div className='pfp-lightbox-img-wrap'>
+              <img src={profile.preview_url} alt={`${displayName} TikTok`} />
+            </div>
+            <div className='pfp-lightbox-bar'>
+              <a
+                className='btn btn-primary'
+                href={profile.download_url}
+                download
+              >
+                <Icon name='dl' />
+                {copy.downloadAvatar}
+              </a>
+              <button
+                type='button'
+                className='btn btn-ghost'
+                onClick={() => setLightboxOpen(false)}
+              >
+                <X className='ico' aria-hidden='true' />
+                {copy.close}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
 }

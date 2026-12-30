@@ -203,10 +203,11 @@ func tiktokShopChannelCopy(origin *model.Channel) (*model.Channel, error) {
 	})
 }
 
-// fork: tiktokToolChannelCopy narrows a disabled TikHub source to the single
-// tiktok-video GET route used by the public tool pages. The copy stays
-// disabled and lives in its own group, so it never serves relay traffic for
-// ordinary groups; credentials stay server-side.
+// fork: tiktokToolChannelCopy narrows a disabled TikHub source to the
+// tiktok-video GET route and, when present on the source, the tiktok-user GET
+// route used by the public tool pages. The copy stays disabled and lives in
+// its own group, so it never serves relay traffic for ordinary groups;
+// credentials stay server-side.
 func tiktokToolChannelCopy(origin *model.Channel) (*model.Channel, error) {
 	invalid := errors.New("channel does not support tiktok tool copying")
 	if origin == nil || origin.Type != constant.ChannelTypeAdvancedCustom || origin.BaseURL == nil || *origin.BaseURL != "https://api.tikhub.io" {
@@ -217,33 +218,53 @@ func tiktokToolChannelCopy(origin *model.Channel) (*model.Channel, error) {
 	default:
 		return nil, invalid
 	}
-	if !slices.Contains(origin.GetModels(), tiktokToolModel) {
+	originModels := origin.GetModels()
+	if !slices.Contains(originModels, tiktokToolModel) {
 		return nil, invalid
 	}
 	var settings dto.ChannelOtherSettings
 	if err := common.Unmarshal([]byte(origin.OtherSettings), &settings); err != nil || settings.AdvancedCustom == nil {
 		return nil, invalid
 	}
-	var selected *dto.AdvancedCustomRoute
+	var videoRoute *dto.AdvancedCustomRoute
+	var userRoute *dto.AdvancedCustomRoute
 	for _, route := range settings.AdvancedCustom.Routes {
-		if !slices.Contains(route.Models, tiktokToolModel) {
-			continue
+		if slices.Contains(route.Models, tiktokToolModel) {
+			if videoRoute != nil || len(route.Models) != 1 || route.UpstreamPath != "/api/v1/tiktok/app/v3/fetch_one_video" ||
+				route.UpstreamMethod != http.MethodGet || route.QueryMapping["aweme_id"] != "aweme_id" {
+				return nil, invalid
+			}
+			videoRoute = &dto.AdvancedCustomRoute{
+				IncomingPath: "/v1/chat/completions", UpstreamPath: route.UpstreamPath, Converter: "none",
+				Models: []string{tiktokToolModel}, UpstreamMethod: http.MethodGet,
+				QueryMapping: map[string]string{"aweme_id": "aweme_id"}, Auth: route.Auth,
+				PassthroughResponse: common.GetPointer(true),
+			}
 		}
-		if selected != nil || len(route.Models) != 1 || route.UpstreamPath != "/api/v1/tiktok/app/v3/fetch_one_video" ||
-			route.UpstreamMethod != http.MethodGet || route.QueryMapping["aweme_id"] != "aweme_id" {
-			return nil, invalid
-		}
-		selected = &dto.AdvancedCustomRoute{
-			IncomingPath: "/v1/chat/completions", UpstreamPath: route.UpstreamPath, Converter: "none",
-			Models: []string{tiktokToolModel}, UpstreamMethod: http.MethodGet,
-			QueryMapping: map[string]string{"aweme_id": "aweme_id"}, Auth: route.Auth,
-			PassthroughResponse: common.GetPointer(true),
+		if slices.Contains(route.Models, tiktokToolUserModel) && slices.Contains(originModels, tiktokToolUserModel) {
+			if userRoute != nil || len(route.Models) != 1 || route.UpstreamPath != tiktokToolUserPath ||
+				route.UpstreamMethod != http.MethodGet || route.QueryMapping["uniqueId"] != "uniqueId" {
+				return nil, invalid
+			}
+			userRoute = &dto.AdvancedCustomRoute{
+				IncomingPath: "/v1/chat/completions", UpstreamPath: route.UpstreamPath, Converter: "none",
+				Models: []string{tiktokToolUserModel}, UpstreamMethod: http.MethodGet,
+				QueryMapping: map[string]string{"uniqueId": "uniqueId"}, Auth: route.Auth,
+				PassthroughResponse: common.GetPointer(true),
+				ResponseValidation:  dto.AdvancedCustomResponseValidationTikHubUser,
+			}
 		}
 	}
-	if selected == nil {
+	if videoRoute == nil {
 		return nil, invalid
 	}
-	config := &dto.AdvancedCustomConfig{Routes: []dto.AdvancedCustomRoute{*selected}}
+	routes := []dto.AdvancedCustomRoute{*videoRoute}
+	models := []string{tiktokToolModel}
+	if userRoute != nil {
+		routes = append(routes, *userRoute)
+		models = append(models, tiktokToolUserModel)
+	}
+	config := &dto.AdvancedCustomConfig{Routes: routes}
 	if err := config.Validate(); err != nil {
 		return nil, invalid
 	}
@@ -256,7 +277,7 @@ func tiktokToolChannelCopy(origin *model.Channel) (*model.Channel, error) {
 	clone.Status = common.ChannelStatusManuallyDisabled
 	clone.Group = "tiktok-tool"
 	clone.Tag = common.GetPointer("data-api")
-	clone.Models = tiktokToolModel
+	clone.Models = strings.Join(models, ",")
 	clone.OtherSettings = string(encoded)
 	clone.Setting = nil
 	clone.OpenAIOrganization = nil

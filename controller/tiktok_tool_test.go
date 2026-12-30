@@ -362,13 +362,21 @@ func TestCopyChannelTikTokToolKeepsOnlyTheVideoRouteDisabled(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	origin := accountMonitorCopyFixture(t)
 	settings := origin.GetOtherSettings()
-	settings.AdvancedCustom.Routes = append(settings.AdvancedCustom.Routes, dto.AdvancedCustomRoute{
+	videoOnlyRoutes := make([]dto.AdvancedCustomRoute, 0, len(settings.AdvancedCustom.Routes)+1)
+	for _, route := range settings.AdvancedCustom.Routes {
+		if len(route.Models) == 1 && route.Models[0] == "tiktok-user" {
+			continue
+		}
+		videoOnlyRoutes = append(videoOnlyRoutes, route)
+	}
+	videoOnlyRoutes = append(videoOnlyRoutes, dto.AdvancedCustomRoute{
 		IncomingPath: "/v1/chat/completions", UpstreamPath: "/api/v1/tiktok/app/v3/fetch_one_video", Converter: "none",
 		Models: []string{"tiktok-video"}, UpstreamMethod: http.MethodGet, QueryMapping: map[string]string{"aweme_id": "aweme_id"},
 		Auth: &dto.AdvancedCustomRouteAuth{Type: "header", Name: "Authorization", Value: "Bearer {api_key}"},
 	})
+	settings.AdvancedCustom.Routes = videoOnlyRoutes
 	origin.SetOtherSettings(settings)
-	origin.Models += ",tiktok-video"
+	origin.Models = "x-user,tiktok-video"
 	require.NoError(t, db.Create(&origin).Error)
 
 	recorder := performAccountMonitorCopy(t, origin.Id, `{"scope":"tiktok-tool"}`)
@@ -385,6 +393,177 @@ func TestCopyChannelTikTokToolKeepsOnlyTheVideoRouteDisabled(t *testing.T) {
 	assert.Nil(t, clone.ParamOverride)
 	assert.Equal(t, constant.ChannelTypeAdvancedCustom, clone.Type)
 	assert.NotContains(t, recorder.Body.String(), "fake-channel-private-value")
+}
+
+func TestCopyChannelTikTokToolCopiesUserRouteWhenPresent(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	origin := accountMonitorCopyFixture(t)
+	settings := origin.GetOtherSettings()
+	settings.AdvancedCustom.Routes = append(settings.AdvancedCustom.Routes, dto.AdvancedCustomRoute{
+		IncomingPath: "/v1/chat/completions", UpstreamPath: "/api/v1/tiktok/app/v3/fetch_one_video", Converter: "none",
+		Models: []string{"tiktok-video"}, UpstreamMethod: http.MethodGet, QueryMapping: map[string]string{"aweme_id": "aweme_id"},
+		Auth: &dto.AdvancedCustomRouteAuth{Type: "header", Name: "Authorization", Value: "Bearer {api_key}"},
+	})
+	origin.SetOtherSettings(settings)
+	origin.Models += ",tiktok-video"
+	require.NoError(t, db.Create(&origin).Error)
+
+	// Note: accountMonitorCopyFixture may already include tiktok-user; assert dual copy when present.
+	hasUserRoute := strings.Contains(","+origin.Models+",", ",tiktok-user,")
+	recorder := performAccountMonitorCopy(t, origin.Id, `{"scope":"tiktok-tool"}`)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var clone model.Channel
+	require.NoError(t, db.First(&clone, gjson.GetBytes(recorder.Body.Bytes(), "data.id").Int()).Error)
+	assert.Equal(t, common.ChannelStatusManuallyDisabled, clone.Status)
+	assert.Equal(t, "tiktok-tool", clone.Group)
+	routes := clone.GetOtherSettings().AdvancedCustom.Routes
+	require.Len(t, routes, 2)
+	assert.Equal(t, "/api/v1/tiktok/app/v3/fetch_one_video", routes[0].UpstreamPath)
+	assert.Equal(t, "/api/v1/tiktok/web/fetch_user_profile", routes[1].UpstreamPath)
+	assert.Equal(t, dto.AdvancedCustomResponseValidationTikHubUser, routes[1].ResponseValidation)
+	assert.Equal(t, "tiktok-video,tiktok-user", clone.Models)
+	assert.True(t, hasUserRoute)
+}
+
+func TestTikTokToolResolveAvatarSupportsInputsCacheAndPrivateAccounts(t *testing.T) {
+	_ = tiktokToolTestEnv(t)
+	tiktokToolProfileCache.entries = map[string]tiktokToolProfileCacheEntry{}
+	userCalls := 0
+	prevUserUpstream := tiktokUserUpstream
+	prevHTTP := tiktokToolHTTPClient
+	t.Cleanup(func() {
+		tiktokUserUpstream = prevUserUpstream
+		tiktokToolHTTPClient = prevHTTP
+	})
+
+	tiktokUserUpstream = func(_ context.Context, _ int, uniqueID string) (tiktokProfile, int, error) {
+		userCalls++
+		if strings.EqualFold(uniqueID, "private_user") {
+			_, ok := mapTikTokProfile(gjson.Parse(`{"data":{"userInfo":{"user":{"uniqueId":"private_user","nickname":"Private","privateAccount":true,"avatarLarger":"https://p19-common-sign.tiktokcdn-eu.com/p.jpeg"}}}}`), uniqueID)
+			require.False(t, ok)
+			return tiktokProfile{}, http.StatusNotFound, assert.AnError
+		}
+		if strings.EqualFold(uniqueID, "no_avatar") {
+			_, ok := mapTikTokProfile(gjson.Parse(`{"data":{"userInfo":{"user":{"uniqueId":"no_avatar","nickname":"NoAvatar"}}}}`), uniqueID)
+			require.False(t, ok)
+			return tiktokProfile{}, http.StatusNotFound, assert.AnError
+		}
+		profile, ok := mapTikTokProfile(gjson.Parse(`{"code":200,"data":{"statusCode":0,"userInfo":{"user":{"uniqueId":"`+uniqueID+`","nickname":"Northstar Studio","signature":"Studio notes","verified":true,"avatarLarger":"https://p19-common-sign.tiktokcdn-eu.com/hd-avatar.jpeg"},"stats":{"followerCount":12400000,"followingCount":184,"videoCount":642}}}}`), uniqueID)
+		require.True(t, ok)
+		return profile, http.StatusOK, nil
+	}
+
+	// Short link redirect stays strictly on TikTok hosts and yields the canonical handle.
+	tiktokToolHTTPClient = func() *http.Client {
+		return &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Host == "vm.tiktok.com" {
+				res := httptest.NewRecorder()
+				res.Header().Set("Location", "https://www.tiktok.com/@northstar.studio/video/7400000000000000009")
+				res.WriteHeader(http.StatusFound)
+				return res.Result(), nil
+			}
+			res := httptest.NewRecorder()
+			res.Header().Set("Content-Type", "image/jpeg")
+			_, _ = res.WriteString("jpeg-data")
+			return res.Result(), nil
+		})}
+	}
+
+	// Without Turnstile pass, avatar lookup fails closed.
+	unauth := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"@northstar.studio","kind":"avatar"}`, nil, 0)
+	assert.Equal(t, http.StatusForbidden, unauth.Code)
+	assert.Equal(t, "verification_required", gjson.GetBytes(unauth.Body.Bytes(), "code").String())
+
+	cookies := tiktokToolPass(t)
+	bad := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"not valid input!","kind":"avatar"}`, cookies, 0)
+	assert.Equal(t, http.StatusBadRequest, bad.Code)
+	assert.Equal(t, "invalid_link", gjson.GetBytes(bad.Body.Bytes(), "code").String())
+
+	// Handle input resolves and populates signed preview/download URLs.
+	first := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"@northstar.studio","kind":"avatar"}`, cookies, 0)
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	assert.Equal(t, 1, userCalls)
+	assert.Equal(t, "avatar", gjson.GetBytes(first.Body.Bytes(), "data.kind").String())
+	assert.Equal(t, "JPEG", gjson.GetBytes(first.Body.Bytes(), "data.profile.avatar_format").String())
+	assert.Equal(t, int64(12400000), gjson.GetBytes(first.Body.Bytes(), "data.profile.follower_count").Int())
+	assert.True(t, gjson.GetBytes(first.Body.Bytes(), "data.profile.verified").Bool())
+	previewURL := gjson.GetBytes(first.Body.Bytes(), "data.profile.preview_url").String()
+	require.True(t, strings.HasPrefix(previewURL, "/api/tools/tiktok/file/image?"))
+
+	// Downloading via signed image proxy works with matching client IP.
+	parsedPreview, err := url.Parse(previewURL)
+	require.NoError(t, err)
+	fileRec := httptest.NewRecorder()
+	fileCtx, _ := gin.CreateTestContext(fileRec)
+	fileCtx.Params = gin.Params{{Key: "kind", Value: "image"}}
+	fileCtx.Request = httptest.NewRequest(http.MethodGet, parsedPreview.RequestURI()+"&dl=1", nil)
+	fileCtx.Request.RemoteAddr = "198.51.100.23:4000"
+	GetTikTokToolFile(fileCtx)
+	require.Equal(t, http.StatusOK, fileRec.Code)
+	assert.Contains(t, fileRec.Header().Get("Content-Disposition"), "attachment;")
+	assert.Equal(t, "jpeg-data", fileRec.Body.String())
+
+	// Full profile URL & short link hit the 30-minute cache without extra upstream calls.
+	tiktokToolResetBurst()
+	profileURLRes := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"https://www.tiktok.com/@Northstar.Studio","kind":"avatar"}`, cookies, 0)
+	require.Equal(t, http.StatusOK, profileURLRes.Code, profileURLRes.Body.String())
+	assert.Equal(t, 1, userCalls, "case-insensitive cache hit should skip upstream")
+
+	tiktokToolResetBurst()
+	shortRes := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"https://vm.tiktok.com/ZMtest/","kind":"avatar"}`, cookies, 42)
+	require.Equal(t, http.StatusOK, shortRes.Code, shortRes.Body.String())
+	assert.Equal(t, 1, userCalls, "short link should extract @northstar.studio and hit cache")
+
+	// Private and missing-avatar accounts return 404 unavailable.
+	tiktokToolResetBurst()
+	privRes := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"@private_user","kind":"avatar"}`, cookies, 42)
+	assert.Equal(t, http.StatusNotFound, privRes.Code)
+	assert.Equal(t, "unavailable", gjson.GetBytes(privRes.Body.Bytes(), "code").String())
+
+	tiktokToolResetBurst()
+	noAvatarRes := tiktokToolRequest(t, ResolveTikTokTool, http.MethodPost, "/api/tools/tiktok/resolve", `{"url":"https://www.tiktok.com/@no_avatar/video/7400000000000000010","kind":"avatar"}`, cookies, 42)
+	assert.Equal(t, http.StatusNotFound, noAvatarRes.Code)
+	assert.Equal(t, "unavailable", gjson.GetBytes(noAvatarRes.Body.Bytes(), "code").String())
+
+	// Guard invariants: HTTPS-only TikTok-host redirects, upstream failure flags, and CDN allowlist.
+	evilClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		res := httptest.NewRecorder()
+		if req.URL.Host == "vm.tiktok.com" && req.URL.Path == "/evil/" {
+			res.Header().Set("Location", "https://example.com/@northstar.studio")
+		} else if req.URL.Host == "vm.tiktok.com" && req.URL.Path == "/downgrade/" {
+			res.Header().Set("Location", "http://www.tiktok.com/@northstar.studio")
+		} else {
+			res.Header().Set("Location", "https://vm.tiktok.com/loop/")
+		}
+		res.WriteHeader(http.StatusFound)
+		return res.Result(), nil
+	})}
+	_, err = resolveTikTokShortProfile(context.Background(), evilClient, "https://vm.tiktok.com/evil/")
+	assert.Error(t, err)
+	_, err = resolveTikTokShortProfile(context.Background(), evilClient, "https://vm.tiktok.com/downgrade/")
+	assert.Error(t, err)
+	_, err = resolveTikTokShortProfile(context.Background(), evilClient, "https://vm.tiktok.com/loop/")
+	assert.Error(t, err)
+
+	_, ok := mapTikTokProfile(gjson.Parse(`{"data":{"statusCode":10202,"userInfo":{"user":{"uniqueId":"x","avatarLarger":"https://p19-common-sign.tiktokcdn-eu.com/a.jpeg"}}}}`), "x")
+	assert.False(t, ok)
+	_, ok = mapTikTokProfile(gjson.Parse(`{"data":{"statusCode":0,"userInfo":{"success":false,"user":{"uniqueId":"x","avatarLarger":"https://p19-common-sign.tiktokcdn-eu.com/a.jpeg"}}}}`), "x")
+	assert.False(t, ok)
+	assert.Equal(t,
+		"https://p19-common-sign.tiktokcdn-eu.com/a.webp",
+		firstBrowserAvatarURL(
+			gjson.Parse(`"http://p19-common-sign.tiktokcdn-eu.com/insecure.jpeg"`),
+			gjson.Parse(`"https://evil.example.com/a.jpeg"`),
+			gjson.Parse(`"https://p19-common-sign.tiktokcdn-eu.com/a.heic"`),
+			gjson.Parse(`"https://p19-common-sign.tiktokcdn-eu.com/a.webp"`),
+		),
+	)
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
 }
 
 func TestTikTokToolClientIPTrustsCloudflareHeaderOnlyFromPrivateProxy(t *testing.T) {

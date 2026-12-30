@@ -94,6 +94,7 @@ export const zhCN: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 图文下载', href: TOOL_PATHS['zh-CN'].photo },
       { label: 'TikTok 字幕提取', href: TOOL_PATHS['zh-CN'].transcript },
+      { label: 'TikTok 头像下载', href: TOOL_PATHS['zh-CN'].avatar },
       { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
     ],
   },
@@ -115,6 +116,7 @@ export const zhCN: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 视频下载', href: TOOL_PATHS['zh-CN'].video },
       { label: 'TikTok 字幕提取', href: TOOL_PATHS['zh-CN'].transcript },
+      { label: 'TikTok 头像下载', href: TOOL_PATHS['zh-CN'].avatar },
       { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
     ],
   },
@@ -145,6 +147,60 @@ export const zhCN: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 视频下载', href: TOOL_PATHS['zh-CN'].video },
       { label: 'TikTok 图文下载', href: TOOL_PATHS['zh-CN'].photo },
+      { label: 'TikTok 头像下载', href: TOOL_PATHS['zh-CN'].avatar },
+      { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
+    ],
+  },
+  avatar: {
+    path: TOOL_PATHS['zh-CN'].avatar,
+    title: 'TikTok 头像下载 — 原图保存 | OmniMux',
+    description:
+      '输入公开 TikTok @用户名、主页链接或分享短链，预览并下载未裁切高清方图头像原图，同时展示公开粉丝数与作品数。',
+    h1: 'TikTok 头像下载',
+    subtitle: '输入公开 @用户名、主页链接或分享短链，保存高清原图头像',
+    stepsTitle: '三步保存 TikTok 头像',
+    steps: [
+      {
+        title: '复制账号或链接',
+        body: '复制博主的 @用户名、主页网址或任意 vm.tiktok.com 分享短链。',
+      },
+      {
+        title: '解析头像原图',
+        body: '粘贴到上方输入框后点击获取头像，读取未裁切的原始方图。',
+      },
+      {
+        title: '保存原图',
+        body: '可在浏览器放大查看细节，随后保存原始方图到本地设备。',
+      },
+    ],
+    faqTitle: '常见问题',
+    faq: [
+      {
+        q: '需要注册或安装软件吗？',
+        a: '不需要。单次查询直接在浏览器完成，首次使用会进行一次 Cloudflare 安全校验，每日额度与其余 TikTok 工具共享并在 00:00 UTC 重置。',
+      },
+      {
+        q: '支持查询私密账号头像吗？',
+        a: '不支持。仅能读取公开可访问的 TikTok 账号头像，私密、注销或受限账号无法返回图片。',
+      },
+      {
+        q: '为什么有时拿到的头像小于 1080×1080？',
+        a: '工具直接返回原账号上传的最高分辨率方图；如果账号本身上传的是小图，系统不会凭空拉伸放大。',
+      },
+      {
+        q: '下载的头像可以用于商业用途或复刻吗？',
+        a: '版权与肖像权归原账号所有。请仅用于已获授权或参考用途，严禁未经许可冒用他人身份或克隆形象。',
+      },
+      {
+        q: '会保存我查询过的链接和头像图片吗？',
+        a: '不保存任何图片文件。为防止滥用，仅对公开基础信息做最长 30 分钟短期缓存并统计当日调用次数。详见隐私政策。',
+      },
+    ],
+    related: [
+      { label: 'TikTok 图文下载', href: TOOL_PATHS['zh-CN'].photo },
+      { label: 'TikTok 视频下载', href: TOOL_PATHS['zh-CN'].video },
+      { label: 'TikTok 字幕提取', href: TOOL_PATHS['zh-CN'].transcript },
+      { label: '全部工具', href: '/zh/tools' },
       { label: 'AI 网红工作室', href: '/ai-influencer-studio' },
     ],
   },

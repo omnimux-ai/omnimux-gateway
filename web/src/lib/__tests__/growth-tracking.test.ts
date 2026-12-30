@@ -719,13 +719,15 @@ describe('tool_cta_click', () => {
     }
   )
 
-  it('lists exactly the five contract cta_ids', () => {
+  it('lists exactly the seven contract cta_ids', () => {
     expect([...TOOL_CTA_IDS]).toEqual([
       'recreate_steps',
       'pricing',
       'studio_fallback',
       'workbench_recreate',
       'desktop_download',
+      'social_data_api',
+      'cli_install',
     ])
   })
 

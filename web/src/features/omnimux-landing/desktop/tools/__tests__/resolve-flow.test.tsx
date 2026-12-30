@@ -886,4 +886,65 @@ describe('TikTok tool resolve flow', () => {
       expect.anything()
     )
   })
+
+  it('resolves a TikTok avatar, opens and closes the lightbox, and formats counts', async () => {
+    api.get.mockResolvedValue(config({ pass_valid: true, logged_in: false }))
+    api.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          kind: 'avatar',
+          id: 'northstar.studio',
+          author: {
+            unique_id: 'northstar.studio',
+            nickname: 'Northstar Studio',
+          },
+          description: 'Lighting setups for creators.',
+          created_at: 0,
+          cover_url: '/api/tools/tiktok/file/image?u=a',
+          quota_exhausted: false,
+          profile: {
+            unique_id: 'northstar.studio',
+            nickname: 'Northstar Studio',
+            bio: 'Lighting setups for creators.',
+            verified: true,
+            follower_count: 12400000,
+            following_count: 184,
+            video_count: 642,
+            avatar_format: 'JPEG',
+            preview_url: '/api/tools/tiktok/file/image?u=a',
+            download_url: '/api/tools/tiktok/file/image?u=a&dl=1',
+          },
+        },
+      },
+    })
+
+    render(
+      <LandingLangProvider lang='en'>
+        <ToolForm kind='avatar' locale='en' />
+      </LandingLangProvider>
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: '@northstar.studio' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /get avatar/i }))
+
+    expect(await screen.findByText('Northstar Studio')).toBeInTheDocument()
+    expect(screen.getByText('12.4M')).toBeInTheDocument()
+    expect(screen.getByText('JPEG')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /download hd avatar/i })
+    ).toHaveAttribute('href', '/api/tools/tiktok/file/image?u=a&dl=1')
+
+    const fullSizeButtons = screen.getAllByRole('button', { name: /full size/i })
+    expect(fullSizeButtons).toHaveLength(2)
+    fireEvent.click(fullSizeButtons[1])
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

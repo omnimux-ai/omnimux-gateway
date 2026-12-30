@@ -31,6 +31,7 @@ import type { ToolResult } from '../lib/api'
 import { getTranscriptDemo } from '../lib/transcript-demo'
 import { useToolResolver, type ToolFailure } from '../lib/use-tool-resolver'
 import {
+  ToolAvatarResult,
   ToolPhotoResult,
   ToolTranscriptResult,
   ToolVideoResult,
@@ -97,10 +98,14 @@ export function ToolForm(props: {
         ? undefined
         : { label: landing.nav.login, onClick: signIn }
       const messages: Record<ToolFailure, string> = {
-        invalid_link: errors.invalidLink,
+        invalid_link:
+          props.kind === 'avatar'
+            ? copy.avatarInvalidInput
+            : errors.invalidLink,
         wrong_kind_photo: errors.wrongKindPhoto,
         wrong_kind_video: errors.wrongKindVideo,
-        unavailable: errors.unavailable,
+        unavailable:
+          props.kind === 'avatar' ? copy.avatarUnavailable : errors.unavailable,
         service_unavailable: errors.serviceUnavailable,
         upstream_failed: errors.upstreamFailed,
         quota_exceeded: user ? errors.quotaUser : errors.quotaAnon,
@@ -117,9 +122,12 @@ export function ToolForm(props: {
       )
     },
     [
+      copy.avatarInvalidInput,
+      copy.avatarUnavailable,
       copy.errors,
       landing.nav.login,
       navigate,
+      props.kind,
       props.locale,
       signIn,
       user,
@@ -149,10 +157,16 @@ export function ToolForm(props: {
     photo: copy.placeholderPhoto,
     transcript: copy.placeholderTranscript,
     video: copy.placeholderVideo,
+    avatar: copy.placeholderAvatar,
   }
   const placeholder = placeholderByKind[props.kind]
-  const submitLabel =
-    props.kind === 'transcript' ? copy.extractTranscript : copy.parse
+  const submitLabelByKind: Record<typeof props.kind, string> = {
+    photo: copy.parse,
+    video: copy.parse,
+    transcript: copy.extractTranscript,
+    avatar: copy.getAvatar,
+  }
+  const submitLabel = submitLabelByKind[props.kind]
   const siteKey = resolver.config?.turnstile_site_key ?? ''
 
   return (
@@ -266,6 +280,9 @@ export function ToolForm(props: {
       ) : null}
       {resolver.result?.kind === 'photo' ? (
         <ToolPhotoResult result={resolver.result} loggedIn={loggedIn} />
+      ) : null}
+      {resolver.result?.kind === 'avatar' ? (
+        <ToolAvatarResult result={resolver.result} locale={props.locale} />
       ) : null}
       {props.kind === 'transcript' &&
       (resolver.result === null || resolver.result.kind === 'transcript')
