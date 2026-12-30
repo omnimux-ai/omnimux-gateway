@@ -433,6 +433,20 @@ describe('AI Image Generator & catalog filtering', () => {
 
     const tryOnModels = filterTryOnModels(allModels).map((m) => m.model_name)
     expect(tryOnModels).toEqual(['gpt-image-2.6', 'seedream-5-0-pro'])
+
+    const nanoBanana3 = {
+      ...SEEDREAM_5_0_PRO,
+      id: 199,
+      model_name: 'nano-banana-3',
+    }
+    const withoutPrimary = [nanoBanana3, SEEDREAM_5_0_PRO]
+    expect(
+      filterImageGeneratorModels(withoutPrimary).map((m) => m.model_name)
+    ).toEqual(['seedream-5-0-pro', 'nano-banana-3'])
+    expect(filterTryOnModels(withoutPrimary).map((m) => m.model_name)).toEqual([
+      'seedream-5-0-pro',
+      'nano-banana-3',
+    ])
   })
 
   it('submits text-only generation and multi-ref edit through existing /pg/images/* endpoints', async () => {

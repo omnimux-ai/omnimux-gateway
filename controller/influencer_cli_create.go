@@ -1845,7 +1845,7 @@ func PostInfluencerCLIStyling(c *gin.Context) {
 		}
 	} else {
 		gptSpec, foundSpec := findInfluencerCLIStylingModelSpec(influencerDefaultDesignImageModel)
-		if !foundSpec || !stylingModelMatchesRequest(gptSpec, normalizedModelVersion, normalizedReqRes, aspectRatio, totalImages) {
+		if !foundSpec {
 			influencerError(c, http.StatusServiceUnavailable, "reference_route_unavailable", "styling image route is unavailable")
 			return
 		}
