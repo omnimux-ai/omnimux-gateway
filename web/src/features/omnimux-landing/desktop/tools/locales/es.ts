@@ -103,6 +103,10 @@ export const es: Record<ToolKind, ToolPageContent> = {
         label: 'Extractor de subtítulos de TikTok',
         href: TOOL_PATHS.es.transcript,
       },
+      {
+        label: 'Foto de perfil de TikTok HD',
+        href: TOOL_PATHS.es.avatar,
+      },
       { label: 'Estudio de influencers IA', href: '/ai-influencer-studio' },
     ],
   },
@@ -137,6 +141,10 @@ export const es: Record<ToolKind, ToolPageContent> = {
         label: 'Extractor de subtítulos de TikTok',
         href: TOOL_PATHS.es.transcript,
       },
+      {
+        label: 'Foto de perfil de TikTok HD',
+        href: TOOL_PATHS.es.avatar,
+      },
       { label: 'Estudio de influencers IA', href: '/ai-influencer-studio' },
     ],
   },
@@ -168,6 +176,67 @@ export const es: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'Descargador de vídeos de TikTok', href: TOOL_PATHS.es.video },
       { label: 'Descargador de fotos de TikTok', href: TOOL_PATHS.es.photo },
+      {
+        label: 'Foto de perfil de TikTok HD',
+        href: TOOL_PATHS.es.avatar,
+      },
+      { label: 'Estudio de influencers IA', href: '/ai-influencer-studio' },
+    ],
+  },
+  avatar: {
+    path: TOOL_PATHS.es.avatar,
+    title: 'Foto de perfil de TikTok HD — Descargar | OmniMux',
+    description:
+      'Introduce un @usuario público, enlace de perfil o enlace corto de TikTok para ver y guardar el avatar cuadrado en alta resolución.',
+    h1: 'Descargar foto de perfil de TikTok',
+    subtitle:
+      'Introduce un @usuario público, URL de perfil o enlace corto para guardar el avatar original HD',
+    stepsTitle: 'Guarda una foto de perfil de TikTok en 3 pasos',
+    steps: [
+      {
+        title: 'Copia el usuario o enlace',
+        body: 'Copia el @usuario, la URL del perfil o cualquier enlace corto vm.tiktok.com.',
+      },
+      {
+        title: 'Obtén el avatar HD',
+        body: 'Pégalo arriba y pulsa Obtener avatar para cargar la imagen cuadrada original.',
+      },
+      {
+        title: 'Guarda la imagen',
+        body: 'Previsualiza en tamaño completo y descárgala directamente en tu dispositivo.',
+      },
+    ],
+    faqTitle: 'Preguntas frecuentes',
+    faq: [
+      {
+        q: '¿Necesito registrarme o instalar algo?',
+        a: 'No. La consulta funciona en tu navegador tras una comprobación única de Cloudflare y comparte la cuota diaria con las demás herramientas de TikTok (reinicio a las 00:00 UTC).',
+      },
+      {
+        q: '¿Puedo descargar avatares de cuentas privadas?',
+        a: 'No. Solo se pueden consultar perfiles públicos. Las cuentas privadas, eliminadas o restringidas no están disponibles.',
+      },
+      {
+        q: '¿Por qué a veces el avatar es menor de 1080×1080?',
+        a: 'La herramienta devuelve el archivo original más grande subido por el titular de la cuenta; si subió una imagen más pequeña, no se reescala artificialmente.',
+      },
+      {
+        q: '¿Quién posee los derechos de la imagen?',
+        a: 'Todos los derechos pertenecen al propietario original de la cuenta. Úsala solo con autorización o como referencia y no suplantes identidades ni clones rostros sin permiso.',
+      },
+      {
+        q: '¿Almacenan los enlaces o avatares consultados?',
+        a: 'No guardamos archivos de imagen. Solo se almacena en caché metadata básica hasta 30 minutos junto con el conteo diario para evitar abusos.',
+      },
+    ],
+    related: [
+      { label: 'Descargador de fotos de TikTok', href: TOOL_PATHS.es.photo },
+      { label: 'Descargador de vídeos de TikTok', href: TOOL_PATHS.es.video },
+      {
+        label: 'Extractor de subtítulos de TikTok',
+        href: TOOL_PATHS.es.transcript,
+      },
+      { label: 'Todas las herramientas', href: '/es/tools' },
       { label: 'Estudio de influencers IA', href: '/ai-influencer-studio' },
     ],
   },

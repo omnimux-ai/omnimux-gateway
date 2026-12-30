@@ -100,6 +100,7 @@ export const zhTW: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 圖文下載', href: TOOL_PATHS['zh-TW'].photo },
       { label: 'TikTok 字幕提取', href: TOOL_PATHS['zh-TW'].transcript },
+      { label: 'TikTok 高畫質頭像下載', href: TOOL_PATHS['zh-TW'].avatar },
       { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
     ],
   },
@@ -130,6 +131,7 @@ export const zhTW: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 影片下載', href: TOOL_PATHS['zh-TW'].video },
       { label: 'TikTok 字幕提取', href: TOOL_PATHS['zh-TW'].transcript },
+      { label: 'TikTok 高畫質頭像下載', href: TOOL_PATHS['zh-TW'].avatar },
       { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
     ],
   },
@@ -160,6 +162,60 @@ export const zhTW: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'TikTok 影片下載', href: TOOL_PATHS['zh-TW'].video },
       { label: 'TikTok 圖文下載', href: TOOL_PATHS['zh-TW'].photo },
+      { label: 'TikTok 高畫質頭像下載', href: TOOL_PATHS['zh-TW'].avatar },
+      { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
+    ],
+  },
+  avatar: {
+    path: TOOL_PATHS['zh-TW'].avatar,
+    title: 'TikTok 高畫質頭像下載 — 原圖儲存 | OmniMux',
+    description:
+      '輸入公開 TikTok @用戶名、主頁連結或分享短連結，預覽並下載未裁切高畫質方圖頭像原圖。',
+    h1: 'TikTok 高畫質頭像下載',
+    subtitle: '輸入公開 @用戶名、主頁連結或分享短連結，儲存高畫質原圖頭像',
+    stepsTitle: '三步儲存 TikTok 高畫質頭像',
+    steps: [
+      {
+        title: '複製用戶名或連結',
+        body: '複製創作者的 @用戶名、主頁網址或 vm.tiktok.com 分享短連結。',
+      },
+      {
+        title: '解析高畫質原圖',
+        body: '貼進上方輸入欄後點擊取得頭像，讀取未裁切的原始方圖。',
+      },
+      {
+        title: '儲存原尺寸圖片',
+        body: '可在瀏覽器放大檢視細節，再將原圖直接儲存至裝置。',
+      },
+    ],
+    faqTitle: '常見問題',
+    faq: [
+      {
+        q: '需要註冊或安裝軟體嗎？',
+        a: '不需要。單次查詢可直接在瀏覽器完成，首次使用會進行一次 Cloudflare 驗證，每日額度與其他 TikTok 工具共用並於 00:00 UTC 重置。',
+      },
+      {
+        q: '支援查詢私密帳號頭像嗎？',
+        a: '不支援。僅能讀取公開可存取的 TikTok 帳號頭像，私密、已移除或受限帳號無法取得圖片。',
+      },
+      {
+        q: '為何有時取得的頭像小於 1080×1080？',
+        a: '工具會回傳原帳號上傳的最高解析度方圖；若帳號上傳的是較小圖片，不會額外放大拉伸。',
+      },
+      {
+        q: '下載的頭像可以商用或複製嗎？',
+        a: '版權與肖像權歸原帳號所有。請僅用於已授權或參考用途，未經許可不得冒用或複製他人形象。',
+      },
+      {
+        q: '會儲存我查詢過的連結或頭像圖片嗎？',
+        a: '不儲存圖片檔。為防止濫用，僅短期快取公開基礎資訊最長 30 分鐘並記錄當日請求次數。詳見隱私權政策。',
+      },
+    ],
+    related: [
+      { label: 'TikTok 圖文下載', href: TOOL_PATHS['zh-TW'].photo },
+      { label: 'TikTok 影片下載', href: TOOL_PATHS['zh-TW'].video },
+      { label: 'TikTok 字幕提取', href: TOOL_PATHS['zh-TW'].transcript },
+      { label: '全部工具', href: '/zh-tw/tools' },
       { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
     ],
   },

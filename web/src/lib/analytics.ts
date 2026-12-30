@@ -216,9 +216,11 @@ const staticPaths = new Set([
   '/tools/tiktok-photo-downloader',
   '/tools/tiktok-video-downloader',
   '/tools/tiktok-transcript-generator',
+  '/tools/tiktok-profile-picture-downloader',
   '/zh/tools/tiktok-photo-downloader',
   '/zh/tools/tiktok-video-downloader',
   '/zh/tools/tiktok-transcript-generator',
+  '/zh/tools/tiktok-profile-picture-downloader',
   ...Object.values(AGENT_PATHS).flatMap(({ mcp, cli, skills }) => [
     mcp,
     cli,

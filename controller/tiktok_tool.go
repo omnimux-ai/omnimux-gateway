@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,6 +55,8 @@ const (
 	tiktokToolMaxImage    = 30 << 20
 	tiktokToolUpstreamTTL = 20 * time.Second
 	tiktokToolModel       = "tiktok-video"
+	tiktokToolUserModel   = "tiktok-user"
+	tiktokToolUserPath    = "/api/v1/tiktok/web/fetch_user_profile"
 )
 
 type tiktokToolSettings struct {
@@ -107,6 +110,78 @@ func tiktokToolAllowedHosts() []string {
 
 var tiktokLinkPattern = regexp.MustCompile(`https?://[A-Za-z0-9.-]*tiktok\.com/[^\s"'<>]+`)
 var tiktokPostPathPattern = regexp.MustCompile(`^/@[^/]+/(video|photo)/(\d{8,24})/?$`)
+var tiktokHandlePattern = regexp.MustCompile(`^[A-Za-z0-9._]{2,24}$`)
+var tiktokProfilePathPattern = regexp.MustCompile(`^/@([A-Za-z0-9._]{2,24})(?:/.*)?$`)
+
+type tiktokProfileInput struct {
+	uniqueID string
+	shortURL string
+}
+
+// parseTikTokProfileInput extracts a TikTok username or short share URL from
+// pasted handles (@user), profile URLs, post URLs, or vm/vt/t short links.
+func parseTikTokProfileInput(text string) (tiktokProfileInput, bool) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" || len(trimmed) > 2048 {
+		return tiktokProfileInput{}, false
+	}
+	if match := tiktokLinkPattern.FindString(trimmed); match != "" {
+		parsed, err := url.Parse(match)
+		if err != nil || !tiktokHostAllowed(parsed.Hostname()) {
+			return tiktokProfileInput{}, false
+		}
+		host := strings.ToLower(parsed.Hostname())
+		if groups := tiktokProfilePathPattern.FindStringSubmatch(parsed.Path); groups != nil {
+			return tiktokProfileInput{uniqueID: groups[1]}, true
+		}
+		if host == "vm.tiktok.com" || host == "vt.tiktok.com" || (host == "www.tiktok.com" && strings.HasPrefix(parsed.Path, "/t/")) {
+			return tiktokProfileInput{shortURL: "https://" + host + parsed.EscapedPath()}, true
+		}
+		return tiktokProfileInput{}, false
+	}
+	handle := strings.TrimPrefix(trimmed, "@")
+	if tiktokHandlePattern.MatchString(handle) {
+		return tiktokProfileInput{uniqueID: handle}, true
+	}
+	return tiktokProfileInput{}, false
+}
+
+// resolveTikTokShortProfile follows at most five redirects, all staying on
+// TikTok hosts, and returns the canonical @uniqueId from the destination URL.
+func resolveTikTokShortProfile(ctx context.Context, client *http.Client, short string) (string, error) {
+	current := short
+	for range 5 {
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, current, nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		noFollow := *client
+		noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := noFollow.Do(req)
+		if err != nil {
+			return "", err
+		}
+		_ = resp.Body.Close()
+		location := resp.Header.Get("Location")
+		if resp.StatusCode < 300 || resp.StatusCode >= 400 || location == "" {
+			return "", errors.New("short link did not redirect")
+		}
+		next, err := url.Parse(current)
+		if err != nil {
+			return "", err
+		}
+		target, err := next.Parse(location)
+		if err != nil || !strings.EqualFold(target.Scheme, "https") || !tiktokHostAllowed(target.Hostname()) {
+			return "", errors.New("short link left TikTok")
+		}
+		if groups := tiktokProfilePathPattern.FindStringSubmatch(target.Path); groups != nil {
+			return groups[1], nil
+		}
+		current = target.String()
+	}
+	return "", errors.New("short link redirect limit")
+}
 
 type tiktokLink struct {
 	raw  string
@@ -352,6 +427,27 @@ var tiktokToolCache = struct {
 	entries map[string]tiktokToolCacheEntry
 }{entries: map[string]tiktokToolCacheEntry{}}
 
+type tiktokProfile struct {
+	uniqueID       string
+	nickname       string
+	bio            string
+	avatarURL      string
+	verified       bool
+	followerCount  int64
+	followingCount int64
+	videoCount     int64
+}
+
+type tiktokToolProfileCacheEntry struct {
+	body    tiktokProfile
+	expires time.Time
+}
+
+var tiktokToolProfileCache = struct {
+	sync.Mutex
+	entries map[string]tiktokToolProfileCacheEntry
+}{entries: map[string]tiktokToolProfileCacheEntry{}}
+
 // tiktokToolDownloads holds one in-flight media download per client network.
 var tiktokToolDownloads sync.Map
 
@@ -434,6 +530,168 @@ var tiktokPostUpstream = func(ctx context.Context, channelID int, awemeID string
 		return tiktokPost{}, http.StatusNotFound, errors.New("tiktok post unavailable")
 	}
 	return post, http.StatusOK, nil
+}
+
+// tiktokUserUpstream calls the dedicated tiktok-user route on the tool channel
+// and maps the public TikTok profile fields needed for HD avatar preview.
+var tiktokUserUpstream = func(ctx context.Context, channelID int, uniqueID string) (tiktokProfile, int, error) {
+	channel, err := model.CacheGetChannel(channelID)
+	if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled || !slices.Contains(channel.GetModels(), tiktokToolUserModel) {
+		return tiktokProfile{}, 0, errors.New("tiktok tool user channel unavailable")
+	}
+	settings := channel.GetOtherSettings()
+	if settings.AdvancedCustom == nil {
+		return tiktokProfile{}, 0, errors.New("tiktok tool channel has no routes")
+	}
+	path := ""
+	authName, authValue := "Authorization", "Bearer {api_key}"
+	for _, route := range settings.AdvancedCustom.Routes {
+		if len(route.Models) == 1 && route.Models[0] == tiktokToolUserModel {
+			path = route.UpstreamPath
+			if route.Auth != nil && route.Auth.Name != "" {
+				authName, authValue = route.Auth.Name, route.Auth.Value
+			}
+		}
+	}
+	if path != tiktokToolUserPath {
+		return tiktokProfile{}, 0, errors.New("tiktok tool user route mismatch")
+	}
+	key, _, apiErr := channel.GetNextEnabledKey()
+	if apiErr != nil {
+		return tiktokProfile{}, 0, errors.New("tiktok tool channel key unavailable")
+	}
+	endpoint := strings.TrimRight(channel.GetBaseURL(), "/") + path + "?uniqueId=" + url.QueryEscape(uniqueID)
+	ctx, cancel := context.WithTimeout(ctx, tiktokToolUpstreamTTL)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return tiktokProfile{}, 0, err
+	}
+	req.Header.Set(authName, strings.ReplaceAll(authValue, "{api_key}", key))
+	resp, err := tiktokToolFixedClient().Do(req)
+	if err != nil {
+		return tiktokProfile{}, 0, errors.New("tiktok user upstream request failed")
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return tiktokProfile{}, resp.StatusCode, errors.New("tiktok user upstream read failed")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return tiktokProfile{}, resp.StatusCode, fmt.Errorf("tiktok user upstream status %d", resp.StatusCode)
+	}
+	profile, ok := mapTikTokProfile(gjson.ParseBytes(body), uniqueID)
+	if !ok {
+		return tiktokProfile{}, http.StatusNotFound, errors.New("tiktok profile unavailable")
+	}
+	return profile, http.StatusOK, nil
+}
+
+// firstBrowserAvatarURL picks the highest-resolution browser-decodable HTTPS
+// avatar URL on an allowlisted TikTok CDN host from string or array fields.
+func firstBrowserAvatarURL(candidates ...gjson.Result) string {
+	fallback := ""
+	for _, candidate := range candidates {
+		values := []string{}
+		if candidate.IsArray() {
+			for _, item := range candidate.Array() {
+				values = append(values, item.String())
+			}
+		} else if candidate.Type == gjson.String {
+			values = append(values, candidate.String())
+		}
+		for _, raw := range values {
+			raw = strings.TrimSpace(raw)
+			if raw == "" {
+				continue
+			}
+			parsed, err := url.Parse(raw)
+			if err != nil || parsed.Scheme != "https" || !tiktokMediaHostAllowed(parsed.Hostname()) {
+				continue
+			}
+			if fallback == "" {
+				fallback = raw
+			}
+			lowerPath := strings.ToLower(parsed.Path)
+			if !strings.HasSuffix(lowerPath, ".heic") && !strings.HasSuffix(lowerPath, ".heif") {
+				return raw
+			}
+		}
+	}
+	return fallback
+}
+
+// mapTikTokProfile reads public profile fields from TikHub web user profile
+// responses, rejecting explicit upstream failures, private accounts, and empty
+// avatars.
+func mapTikTokProfile(root gjson.Result, requestedID string) (tiktokProfile, bool) {
+	data := root.Get("data")
+	if !data.IsObject() {
+		return tiktokProfile{}, false
+	}
+	if data.Get("statusCode").Exists() && data.Get("statusCode").Int() != 0 {
+		return tiktokProfile{}, false
+	}
+	userInfo := data.Get("userInfo")
+	if !userInfo.IsObject() {
+		userInfo = data
+	}
+	if userInfo.Get("success").Exists() && !userInfo.Get("success").Bool() {
+		return tiktokProfile{}, false
+	}
+	user := userInfo.Get("user")
+	if !user.IsObject() {
+		return tiktokProfile{}, false
+	}
+	if user.Get("privateAccount").Bool() {
+		return tiktokProfile{}, false
+	}
+	stats := userInfo.Get("stats")
+	avatarURL := firstBrowserAvatarURL(
+		user.Get("avatarLarger"),
+		user.Get("avatar_larger.url_list"),
+		user.Get("avatarMedium"),
+		user.Get("avatar_medium.url_list"),
+		user.Get("avatarThumb"),
+		user.Get("avatar_thumb.url_list"),
+	)
+	if avatarURL == "" {
+		return tiktokProfile{}, false
+	}
+	resolvedID := strings.TrimSpace(user.Get("uniqueId").String())
+	if resolvedID == "" {
+		resolvedID = strings.TrimSpace(user.Get("unique_id").String())
+	}
+	if resolvedID == "" {
+		resolvedID = strings.TrimSpace(requestedID)
+	}
+	nickname := strings.TrimSpace(user.Get("nickname").String())
+	if resolvedID == "" && nickname == "" {
+		return tiktokProfile{}, false
+	}
+	return tiktokProfile{
+		uniqueID:       resolvedID,
+		nickname:       nickname,
+		bio:            strings.TrimSpace(user.Get("signature").String()),
+		avatarURL:      avatarURL,
+		verified:       user.Get("verified").Bool(),
+		followerCount:  max(int64(0), stats.Get("followerCount").Int()),
+		followingCount: max(int64(0), stats.Get("followingCount").Int()),
+		videoCount:     max(int64(0), stats.Get("videoCount").Int()),
+	}, true
+}
+
+func tiktokAvatarFormat(raw string) string {
+	switch tiktokImageExt(raw) {
+	case ".webp":
+		return "WEBP"
+	case ".png":
+		return "PNG"
+	case ".heic":
+		return "HEIC"
+	default:
+		return "JPEG"
+	}
 }
 
 // tiktokToolHTTPClient fetches hosts derived from user input (TikTok short
@@ -682,8 +940,12 @@ func ResolveTikTokTool(c *gin.Context) {
 		URL  string `json:"url"`
 		Kind string `json:"kind"`
 	}
-	if err := common.DecodeJson(io.LimitReader(c.Request.Body, 8<<10), &body); err != nil || (body.Kind != "video" && body.Kind != "photo" && body.Kind != "transcript") {
+	if err := common.DecodeJson(io.LimitReader(c.Request.Body, 8<<10), &body); err != nil || (body.Kind != "video" && body.Kind != "photo" && body.Kind != "transcript" && body.Kind != "avatar") {
 		tiktokToolFail(c, http.StatusBadRequest, "invalid_link")
+		return
+	}
+	if body.Kind == "avatar" {
+		resolveTikTokAvatar(c, settings, now, body.URL)
 		return
 	}
 	expectedPostKind := "video"
@@ -839,6 +1101,122 @@ func ResolveTikTokTool(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": data})
+}
+
+func resolveTikTokAvatar(c *gin.Context, settings tiktokToolSettings, now time.Time, rawInput string) {
+	ctx := c.Request.Context()
+	input, ok := parseTikTokProfileInput(rawInput)
+	if !ok {
+		tiktokToolFail(c, http.StatusBadRequest, "invalid_link")
+		return
+	}
+	if !tiktokToolPassValid(c, now) {
+		tiktokToolFail(c, http.StatusForbidden, "verification_required")
+		return
+	}
+	burst, err := tiktokToolCounters.incr(ctx, "tiktoktool:v1:burst:"+tiktokToolClientIP(c), time.Duration(settings.burstSeconds)*time.Second)
+	if err != nil {
+		tiktokToolFail(c, http.StatusServiceUnavailable, "busy")
+		return
+	}
+	if burst > 1 {
+		c.Header("Retry-After", strconv.FormatInt(settings.burstSeconds, 10))
+		tiktokToolFail(c, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
+	quotaKey, limit := tiktokToolQuotaKey(c, now)
+	used, err := tiktokToolCounters.get(ctx, quotaKey)
+	if err != nil {
+		tiktokToolFail(c, http.StatusServiceUnavailable, "busy")
+		return
+	}
+	if used >= int64(limit) {
+		tiktokToolFail(c, http.StatusTooManyRequests, "quota_exceeded")
+		return
+	}
+	uniqueID := input.uniqueID
+	if uniqueID == "" {
+		resolved, err := resolveTikTokShortProfile(ctx, tiktokToolHTTPClient(), input.shortURL)
+		if err != nil {
+			tiktokToolFail(c, http.StatusBadRequest, "invalid_link")
+			return
+		}
+		uniqueID = resolved
+	}
+	cacheKey := strings.ToLower(uniqueID)
+	tiktokToolProfileCache.Lock()
+	cached, hit := tiktokToolProfileCache.entries[cacheKey]
+	tiktokToolProfileCache.Unlock()
+	profile := cached.body
+	if !hit || now.After(cached.expires) {
+		globalAllKey := "tiktoktool:v1:global:all:" + tiktokToolDay(now)
+		globalSpent, err := tiktokToolCounters.get(ctx, globalAllKey)
+		if err != nil || globalSpent >= int64(settings.globalDaily) {
+			tiktokToolFail(c, http.StatusTooManyRequests, "busy")
+			return
+		}
+		anonymous := c.GetInt("id") == 0
+		if anonymous {
+			spent, err := tiktokToolCounters.get(ctx, "tiktoktool:v1:global:"+tiktokToolDay(now))
+			if err != nil || spent >= int64(settings.globalAnonDaily) {
+				tiktokToolFail(c, http.StatusTooManyRequests, "busy")
+				return
+			}
+		}
+		var status int
+		profile, status, err = tiktokUserUpstream(ctx, settings.channelID, uniqueID)
+		if err != nil {
+			if status == http.StatusNotFound {
+				tiktokToolFail(c, http.StatusNotFound, "unavailable")
+				return
+			}
+			common.SysError(common.LogText("tiktok tool user upstream failed: %v", err))
+			tiktokToolFail(c, http.StatusBadGateway, "upstream_failed")
+			return
+		}
+		_, _ = tiktokToolCounters.incr(ctx, globalAllKey, tiktokToolSecondsToMidnight(now))
+		if anonymous {
+			_, _ = tiktokToolCounters.incr(ctx, "tiktoktool:v1:global:"+tiktokToolDay(now), tiktokToolSecondsToMidnight(now))
+		}
+		tiktokToolProfileCache.Lock()
+		if len(tiktokToolProfileCache.entries) > 5000 {
+			tiktokToolProfileCache.entries = map[string]tiktokToolProfileCacheEntry{}
+		}
+		tiktokToolProfileCache.entries[cacheKey] = tiktokToolProfileCacheEntry{body: profile, expires: now.Add(tiktokToolCacheTTL)}
+		tiktokToolProfileCache.Unlock()
+	}
+	used, err = tiktokToolCounters.incr(ctx, quotaKey, tiktokToolSecondsToMidnight(now))
+	if err != nil {
+		tiktokToolFail(c, http.StatusServiceUnavailable, "busy")
+		return
+	}
+	handle := profile.uniqueID
+	if handle == "" {
+		handle = uniqueID
+	}
+	filename := tiktokFilenamePattern.ReplaceAllString(handle, "_") + "-avatar" + tiktokImageExt(profile.avatarURL)
+	avatarPath := tiktokToolMediaPath(c, now, "image", profile.avatarURL, filename)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"kind":            "avatar",
+		"id":              strings.ToLower(handle),
+		"author":          gin.H{"unique_id": handle, "nickname": profile.nickname},
+		"description":     profile.bio,
+		"created_at":      0,
+		"cover_url":       avatarPath,
+		"quota_exhausted": used >= int64(limit),
+		"profile": gin.H{
+			"unique_id":       handle,
+			"nickname":        profile.nickname,
+			"bio":             profile.bio,
+			"verified":        profile.verified,
+			"follower_count":  profile.followerCount,
+			"following_count": profile.followingCount,
+			"video_count":     profile.videoCount,
+			"avatar_format":   tiktokAvatarFormat(profile.avatarURL),
+			"preview_url":     avatarPath,
+			"download_url":    avatarPath + "&dl=1",
+		},
+	}})
 }
 
 // tiktokToolOpenMedia validates a signed media link and returns the upstream

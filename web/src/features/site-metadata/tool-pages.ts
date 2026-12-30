@@ -47,7 +47,7 @@ export function toolSearchPages(
   render: ToolPageRenderers
 ): (SearchPage & { path: string })[] {
   const pages: (SearchPage & { path: string })[] = []
-  for (const kind of ['video', 'photo', 'transcript'] as ToolKind[]) {
+  for (const kind of ['video', 'photo', 'transcript', 'avatar'] as ToolKind[]) {
     const alternates = [
       ...TOOL_LOCALES.map((locale) => ({
         hreflang: LOCALE_TAGS[locale].hreflang,

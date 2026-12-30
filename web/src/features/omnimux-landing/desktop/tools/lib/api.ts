@@ -52,6 +52,19 @@ export type ToolTranscriptTrack = {
   cues: ToolTranscriptCue[]
 }
 
+export type ToolProfile = {
+  unique_id: string
+  nickname: string
+  bio: string
+  verified: boolean
+  follower_count: number
+  following_count: number
+  video_count: number
+  avatar_format: string
+  preview_url: string
+  download_url: string
+}
+
 export type ToolResult = {
   kind: ToolKind
   id: string
@@ -74,6 +87,7 @@ export type ToolResult = {
     tracks: ToolTranscriptTrack[]
   }
   images?: ToolImage[]
+  profile?: ToolProfile
   zip_url?: string
   quota_exhausted: boolean
 }

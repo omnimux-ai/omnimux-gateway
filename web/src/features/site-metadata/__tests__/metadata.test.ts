@@ -136,11 +136,11 @@ describe('public page metadata', () => {
     expect(urls).toEqual(
       Object.keys(fullManifest.pages).map((path) => `${brand.siteUrl}${path}`)
     )
-    expect(urls).toHaveLength(73)
+    expect(urls).toHaveLength(79)
     expect(sitemap).not.toContain('/influencer')
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod>/g),
-    ]).toHaveLength(73)
+    ]).toHaveLength(79)
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod><\/url>/g),
     ]).toHaveLength(13)
@@ -148,11 +148,11 @@ describe('public page metadata', () => {
     const urlBlocks = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
       (match) => match[1]
     )
-    expect(urlBlocks).toHaveLength(73)
+    expect(urlBlocks).toHaveLength(79)
     const multiLocaleBlocks = urlBlocks.filter((block) =>
       block.includes('<xhtml:link')
     )
-    expect(multiLocaleBlocks).toHaveLength(60)
+    expect(multiLocaleBlocks).toHaveLength(66)
     for (const block of multiLocaleBlocks) {
       const hreflangs = [
         ...block.matchAll(
@@ -378,6 +378,12 @@ describe('public page metadata', () => {
       '/ja/tools/tiktok-transcript-generator',
       '/es/tools/tiktok-transcript-generator',
       '/id/tools/tiktok-transcript-generator',
+      '/tools/tiktok-profile-picture-downloader',
+      '/zh/tools/tiktok-profile-picture-downloader',
+      '/zh-tw/tools/tiktok-profile-picture-downloader',
+      '/ja/tools/tiktok-profile-picture-downloader',
+      '/es/tools/tiktok-profile-picture-downloader',
+      '/id/tools/tiktok-profile-picture-downloader',
       '/tools',
       '/zh/tools',
       '/zh-tw/tools',
@@ -438,7 +444,7 @@ describe('public page metadata', () => {
       expect(page.summary).not.toMatch(/\bhidden\b|display:\s*none/)
       expect(page.summary).not.toContain('undefined')
     }
-    expect(titles.size).toBe(70)
+    expect(titles.size).toBe(76)
     expect(manifest.pages['/about'].summary).toContain(PRODUCT_DESCRIPTION)
     expect(manifest.pages['/about'].summary).not.toContain(
       'Put your character in any trend'
@@ -507,6 +513,14 @@ describe('public page metadata', () => {
         ja: '/ja/tools/tiktok-transcript-generator',
         es: '/es/tools/tiktok-transcript-generator',
         id: '/id/tools/tiktok-transcript-generator',
+      },
+      avatar: {
+        en: '/tools/tiktok-profile-picture-downloader',
+        'zh-Hans': '/zh/tools/tiktok-profile-picture-downloader',
+        'zh-Hant': '/zh-tw/tools/tiktok-profile-picture-downloader',
+        ja: '/ja/tools/tiktok-profile-picture-downloader',
+        es: '/es/tools/tiktok-profile-picture-downloader',
+        id: '/id/tools/tiktok-profile-picture-downloader',
       },
     }
     const expectedOgLocale: Record<string, string> = {

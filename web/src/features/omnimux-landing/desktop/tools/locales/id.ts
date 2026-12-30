@@ -100,6 +100,7 @@ export const id: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'Pengunduh Foto TikTok', href: TOOL_PATHS.id.photo },
       { label: 'Generator Transkrip TikTok', href: TOOL_PATHS.id.transcript },
+      { label: 'Unduh Foto Profil TikTok HD', href: TOOL_PATHS.id.avatar },
       { label: 'Studio Influencer AI', href: '/ai-influencer-studio' },
     ],
   },
@@ -131,6 +132,7 @@ export const id: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'Pengunduh Video TikTok', href: TOOL_PATHS.id.video },
       { label: 'Generator Transkrip TikTok', href: TOOL_PATHS.id.transcript },
+      { label: 'Unduh Foto Profil TikTok HD', href: TOOL_PATHS.id.avatar },
       { label: 'Studio Influencer AI', href: '/ai-influencer-studio' },
     ],
   },
@@ -162,6 +164,61 @@ export const id: Record<ToolKind, ToolPageContent> = {
     related: [
       { label: 'Pengunduh Video TikTok', href: TOOL_PATHS.id.video },
       { label: 'Pengunduh Foto TikTok', href: TOOL_PATHS.id.photo },
+      { label: 'Unduh Foto Profil TikTok HD', href: TOOL_PATHS.id.avatar },
+      { label: 'Studio Influencer AI', href: '/ai-influencer-studio' },
+    ],
+  },
+  avatar: {
+    path: TOOL_PATHS.id.avatar,
+    title: 'Unduh Foto Profil TikTok HD — Asli | OmniMux',
+    description:
+      'Masukkan @username publik, tautan profil, atau tautan pendek TikTok untuk melihat dan menyimpan foto profil persegi asli resolusi penuh.',
+    h1: 'Unduh Foto Profil TikTok',
+    subtitle:
+      'Masukkan @username publik, tautan profil, atau tautan pendek untuk menyimpan avatar asli HD',
+    stepsTitle: 'Simpan foto profil TikTok dalam 3 langkah',
+    steps: [
+      {
+        title: 'Salin username atau tautan',
+        body: 'Salin @username, URL profil, atau tautan pendek vm.tiktok.com dari akun kreator.',
+      },
+      {
+        title: 'Ambil avatar HD',
+        body: 'Tempel ke kotak di atas lalu klik Ambil avatar untuk memuat gambar persegi asli.',
+      },
+      {
+        title: 'Simpan gambar asli',
+        body: 'Perbesar pratinjau di browser lalu simpan file langsung ke perangkatmu.',
+      },
+    ],
+    faqTitle: 'Tanya Jawab',
+    faq: [
+      {
+        q: 'Apakah harus daftar atau pasang aplikasi?',
+        a: 'Tidak. Pencarian profil publik langsung berjalan di browser setelah pemeriksaan Cloudflare satu kali, dengan kuota harian bersama alat TikTok lain (reset 00:00 UTC).',
+      },
+      {
+        q: 'Apakah bisa mengunduh avatar akun privat?',
+        a: 'Tidak. Hanya profil TikTok publik yang dapat dicari. Akun privat, dihapus, atau dibatasi tidak didukung.',
+      },
+      {
+        q: 'Mengapa ukuran avatar terkadang lebih kecil dari 1080×1080?',
+        a: 'Alat mengembalikan file persegi asli terbesar yang diunggah pemilik akun. Gambar kecil tidak diperbesar paksa.',
+      },
+      {
+        q: 'Siapa pemilik hak cipta foto profil yang diunduh?',
+        a: 'Seluruh hak milik pemilik akun asli. Simpan hanya untuk penggunaan berizin atau referensi, dan jangan meniru atau mengkloning wajah tanpa izin.',
+      },
+      {
+        q: 'Apakah gambar atau tautan pencarian disimpan?',
+        a: 'Tidak ada file gambar yang disimpan. Metadata dasar di-cache maksimal 30 menit bersama hitungan harian untuk mencegah penyalahgunaan.',
+      },
+    ],
+    related: [
+      { label: 'Pengunduh Foto TikTok', href: TOOL_PATHS.id.photo },
+      { label: 'Pengunduh Video TikTok', href: TOOL_PATHS.id.video },
+      { label: 'Generator Transkrip TikTok', href: TOOL_PATHS.id.transcript },
+      { label: 'Semua Alat', href: '/id/tools' },
       { label: 'Studio Influencer AI', href: '/ai-influencer-studio' },
     ],
   },
