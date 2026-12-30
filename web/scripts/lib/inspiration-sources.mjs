@@ -788,6 +788,20 @@ export function attachAspectRatios(byKey, ratios) {
 }
 
 /**
+ * Canonical ASCII slugs for Chinese category labels emitted by upstream Muse
+ * feeds. Keeping `category` and `styles` in a single-language slug vocabulary
+ * prevents `preferredFacetLabels` on L1 from misreading a mixed list as
+ * bilingual duplicate pairs and hiding every ASCII chip.
+ */
+const MUSE_CATEGORY_SLUGS = {
+  '动作-武打': 'martial-arts-action',
+  '对话-音效': 'dialogue-audio',
+  其他案例: 'other-showcases',
+  '角色-一致性': 'character-consistency',
+  '电影-剧情': 'cinematic-drama',
+}
+
+/**
  * Shape one normalized `muse-video-2-prompt-library/data/items.jsonl` row into
  * a catalog `PromptItem` for a `muse` section.
  */
@@ -797,7 +811,8 @@ export function fromMuse(raw, section, limits = CATALOG_LIMITS) {
   const sourceUrl = isHttpUrl(raw.sourceUrl) ? raw.sourceUrl : ''
   const posterUrl = isHttpUrl(raw.posterUrl) ? raw.posterUrl : ''
   const videoUrl = isHttpUrl(raw.videoUrl) ? raw.videoUrl : ''
-  const category = String(raw.category || 'showcase')
+  const rawCategory = String(raw.category || '').trim() || 'showcase'
+  const category = MUSE_CATEGORY_SLUGS[rawCategory] ?? rawCategory
   const derivedFields = []
   let authorName = truncate(raw.authorName, 60)
   if (!authorName) {
@@ -809,7 +824,7 @@ export function fromMuse(raw, section, limits = CATALOG_LIMITS) {
       authorName = 'Unknown'
     }
   }
-  let publishedAt = String(raw.publishedAt || '').slice(0, 19)
+  let publishedAt = String(raw.publishedAt || '').trim().slice(0, 19)
   if (!publishedAt) {
     const derived = derivePublishedAt(sourceUrl)
     if (derived) {
@@ -817,6 +832,18 @@ export function fromMuse(raw, section, limits = CATALOG_LIMITS) {
       derivedFields.push('publishedAt')
     }
   }
+  const CJK_RE = /[\u3400-\u9fff]/u
+  const tags = Array.isArray(raw.tags)
+    ? shapeList(
+        raw.tags.filter(
+          (tag) =>
+            typeof tag === 'string' &&
+            tag.trim().length > 0 &&
+            !CJK_RE.test(tag)
+        ),
+        limits.tags
+      )
+    : []
 
   return {
     id,
@@ -837,8 +864,8 @@ export function fromMuse(raw, section, limits = CATALOG_LIMITS) {
     prompt: shapeBody(raw.prompt, limits.prompt),
     category,
     useCases: [],
-    styles: category ? [category] : [],
-    tags: shapeList(raw.tags, limits.tags),
+    styles: category && !CJK_RE.test(category) ? [category] : [],
+    tags,
     previewImageUrl: posterUrl,
     previewVideoUrl: videoUrl,
     posterUrl,

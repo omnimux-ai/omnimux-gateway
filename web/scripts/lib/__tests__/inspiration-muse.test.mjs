@@ -91,11 +91,11 @@ describe('fromMuse', () => {
     expect(item.derivedFields).toEqual([])
   })
 
-  it('derives authorName and publishedAt from X status URL when omitted', () => {
+  it('derives authorName and publishedAt from X status URL when omitted or whitespace', () => {
     const item = fromMuse(
       rawRow({
         authorName: '',
-        publishedAt: '',
+        publishedAt: '   ',
         sourceUrl: 'https://x.com/jack/status/20',
       }),
       SECTION,
@@ -105,6 +105,29 @@ describe('fromMuse', () => {
     expect(item.authorName).toBe('jack')
     expect(item.publishedAt).toBe('2010-11-04T01:42:54')
     expect(item.derivedFields).toEqual(['authorName', 'publishedAt'])
+  })
+
+  it('normalizes Chinese Muse categories to canonical ASCII slugs and drops non-string or CJK tags', () => {
+    const item = fromMuse(
+      rawRow({
+        category: '动作-武打',
+        tags: ['action', 42, '', 'Muse Video 2.0 示例', 'martial-arts'],
+      }),
+      SECTION,
+      CATALOG_LIMITS
+    )
+
+    expect(item.category).toBe('martial-arts-action')
+    expect(item.styles).toEqual(['martial-arts-action'])
+    expect(item.tags).toEqual(['action', 'martial-arts'])
+
+    const dialogue = fromMuse(rawRow({ category: '对话-音效' }), SECTION, CATALOG_LIMITS)
+    expect(dialogue.category).toBe('dialogue-audio')
+    expect(dialogue.styles).toEqual(['dialogue-audio'])
+
+    const unmapped = fromMuse(rawRow({ category: '未知分类' }), SECTION, CATALOG_LIMITS)
+    expect(unmapped.category).toBe('未知分类')
+    expect(unmapped.styles).toEqual([])
   })
 })
 
@@ -131,7 +154,7 @@ describe('collectMuse', () => {
     expect(dropped.unparsable).toBe(1)
   })
 
-  it('returns an empty bucket when the optional feed file does not exist', async () => {
+  it('returns an empty bucket when the optional feed file does not exist and throws when required', async () => {
     const { wanted, scanned, modelled } = await collectMuse({
       file: '/nonexistent/muse-video-2/items.jsonl',
     })
@@ -139,5 +162,12 @@ describe('collectMuse', () => {
     expect(scanned).toBe(0)
     expect(modelled).toBe(0)
     expect(wanted.get('muse-video-2').items).toEqual([])
+
+    await expect(
+      collectMuse({
+        file: '/nonexistent/muse-video-2/items.jsonl',
+        required: true,
+      })
+    ).rejects.toThrow()
   })
 })

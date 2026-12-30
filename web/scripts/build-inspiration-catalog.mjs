@@ -1109,9 +1109,8 @@ async function main() {
   const skillryFile = path.resolve(
     readFlag(argv, 'skillry-file') ?? SKILLRY_VIDEOS_FILE
   )
-  const museFile = path.resolve(
-    readFlag(argv, 'muse-file') ?? MUSE_VIDEO_2_ITEMS_FILE
-  )
+  const explicitMuseFile = readFlag(argv, 'muse-file')
+  const museFile = path.resolve(explicitMuseFile ?? MUSE_VIDEO_2_ITEMS_FILE)
 
   log(`catalog output: ${outDir}`)
   log(`generatedAt:    ${generatedAt}`)
@@ -1178,7 +1177,11 @@ async function main() {
   })
   const loomi = await collectLoomi(datasetDir, loomiZones, log)
   const skillry = await collectSkillry({ file: skillryFile })
-  const muse = await collectMuse({ file: museFile, limits: CATALOG_LIMITS })
+  const muse = await collectMuse({
+    file: museFile,
+    limits: CATALOG_LIMITS,
+    required: explicitMuseFile !== undefined,
+  })
 
   // How much of the Loomi poster set the (possibly still growing) ratio map
   // actually covers — the number that decides whether a re-run is worth it.
