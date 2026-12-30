@@ -47,6 +47,7 @@ export const es: LandingCopy = {
       photo: 'Descargar fotos de TikTok',
       transcript: 'Transcripción de TikTok',
       avatar: 'Foto de perfil de TikTok HD',
+      safeZone: 'Zona segura TikTok',
       aiImageGenerator: 'Generador de imágenes IA',
       virtualTryOn: 'Probador virtual IA',
       aiInfluencer: 'Influencer IA',

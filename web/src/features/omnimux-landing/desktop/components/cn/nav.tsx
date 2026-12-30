@@ -126,6 +126,11 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
           icon: 'user' as IconName,
         },
         {
+          href: STANDALONE_TOOL_PATHS[toolLocale].safeZone,
+          label: toolsMenu.safeZone,
+          icon: 'crop' as IconName,
+        },
+        {
           href: STANDALONE_TOOL_PATHS[toolLocale].aiImageGenerator,
           label: toolsMenu.aiImageGenerator,
           icon: 'img' as IconName,

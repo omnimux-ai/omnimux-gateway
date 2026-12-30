@@ -277,6 +277,7 @@ export interface LandingCopy {
       photo: string
       transcript: string
       avatar: string
+      safeZone: string
       aiImageGenerator: string
       virtualTryOn: string
       aiInfluencer: string

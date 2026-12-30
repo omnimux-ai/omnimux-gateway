@@ -136,11 +136,11 @@ describe('public page metadata', () => {
     expect(urls).toEqual(
       Object.keys(fullManifest.pages).map((path) => `${brand.siteUrl}${path}`)
     )
-    expect(urls).toHaveLength(79)
+    expect(urls).toHaveLength(85)
     expect(sitemap).not.toContain('/influencer')
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod>/g),
-    ]).toHaveLength(79)
+    ]).toHaveLength(85)
     expect([
       ...sitemap.matchAll(/<lastmod>2026-11-10<\/lastmod><\/url>/g),
     ]).toHaveLength(13)
@@ -148,11 +148,11 @@ describe('public page metadata', () => {
     const urlBlocks = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
       (match) => match[1]
     )
-    expect(urlBlocks).toHaveLength(79)
+    expect(urlBlocks).toHaveLength(85)
     const multiLocaleBlocks = urlBlocks.filter((block) =>
       block.includes('<xhtml:link')
     )
-    expect(multiLocaleBlocks).toHaveLength(66)
+    expect(multiLocaleBlocks).toHaveLength(72)
     for (const block of multiLocaleBlocks) {
       const hreflangs = [
         ...block.matchAll(
@@ -408,6 +408,12 @@ describe('public page metadata', () => {
       '/ja/tools/virtual-try-on',
       '/es/tools/virtual-try-on',
       '/id/tools/virtual-try-on',
+      '/tools/tiktok-safe-zone-checker',
+      '/zh/tools/tiktok-safe-zone-checker',
+      '/zh-tw/tools/tiktok-safe-zone-checker',
+      '/ja/tools/tiktok-safe-zone-checker',
+      '/es/tools/tiktok-safe-zone-checker',
+      '/id/tools/tiktok-safe-zone-checker',
       '/mcp',
       '/zh/mcp',
       '/zh-tw/mcp',
@@ -444,7 +450,7 @@ describe('public page metadata', () => {
       expect(page.summary).not.toMatch(/\bhidden\b|display:\s*none/)
       expect(page.summary).not.toContain('undefined')
     }
-    expect(titles.size).toBe(76)
+    expect(titles.size).toBe(82)
     expect(manifest.pages['/about'].summary).toContain(PRODUCT_DESCRIPTION)
     expect(manifest.pages['/about'].summary).not.toContain(
       'Put your character in any trend'
@@ -521,6 +527,14 @@ describe('public page metadata', () => {
         ja: '/ja/tools/tiktok-profile-picture-downloader',
         es: '/es/tools/tiktok-profile-picture-downloader',
         id: '/id/tools/tiktok-profile-picture-downloader',
+      },
+      safeZone: {
+        en: '/tools/tiktok-safe-zone-checker',
+        'zh-Hans': '/zh/tools/tiktok-safe-zone-checker',
+        'zh-Hant': '/zh-tw/tools/tiktok-safe-zone-checker',
+        ja: '/ja/tools/tiktok-safe-zone-checker',
+        es: '/es/tools/tiktok-safe-zone-checker',
+        id: '/id/tools/tiktok-safe-zone-checker',
       },
     }
     const expectedOgLocale: Record<string, string> = {

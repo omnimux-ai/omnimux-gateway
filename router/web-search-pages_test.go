@@ -37,6 +37,7 @@ func searchPageTestManifest(t *testing.T) []byte {
 		"/tools/synthetic-performer-tagger": "Amazon AI Disclosure Tagger", "/zh/tools/synthetic-performer-tagger": "Amazon AI 人像合规标记", "/zh-tw/tools/synthetic-performer-tagger": "Amazon AI 人像合規標記", "/ja/tools/synthetic-performer-tagger": "Amazon AI 人物開示タグ", "/es/tools/synthetic-performer-tagger": "Etiquetador IA Amazon", "/id/tools/synthetic-performer-tagger": "Penanda Kepatuhan AI Amazon",
 		"/tools/ai-image-generator": "AI Image Generator", "/zh/tools/ai-image-generator": "AI 图片生成器", "/zh-tw/tools/ai-image-generator": "AI 圖片生成器", "/ja/tools/ai-image-generator": "AI 画像生成ツール", "/es/tools/ai-image-generator": "Generador de Imágenes IA", "/id/tools/ai-image-generator": "Generator Gambar AI",
 		"/tools/virtual-try-on": "Virtual Try-On AI", "/zh/tools/virtual-try-on": "AI 虚拟试穿", "/zh-tw/tools/virtual-try-on": "AI 虛擬試穿", "/ja/tools/virtual-try-on": "AI バーチャル試着", "/es/tools/virtual-try-on": "Probador Virtual IA", "/id/tools/virtual-try-on": "Coba Pakaian AI",
+		"/tools/tiktok-safe-zone-checker": "TikTok Safe Zone Checker", "/zh/tools/tiktok-safe-zone-checker": "TikTok 安全区检测", "/zh-tw/tools/tiktok-safe-zone-checker": "TikTok 安全區檢測", "/ja/tools/tiktok-safe-zone-checker": "TikTok セーフゾーン確認", "/es/tools/tiktok-safe-zone-checker": "Comprobador de Zona Segura TikTok", "/id/tools/tiktok-safe-zone-checker": "Cek Zona Aman TikTok",
 		"/tools/tiktok-video-downloader": "TikTok Video Downloader", "/tools/tiktok-photo-downloader": "TikTok Photo Downloader", "/tools/tiktok-transcript-generator": "TikTok Transcript Generator", "/tools/tiktok-profile-picture-downloader": "TikTok Profile Picture Downloader",
 		"/zh/tools/tiktok-video-downloader": "TikTok 视频下载", "/zh/tools/tiktok-photo-downloader": "TikTok 图文下载", "/zh/tools/tiktok-transcript-generator": "TikTok 字幕提取", "/zh/tools/tiktok-profile-picture-downloader": "TikTok 高清头像下载",
 		"/zh-tw/tools/tiktok-video-downloader": "TikTok 影片下載", "/zh-tw/tools/tiktok-photo-downloader": "TikTok 圖文下載", "/zh-tw/tools/tiktok-transcript-generator": "TikTok 逐字稿工具", "/zh-tw/tools/tiktok-profile-picture-downloader": "TikTok 高畫質頭像下載",
@@ -422,8 +423,10 @@ func TestWebSearchPagesSetChineseRootLanguageForZhPaths(t *testing.T) {
 	for path, lang := range map[string]string{
 		"/tools/tiktok-video-downloader":           "en",
 		"/tools/tiktok-transcript-generator":       "en",
+		"/tools/tiktok-safe-zone-checker":          "en",
 		"/zh/tools/tiktok-video-downloader":        "zh-Hans",
 		"/zh/tools/tiktok-transcript-generator":    "zh-Hans",
+		"/zh/tools/tiktok-safe-zone-checker":       "zh-Hans",
 		"/zh-tw/tools/tiktok-video-downloader":     "zh-Hant",
 		"/zh-tw/tools/tiktok-photo-downloader":     "zh-Hant",
 		"/zh-tw/tools/tiktok-transcript-generator": "zh-Hant",

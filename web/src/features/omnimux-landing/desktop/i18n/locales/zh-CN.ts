@@ -44,6 +44,7 @@ export const zhCN: LandingCopy = {
       photo: 'TikTok 图文下载',
       transcript: 'TikTok 字幕提取',
       avatar: 'TikTok 头像下载',
+      safeZone: 'TikTok 安全区检测',
       aiImageGenerator: 'AI 图片生成',
       virtualTryOn: 'AI 虚拟试穿',
       aiInfluencer: 'AI 网红',
