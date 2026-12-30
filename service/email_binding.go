@@ -30,6 +30,109 @@ type EmailBindingData struct {
 	NotificationWarning bool   `json:"notification_warning"`
 }
 
+// builtInDisposableEmailDomains lists well-known public disposable email
+// services rejected when DisposableEmailBlockEnabled is true. Keep test
+// placeholders (example.com, example.org, test.com) and corporate domains out.
+var builtInDisposableEmailDomains = map[string]struct{}{
+	"guerrillamail.com":      {},
+	"guerrillamail.org":      {},
+	"guerrillamail.net":      {},
+	"guerrillamail.de":       {},
+	"guerrillamail.biz":      {},
+	"guerrillamail.info":     {},
+	"guerrillamailblock.com": {},
+	"sharklasers.com":        {},
+	"grr.la":                 {},
+	"pokemail.net":           {},
+	"spam4.me":               {},
+	"mailto.plus":            {},
+	"fexpost.com":            {},
+	"fexbox.org":             {},
+	"mailinator.com":         {},
+	"yopmail.com":            {},
+	"yopmail.fr":             {},
+	"yomail.info":            {},
+	"temp-mail.org":          {},
+	"tempmail.com":           {},
+	"tempmail.net":           {},
+	"10minutemail.com":       {},
+	"10minutemail.net":       {},
+	"dispostable.com":        {},
+	"trashmail.com":          {},
+	"trashmail.me":           {},
+	"mohmal.com":             {},
+	"getnada.com":            {},
+	"emailondeck.com":        {},
+	"throwawaymail.com":      {},
+	"maildrop.cc":            {},
+	"fakeinbox.com":          {},
+	"getairmail.com":         {},
+	"mintemail.com":          {},
+	"mytemp.email":           {},
+	"tempail.com":            {},
+	"burnermail.io":          {},
+	"mailnesia.com":          {},
+	"harakirimail.com":       {},
+	"crazymailing.com":       {},
+	"tempr.email":            {},
+	"discard.email":          {},
+	"spamgourmet.com":        {},
+	"moakt.com":              {},
+	"mail.tm":                {},
+	"mail.gw":                {},
+	"snapmail.cc":            {},
+	"linshiyouxiang.net":     {},
+	"chacuo.net":             {},
+	"bccto.me":               {},
+}
+
+type emailPolicySnapshot struct {
+	restrictionEnabled bool
+	aliasRestriction   bool
+	disposableBlock    bool
+	whitelist          []string
+	blacklist          []string
+}
+
+func currentEmailPolicySnapshot() emailPolicySnapshot {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return emailPolicySnapshot{
+		restrictionEnabled: common.EmailDomainRestrictionEnabled,
+		aliasRestriction:   common.EmailAliasRestrictionEnabled,
+		disposableBlock:    common.DisposableEmailBlockEnabled,
+		whitelist:          common.EmailDomainWhitelist,
+		blacklist:          common.EmailDomainBlacklist,
+	}
+}
+
+func isBlockedEmailDomain(domain string, policy emailPolicySnapshot) bool {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	for _, raw := range policy.blacklist {
+		entry := strings.ToLower(strings.TrimSpace(raw))
+		if entry != "" && (domain == entry || strings.HasSuffix(domain, "."+entry)) {
+			return true
+		}
+	}
+	if !policy.disposableBlock {
+		return false
+	}
+	if policy.restrictionEnabled && slices.Contains(policy.whitelist, domain) {
+		return false
+	}
+	current := domain
+	for {
+		if _, blocked := builtInDisposableEmailDomains[current]; blocked {
+			return true
+		}
+		_, rest, ok := strings.Cut(current, ".")
+		if !ok {
+			return false
+		}
+		current = rest
+	}
+}
+
 // ValidateAccountEmail is shared with registration mail delivery so binding
 // cannot bypass the site's existing domain, alias and address-length rules.
 func ValidateAccountEmail(email string) (string, error) {
@@ -41,13 +144,18 @@ func ValidateAccountEmail(email string) (string, error) {
 	if len(parts) != 2 {
 		return "", ErrAccountEmailInvalid
 	}
-	if common.EmailDomainRestrictionEnabled {
-		allowed := slices.Contains(common.EmailDomainWhitelist, parts[1])
+	policy := currentEmailPolicySnapshot()
+	domain := parts[1]
+	if isBlockedEmailDomain(domain, policy) {
+		return "", ErrAccountEmailRestricted
+	}
+	if policy.restrictionEnabled {
+		allowed := slices.Contains(policy.whitelist, domain)
 		if !allowed {
 			return "", ErrAccountEmailRestricted
 		}
 	}
-	if common.EmailAliasRestrictionEnabled && strings.ContainsAny(parts[0], "+.") {
+	if policy.aliasRestriction && strings.ContainsAny(parts[0], "+.") {
 		return "", ErrAccountEmailRestricted
 	}
 	return email, nil

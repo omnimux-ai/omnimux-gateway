@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/pkg/analytics"
@@ -1749,4 +1750,189 @@ func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 			assert.Equal(t, tc.want, stored.InviterId, "login must not reassign the inviter")
 		})
 	}
+}
+
+func TestAntiAbuseEmailBlocklistLoginThrottleAndTwoStepRegister(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.UserAuthIdentity{}, &model.Log{}, &model.AuditLog{}, &model.Token{}, &model.UserSession{}, &model.UserAccessToken{}, &model.TwoFA{}, &model.PasskeyCredential{}, &model.AuthFlow{}, &model.ExternalIdentityClaim{}, &model.Option{})
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+	oldRedis := common.RedisEnabled
+	oldReg, oldPwdReg, oldPwdLogin := common.RegisterEnabled, common.PasswordRegisterEnabled, common.PasswordLoginEnabled
+	oldEmailVerify, oldTurnstile := common.EmailVerificationEnabled, common.TurnstileCheckEnabled
+	oldDomainRestrict, oldDomainWhitelist := common.EmailDomainRestrictionEnabled, common.EmailDomainWhitelist
+	oldDisposableBlock, oldDomainBlacklist := common.DisposableEmailBlockEnabled, common.EmailDomainBlacklist
+	oldGenTok := constant.GenerateDefaultToken
+	oldOptionMap := common.OptionMap
+	model.DB, model.LOG_DB = db, db
+	common.OptionMap = make(map[string]string)
+	common.SetDatabaseTypes(dialect, dialect)
+	common.RedisEnabled = false
+	common.RegisterEnabled, common.PasswordRegisterEnabled, common.PasswordLoginEnabled = true, true, true
+	common.EmailDomainRestrictionEnabled = false
+	common.DisposableEmailBlockEnabled = true
+	common.EmailDomainBlacklist = nil
+	constant.GenerateDefaultToken = false
+	middleware.ResetLoginFailureState()
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.OptionMap = oldOptionMap
+		common.SetDatabaseTypes(oldMain, oldLog)
+		common.RedisEnabled = oldRedis
+		common.RegisterEnabled, common.PasswordRegisterEnabled, common.PasswordLoginEnabled = oldReg, oldPwdReg, oldPwdLogin
+		common.EmailVerificationEnabled, common.TurnstileCheckEnabled = oldEmailVerify, oldTurnstile
+		common.EmailDomainRestrictionEnabled, common.EmailDomainWhitelist = oldDomainRestrict, oldDomainWhitelist
+		common.DisposableEmailBlockEnabled, common.EmailDomainBlacklist = oldDisposableBlock, oldDomainBlacklist
+		constant.GenerateDefaultToken = oldGenTok
+		middleware.ResetLoginFailureState()
+	})
+
+	t.Run("disposable and blacklisted email domains are rejected on verification and register", func(t *testing.T) {
+		common.EmailVerificationEnabled = false
+		common.TurnstileCheckEnabled = false
+		for i, tc := range []struct {
+			name      string
+			email     string
+			blacklist []string
+			blockOn   bool
+			wantOK    bool
+		}{
+			{"builtin exact", "bot@guerrillamailblock.com", nil, true, false},
+			{"builtin subdomain", "bot@sub.mailto.plus", nil, true, false},
+			{"custom blacklist exact", "bot@temp-custom.test", []string{"temp-custom.test"}, true, false},
+			{"custom blacklist subdomain", "bot@a.b.temp-custom.test", []string{"TEMP-CUSTOM.TEST"}, false, false},
+			{"corporate allowed", "alice@company.example", nil, true, true},
+			{"builtin toggle off allows builtin", "dev@mailinator.com", nil, false, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				common.DisposableEmailBlockEnabled = tc.blockOn
+				common.EmailDomainBlacklist = tc.blacklist
+
+				wVerify := httptest.NewRecorder()
+				cVerify, _ := gin.CreateTestContext(wVerify)
+				cVerify.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+url.QueryEscape(tc.email), nil)
+				SendEmailVerification(cVerify)
+				if tc.wantOK {
+					assert.NotContains(t, wVerify.Body.String(), "not allowed by the administrator")
+				} else {
+					assert.Contains(t, wVerify.Body.String(), "not allowed by the administrator")
+				}
+
+				body, err := common.Marshal(map[string]string{
+					"username": fmt.Sprintf("u%d", i+1),
+					"password": "StrongPassword123!",
+					"email":    tc.email,
+				})
+				require.NoError(t, err)
+				wReg := httptest.NewRecorder()
+				cReg, _ := gin.CreateTestContext(wReg)
+				cReg.Request = httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(string(body)))
+				cReg.Request.Header.Set("Content-Type", "application/json")
+				Register(cReg)
+				if tc.wantOK {
+					assert.Contains(t, wReg.Body.String(), `"success":true`)
+				} else {
+					assert.Contains(t, wReg.Body.String(), "not allowed by the administrator")
+				}
+			})
+		}
+		common.DisposableEmailBlockEnabled = true
+		common.EmailDomainBlacklist = nil
+	})
+
+	t.Run("two-step email register works with turnstile enabled and rejects invalid otp", func(t *testing.T) {
+		common.EmailVerificationEnabled = true
+		common.TurnstileCheckEnabled = true
+		r := gin.New()
+		r.POST("/api/user/register", middleware.TurnstileCheckForRegister(), Register)
+
+		postReg := func(code string) *httptest.ResponseRecorder {
+			body, err := common.Marshal(map[string]string{
+				"username":          "twostepuser",
+				"password":          "StrongPassword123!",
+				"email":             "realuser@company.example",
+				"verification_code": code,
+			})
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(string(body)))
+			req.Header.Set("Content-Type", "application/json")
+			r.ServeHTTP(w, req)
+			return w
+		}
+
+		common.RegisterVerificationCodeWithKey("realuser@company.example", "654321", common.EmailVerificationPurpose)
+		assert.Contains(t, postReg("000000").Body.String(), "Verification code is incorrect")
+		assert.Contains(t, postReg("654321").Body.String(), `"success":true`)
+		// Replaying the consumed OTP fails.
+		assert.Contains(t, postReg("654321").Body.String(), "Verification code is incorrect")
+	})
+
+	t.Run("login throttles repeated failures per account including unknown users and resets on success", func(t *testing.T) {
+		common.TurnstileCheckEnabled = false
+		middleware.ResetLoginFailureState()
+		hash, err := common.Password2Hash("CorrectPass123!")
+		require.NoError(t, err)
+		require.NoError(t, db.Create(&model.User{
+			Username: "victim_user",
+			Email:    "victim@company.example",
+			Password: hash,
+			Role:     common.RoleCommonUser,
+			Status:   common.UserStatusEnabled,
+		}).Error)
+
+		postLogin := func(username, password string) *httptest.ResponseRecorder {
+			body, err := common.Marshal(map[string]string{"username": username, "password": password})
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/user/login", strings.NewReader(string(body)))
+			c.Request.Header.Set("Content-Type", "application/json")
+			Login(c)
+			return w
+		}
+
+		// Non-existent account is throttled identically to prevent enumeration.
+		for range middleware.LoginFailureMaxAttempts {
+			w := postLogin("nobody@company.example", "WrongPass!")
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Body.String(), "Username or password is incorrect")
+		}
+		wUnknownBlocked := postLogin("nobody@company.example", "WrongPass!")
+		assert.Equal(t, http.StatusTooManyRequests, wUnknownBlocked.Code)
+		assert.NotEmpty(t, wUnknownBlocked.Header().Get("Retry-After"))
+		assert.Contains(t, wUnknownBlocked.Body.String(), "Too many failed login attempts")
+
+		// Existing account resets failures after valid login.
+		for range middleware.LoginFailureMaxAttempts - 1 {
+			assert.Equal(t, http.StatusOK, postLogin("victim_user", "WrongPass!").Code)
+		}
+		wOK := postLogin("victim_user", "CorrectPass123!")
+		assert.Equal(t, http.StatusOK, wOK.Code)
+		assert.Contains(t, wOK.Body.String(), `"success":true`)
+		// Counter was cleared, so another wrong password returns generic error instead of 429.
+		wAfterReset := postLogin("victim_user", "WrongPass!")
+		assert.Equal(t, http.StatusOK, wAfterReset.Code)
+		assert.Contains(t, wAfterReset.Body.String(), "Username or password is incorrect")
+	})
+
+	t.Run("EmailDomainBlacklist option trims and lowercases entries", func(t *testing.T) {
+		require.NoError(t, model.UpdateOption("EmailDomainBlacklist", " Foo.Test , , BAR.test "))
+		assert.Equal(t, []string{"foo.test", "bar.test"}, common.EmailDomainBlacklist)
+		_, err := service.ValidateAccountEmail("x@sub.foo.test")
+		assert.ErrorIs(t, err, service.ErrAccountEmailRestricted)
+		// Suffix lookalike must not false-positive.
+		_, err = service.ValidateAccountEmail("x@evilmailto.plus")
+		assert.NoError(t, err)
+		// Whitelist exempts built-in disposable list, but explicit blacklist still overrides whitelist.
+		common.EmailDomainRestrictionEnabled = true
+		common.EmailDomainWhitelist = []string{"mailinator.com", "foo.test"}
+		_, err = service.ValidateAccountEmail("x@mailinator.com")
+		assert.NoError(t, err)
+		_, err = service.ValidateAccountEmail("x@foo.test")
+		assert.ErrorIs(t, err, service.ErrAccountEmailRestricted)
+		common.EmailDomainRestrictionEnabled = false
+		require.NoError(t, model.UpdateOption("DisposableEmailBlockEnabled", "false"))
+		assert.False(t, common.DisposableEmailBlockEnabled)
+	})
 }

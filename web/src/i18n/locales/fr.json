@@ -8438,6 +8438,7 @@
     "Tokens_usage": "Jetons",
     "Tokens-only mode will show raw quota values regardless of this toggle.": "Le mode Tokens uniquement affichera les valeurs de quota brutes indépendamment de ce basculement.",
     "Too many active login sessions. On a device where you are already signed in, open Login sessions and use “Sign out other sessions” to revoke them. If you cannot access a signed-in device, reset your password to sign out all sessions.": "Le nombre maximal de sessions de connexion actives est atteint. Sur un appareil déjà connecté, ouvrez « Sessions de connexion » et utilisez « Déconnecter les autres sessions » pour les révoquer. Si vous n’avez accès à aucun appareil connecté, réinitialisez votre mot de passe pour fermer toutes les sessions.",
+    "Too many failed login attempts, please try again later": "Trop de tentatives de connexion échouées, veuillez réessayer plus tard",
     "Too many files. Some were not added.": "Trop de fichiers. Certains n'ont pas été ajoutés.",
     "Too many incorrect codes. Start email verification again.": "Trop de codes incorrects. Recommencez la vérification de l’adresse e-mail.",
     "Too many items in batch request, maximum is {{max}}": "Trop d'éléments dans la requête groupée, le maximum est {{max}}",

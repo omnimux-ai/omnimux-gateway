@@ -77,6 +77,8 @@ var RegisterEnabled = true
 
 var EmailDomainRestrictionEnabled = false // 是否启用邮箱域名限制
 var EmailAliasRestrictionEnabled = false  // 是否启用邮箱别名限制
+var DisposableEmailBlockEnabled = true    // 是否拦截常见一次性临时邮箱域名
+var EmailDomainBlacklist = []string{}     // 管理员自定义邮箱域名黑名单
 var EmailDomainWhitelist = []string{
 	"gmail.com",
 	"163.com",
