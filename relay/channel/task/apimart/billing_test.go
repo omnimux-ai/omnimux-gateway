@@ -609,12 +609,13 @@ func TestSeedance26AndFlashBillingTiersAndUsageFacts(t *testing.T) {
 
 	rFlash1080, err := estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "1080p"})
 	require.NoError(t, err)
-	assert.InDelta(t, 0.304/0.152, rFlash1080["tier"], 1e-9)
+	assert.InDelta(t, 0.16326/0.08122, rFlash1080["tier"], 1e-9)
 
 	_, err = estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "4k"})
 	require.Error(t, err)
-	_, err = estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "480p"})
-	require.Error(t, err)
+	rFlash480, err := estimateVideoBilling("seedance-2-6-flash", map[string]any{"duration": 5, "resolution": "480p"})
+	require.NoError(t, err)
+	assert.InDelta(t, 0.03994/0.08122, rFlash480["tier"], 1e-9)
 
 	facts26, err := extractVideoUsageFacts("seedance-2-6", "seedance-2.6-reference-to-video", map[string]any{"duration": 5, "resolution": "4k", "video_urls": []any{"https://cdn.example.com/v.mp4"}}, 5)
 	require.NoError(t, err)
@@ -622,7 +623,54 @@ func TestSeedance26AndFlashBillingTiersAndUsageFacts(t *testing.T) {
 
 	factsFlash, err := extractVideoUsageFacts("seedance-2-6-flash", "seedance-2.6-flash-text-to-video", map[string]any{"duration": 5, "resolution": "1080p"}, 5)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"seconds": 5.0, "resolution": "1080p", "input_media": "none"}, factsFlash)
+	assert.Equal(t, map[string]any{"seconds": 5.0, "resolution": "1080p", "input_media": "none", "stage": "estimate", "credits": float64(0)}, factsFlash)
+
+	factsFlash480, err := extractVideoUsageFacts("seedance-2-6-flash", "seedance-2-6-flash", map[string]any{"duration": 4, "resolution": "480p"}, 4)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 4.0, "resolution": "480p", "input_media": "none", "stage": "estimate", "credits": float64(0)}, factsFlash480)
+
+	factsFlashVideoRef, err := extractVideoUsageFacts("seedance-2-6-flash", "seedance-2-6-flash", map[string]any{"duration": 4, "resolution": "480p", "video_urls": []any{"https://cdn.example.com/in.mp4"}}, 4)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": 4.0, "resolution": "480p", "input_media": "with_input", "stage": "estimate", "credits": float64(0)}, factsFlashVideoRef)
+
+	rEditHold, autoEditHold, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "seedance-2-6-flash", "seedance-2-6-flash", map[string]any{
+		"operation":  opVideoEdit,
+		"resolution": "480p",
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.NoError(t, err)
+	assert.True(t, autoEditHold)
+	assert.Equal(t, map[string]float64{"seconds": 30}, rEditHold)
+
+	rRefHold, autoRefHold, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "seedance-2-6-flash", "seedance-2-6-flash", map[string]any{
+		"duration":   4,
+		"resolution": "480p",
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.NoError(t, err)
+	assert.True(t, autoRefHold)
+	assert.Equal(t, map[string]float64{"seconds": 4}, rRefHold)
+
+	rPlain, autoPlain, err := estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "seedance-2-6-flash", "seedance-2-6-flash", map[string]any{
+		"duration":   4,
+		"resolution": "480p",
+		"image_urls": []any{"https://cdn.example.com/img.png"},
+	})
+	require.NoError(t, err)
+	assert.False(t, autoPlain)
+	assert.Equal(t, map[string]float64{"seconds": 4}, rPlain)
+
+	r480Preset, err := estimateVideoBillingWithRateModel("seedance-2-6-flash", "seedance-2-6-flash", map[string]any{"duration": 4, "resolution": "480p"})
+	require.NoError(t, err)
+	assert.InDelta(t, 0.03994/0.08122, r480Preset["tier"], 1e-9)
+
+	r480InPreset, err := estimateVideoBillingWithRateModel("seedance-2-6-flash", "seedance-2-6-flash", map[string]any{
+		"duration":   4,
+		"resolution": "480p",
+		"video_urls": []any{"https://cdn.example.com/src.mp4"},
+	})
+	require.NoError(t, err)
+	assert.InDelta(t, 0.02458/0.08122, r480InPreset["tier"], 1e-9)
 
 	_, err = extractVideoUsageFacts("seedance-2-6", "seedance-2-6", map[string]any{"resolution": "480p"}, 5)
 	require.Error(t, err)

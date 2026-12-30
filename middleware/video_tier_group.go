@@ -40,6 +40,7 @@ var videoTierGroups = map[string]map[string]string{
 		"720p": "seedance-2-5-flash-720p",
 	},
 	"seedance-2-6-flash": {
+		"480p":  "seedance-2-6-flash-480p",
 		"720p":  "seedance-2-6-flash-720p",
 		"1080p": "seedance-2-6-flash-1080p",
 	},

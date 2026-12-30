@@ -606,10 +606,10 @@ var videoOperationInputs = map[string]func(spec specFile) []Input{
 		return videoMultiRefInputs(spec)
 	},
 	operationVideoEdit: func(spec specFile) []Input {
-		return []Input{textPromptInput(), sourceVideoInput(spec)}
+		return []Input{textPromptInput(), sourceVideoInputWithMax(spec)}
 	},
 	operationVideoExtend: func(spec specFile) []Input {
-		return []Input{textPromptInput(), sourceVideoInput(spec)}
+		return []Input{textPromptInput(), sourceVideoInputWithMax(spec)}
 	},
 	operationDocumentToVideo: func(spec specFile) []Input {
 		return []Input{
@@ -1315,6 +1315,14 @@ func sourceVideoInput(spec specFile) Input {
 		input.AllowedMimes = canonical(limits.Formats)
 		input.MaxSizeMb = megabytes(limits.MaxBytesEach)
 		input.MaxDurationSec = limits.MaxSecondsEach
+	}
+	return input
+}
+
+func sourceVideoInputWithMax(spec specFile) Input {
+	input := sourceVideoInput(spec)
+	if limits := spec.ReferenceVideos; limits != nil && limits.Max != nil && *limits.Max > 1 {
+		input.Max = intPointer(*limits.Max)
 	}
 	return input
 }

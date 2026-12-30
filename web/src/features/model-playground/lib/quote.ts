@@ -70,6 +70,8 @@ const NATIVE_DEFAULT_TIER_BY_MODEL: Record<string, string> = {
   'seedance-2.5': '720p',
   'seedance-2-5-flash': '720p',
   'seedance-2.5-flash': '720p',
+  'seedance-2-6-flash': '720p',
+  'seedance-2.6-flash': '720p',
   'wan-3.0': '720p',
   'wan3.0': '720p',
 }
@@ -92,6 +94,52 @@ function parsePositiveNumber(raw: unknown): number | null {
   const numeric = Number(raw)
   if (!Number.isFinite(numeric) || numeric <= 0) return null
   return numeric
+}
+
+const VIDEO_ONLY_INPUT_MEDIA_MODELS = new Set([
+  'seedance-2-5-flash',
+  'seedance-2.5-flash',
+  'seedance-2-6',
+  'seedance-2.6',
+  'seedance-2-6-flash',
+  'seedance-2.6-flash',
+  'magi-2-5',
+  'magi-2.5',
+])
+
+const VIDEO_MEDIA_PARAM_KEYS = [
+  'video_urls',
+  'reference_videos',
+  'source_videos',
+] as const
+
+const SEEDANCE_26_FLASH_FLAT_ECONOMY_GROUPS = new Set([
+  'seedance-2-6-flash-480p',
+  'seedance-2-6-flash-720p',
+  'seedance-2-6-flash-1080p',
+  'inf-seedance-2-6-flash-720p',
+])
+
+function hasVideoReferenceMedia(
+  params: PlaygroundParams,
+  schema: PlaygroundParamSchema
+): boolean {
+  const candidateKeys = new Set<string>(VIDEO_MEDIA_PARAM_KEYS)
+  for (const control of schema.controls) {
+    if (
+      control.kind === 'media' &&
+      typeof control.accept === 'string' &&
+      control.accept.toLowerCase().includes('video/')
+    ) {
+      candidateKeys.add(control.key)
+    }
+  }
+  for (const key of candidateKeys) {
+    const value = params[key]
+    if (typeof value === 'string' && value.trim() !== '') return true
+    if (Array.isArray(value) && value.length > 0) return true
+  }
+  return false
 }
 
 function hasReferenceMedia(
@@ -308,7 +356,26 @@ function buildUsageFacts(
     }
 
     if (field === 'input_media') {
-      facts[field] = hasReferenceMedia(params, schema) ? 'with_input' : 'none'
+      const normalizedName = modelName.trim().toLowerCase()
+      if (
+        (normalizedName === 'seedance-2-6-flash' ||
+          normalizedName === 'seedance-2.6-flash') &&
+        selectedGroup &&
+        SEEDANCE_26_FLASH_FLAT_ECONOMY_GROUPS.has(selectedGroup)
+      ) {
+        facts[field] = 'none'
+      } else if (VIDEO_ONLY_INPUT_MEDIA_MODELS.has(normalizedName)) {
+        facts[field] = hasVideoReferenceMedia(params, schema)
+          ? 'with_input'
+          : 'none'
+      } else {
+        facts[field] = hasReferenceMedia(params, schema) ? 'with_input' : 'none'
+      }
+      continue
+    }
+
+    if (field === 'credits') {
+      facts[field] = 0
       continue
     }
 
@@ -429,7 +496,9 @@ export function estimateQuote(
   const isTierGroupPerSecond =
     model.model_name === 'wan-3.0' ||
     model.model_name === 'seedance-2-5-flash' ||
-    model.model_name === 'seedance-2.5-flash'
+    model.model_name === 'seedance-2.5-flash' ||
+    model.model_name === 'seedance-2-6-flash' ||
+    model.model_name === 'seedance-2.6-flash'
   const isSingleTierPerSecondContract =
     model.contract?.family === 'video' &&
     model.contract.billing?.unit === 'per_second' &&

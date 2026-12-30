@@ -34,7 +34,7 @@
     "source_claim": "网关执行档案：video_contract.go 的 operationAllowed 对 seedance-2-5-flash 允许 text_to_video / first_frame / first_last_frame / video_multi_ref / video_edit / video_extend"
   },
   "status": "documented",
-  "checked_at": "2026-11-26",
+  "checked_at": "2026-12-30",
   "sources": [
     {
       "claim": "火山方舟官方模型 ID 为 doubao-seedance-2-5-flash-261115，支持 480p 与 720p（8bit 位深）、帧率 24 fps、时长 4~30 秒、视频格式 mp4/mov",
@@ -97,7 +97,7 @@
       "retrieved_at": "2026-11-26"
     }
   ],
-  "notes": "火山方舟（Volcengine Ark）官方文档已完整核验（docs/82379/1330310、1520757、1544106）。厂商侧真实模型 ID 为 doubao-seedance-2-5-flash-261115。仅支持 480p 与 720p（8bit 位深、24fps），不支持 1080p 与 4K；全模态参考素材上限为参考图 0–10 张、参考视频 0–5 段、参考音频 0–5 段，支持纯音频参考。首帧、首尾帧、视频编辑与视频延长任务固定使用 adaptive 宽高比；视频编辑任务要求 duration=-1。部分分档经济线路仅接受显式 4–30 秒整数时长与 6 种固定画幅比例，请以分组说明及提交前报价为准。",
+  "notes": "火山方舟（Volcengine Ark）官方文档已完整核验（docs/82379/1330310、1520757、1544106）。厂商侧真实模型 ID 为 doubao-seedance-2-5-flash-261115。仅支持 480p 与 720p（8bit 位深、24fps），不支持 1080p 与 4K；全模态参考素材上限为参考图 0–10 张、参考视频 0–5 段、参考音频 0–5 段，支持纯音频参考。视频编辑与视频延长支持最多 5 段源视频（总时长不超过 30 秒），且延长输出仅包含新生成片段（需自行拼接）。首帧、首尾帧、视频编辑与视频延长任务固定使用 adaptive 宽高比；视频编辑任务要求 duration=-1。部分分档经济线路仅接受显式 4–30 秒整数时长与 6 种固定画幅比例，请以分组说明及提交前报价为准。",
   "reference_images": {
     "max": 10,
     "min": 0,

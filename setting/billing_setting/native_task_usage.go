@@ -216,7 +216,39 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 		"doubao-seedance-2-6",
 		"doubao-seedance-2-6-261215",
 	)
-	register(seedanceSpec("720p", "1080p"),
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"seconds":     videoSecondsField(),
+			"resolution":  resolutionEnumField("Output video resolution", "输出视频分辨率", "480p", "720p", "1080p"),
+			"input_media": inputMediaEnumField(),
+			"stage": {
+				Enum: []string{"estimate", "settled"},
+				Description: jsplugin.LocalizedText{
+					"en": "Billing stage",
+					"zh": "计费阶段",
+				},
+				EnumLabels: map[string]jsplugin.LocalizedText{
+					"estimate": {"en": "Pre-charge estimate", "zh": "提交预扣"},
+					"settled":  {"en": "Completion settlement", "zh": "完成结算"},
+				},
+			},
+			"credits": {
+				Type: "number",
+				Unit: "credit",
+				Description: jsplugin.LocalizedText{
+					"en": "Upstream cost unit price",
+					"zh": "上游成本单价",
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "480p 5s", Facts: map[string]any{"seconds": 5, "resolution": "480p", "input_media": "none", "stage": "estimate", "credits": 0}},
+			{Label: "720p 5s", Facts: map[string]any{"seconds": 5, "resolution": "720p", "input_media": "none", "stage": "estimate", "credits": 0}},
+			{Label: "1080p 5s", Facts: map[string]any{"seconds": 5, "resolution": "1080p", "input_media": "none", "stage": "estimate", "credits": 0}},
+			{Label: "480p 5s (video ref pre-charge)", Facts: map[string]any{"seconds": 5, "resolution": "480p", "input_media": "with_input", "stage": "estimate", "credits": 0}},
+			{Label: "480p 5s (video ref settled)", Facts: map[string]any{"seconds": 5, "resolution": "480p", "input_media": "with_input", "stage": "settled", "credits": 0.303}},
+		},
+	},
 		"seedance-2-6-flash",
 		"seedance-2.6-flash",
 		"doubao-seedance-2-6-flash",

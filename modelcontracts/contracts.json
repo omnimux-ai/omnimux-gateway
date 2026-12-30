@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "7a96609ca49ddd8f",
+  "version": "dda777f3164cec56",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -6053,7 +6053,7 @@
       "model_id": "happywan",
       "display_name": "HappyWan",
       "schemaVersion": "2.0",
-      "contractVersion": "5b118be6649a0026",
+      "contractVersion": "b883649548870a17",
       "execution_status": "live",
       "family": "video",
       "brand_id": "alibaba",
@@ -6471,7 +6471,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 10,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -6533,7 +6533,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 10,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -16233,7 +16233,7 @@
       "model_id": "seedance-2-5-flash",
       "display_name": "Seedance 2.5 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "5f703ae6320b98ac",
+      "contractVersion": "91c16af91688241a",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -16622,7 +16622,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 5,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -16696,7 +16696,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 5,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -16859,7 +16859,7 @@
       "model_id": "seedance-2-6",
       "display_name": "Seedance 2.6",
       "schemaVersion": "2.0",
-      "contractVersion": "8cd4985cc8b85556",
+      "contractVersion": "1c707f1539df880d",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -17252,7 +17252,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 10,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -17327,7 +17327,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 10,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -17492,7 +17492,7 @@
       "model_id": "seedance-2-6-flash",
       "display_name": "Seedance 2.6 Flash",
       "schemaVersion": "2.0",
-      "contractVersion": "cb7bb613b986cd40",
+      "contractVersion": "aafb9608e8584cd0",
       "execution_status": "live",
       "family": "video",
       "brand_id": "bytedance",
@@ -17530,6 +17530,7 @@
               "name": "resolution",
               "type": "enum",
               "enum": [
+                "480p",
                 "720p",
                 "1080p"
               ],
@@ -17612,6 +17613,7 @@
               "name": "resolution",
               "type": "enum",
               "enum": [
+                "480p",
                 "720p",
                 "1080p"
               ],
@@ -17709,6 +17711,7 @@
               "name": "resolution",
               "type": "enum",
               "enum": [
+                "480p",
                 "720p",
                 "1080p"
               ],
@@ -17825,6 +17828,7 @@
               "name": "resolution",
               "type": "enum",
               "enum": [
+                "480p",
                 "720p",
                 "1080p"
               ],
@@ -17881,7 +17885,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 5,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -17903,6 +17907,7 @@
               "name": "resolution",
               "type": "enum",
               "enum": [
+                "480p",
                 "720p",
                 "1080p"
               ],
@@ -17955,7 +17960,7 @@
               "role": "source",
               "required": true,
               "min": 1,
-              "max": 1,
+              "max": 5,
               "allowedMimes": [
                 "video/mp4",
                 "video/quicktime"
@@ -17976,6 +17981,7 @@
               "name": "resolution",
               "type": "enum",
               "enum": [
+                "480p",
                 "720p",
                 "1080p"
               ],
@@ -18048,6 +18054,7 @@
         "max": 30
       },
       "resolutions": [
+        "480p",
         "720p",
         "1080p"
       ],
@@ -18106,11 +18113,11 @@
           "en": "per second",
           "zh": "每秒"
         },
-        "unit_price_usd": 0.168889,
+        "unit_price_usd": 0.2,
         "pricing_basis": "duration_seconds",
         "notes": {
-          "en": "Charged by requested video duration and resolution tier: USD 0.168889/s (720p default) and USD 0.337778/s (1080p). Final cost reflects resolution tier, group ratio, and membership multipliers; use the platform quote before submission.",
-          "zh": "按输出时长与分辨率档位计费：720p（默认）0.168889 USD/秒、1080p 0.337778 USD/秒。实际每秒费用受分辨率档位、分组和会员倍率影响，以提交前报价为准。"
+          "en": "Requests without reference videos are charged by duration and resolution tier: USD 0.10/s (480p), USD 0.20/s (720p default), and USD 0.40/s (1080p). Requests with reference videos reserve a conservative upper bound at submission and settle against actual usage upon completion with the excess refunded. Final cost reflects group and membership multipliers; use the platform quote before submission.",
+          "zh": "无参考视频请求按输出时长与分辨率档位计费：480p 0.10 USD/秒、720p（默认）0.20 USD/秒、1080p 0.40 USD/秒；含参考视频请求（参考生视频/视频编辑/视频延长）提交时按保守上限预扣，完成后按实际用量结算并退还差额。实际费用受分组和会员倍率影响，以提交前报价为准。"
         }
       }
     },

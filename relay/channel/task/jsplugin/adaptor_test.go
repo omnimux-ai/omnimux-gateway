@@ -4113,10 +4113,13 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 		{"seedance-2-6", "sd2.6-ca1080p", "1080p", "1080p"},
 		{"seedance-2-6", "sd2.6-ca4k", "4k", "4k"},
 		{"seedance-2-6", "jiuyue-sd2.6-720p", "720p", "720p"},
+		{"seedance-2-5-flash", "sd2.5-flash-m9-720p", "720p", "720p"},
+		{"seedance-2-6-flash", "sd2.6-flash-m9-480p", "480p", "480p"},
 		{"seedance-2-6-flash", "sd2.6-flash-m9-720p", "720p", "720p"},
 		{"seedance-2-6-flash", "sd2.6-flash-m9-1080p", "1080p", "1080p"},
 		{"seedance-2-6-flash", "sd2.6-j1-flash-720", "720p", "720p"},
 		{"seedance-2-6-flash", "sd2.6-vg-flash-720p", "720p", "720p"},
+		{"seedance-2-6-flash", "jiuyue-sd2.6-flash", "480p", "480p"},
 		{"seedance-2-6-flash", "jiuyue-sd2.6-flash-720p", "720p", "720p"},
 	}
 	for _, tc := range cases {
@@ -4202,12 +4205,10 @@ func TestSoraPluginDecodeSeedance26AndFlashContracts(t *testing.T) {
 		assert.Equal(t, "video_multi_ref", out["action"])
 	}
 
-	// seedance-2-6-flash: rejects 480p and 4k, accepts 720p/1080p, enforces 10/5/5.
-	for _, badRes := range []string{"480p", "4k"} {
-		_, err = decode("seedance-2-6-flash", map[string]any{"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": badRes})
-		require.ErrorContains(t, err, "720p, 1080p", badRes)
-	}
-	for _, res := range []string{"720p", "1080p"} {
+	// seedance-2-6-flash: rejects 4k, accepts 480p/720p/1080p, enforces 10/5/5.
+	_, err = decode("seedance-2-6-flash", map[string]any{"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": "4k"})
+	require.ErrorContains(t, err, "480p, 720p, 1080p", "4k")
+	for _, res := range []string{"480p", "720p", "1080p"} {
 		out, err := decode("seedance-2-6-flash", map[string]any{
 			"model": "seedance-2-6-flash", "prompt": "p", "seconds": 5, "resolution": res,
 			"images": makeURLs(10, "png"), "video_urls": makeURLs(5, "mp4"), "audio_urls": makeURLs(5, "mp3"),

@@ -151,6 +151,7 @@ const GENERATION_TYPE: Partial<Record<PlaygroundOperation, string>> = {
 const REFERENCE_TASK_TYPE_MODELS = new Set([
   'seedance-2-5',
   'seedance-2-5-flash',
+  'seedance-2-6-flash',
 ])
 const GENERATION_TYPE_MODELS = new Set(['wan-3.0'])
 

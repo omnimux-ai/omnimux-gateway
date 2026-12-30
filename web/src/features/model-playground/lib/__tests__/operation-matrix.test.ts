@@ -278,6 +278,18 @@ describe('vendorSubTaskFields', () => {
     })
   })
 
+  test('maps seedance-2-6-flash onto omni_reference_task_type', () => {
+    expect(vendorSubTaskFields('seedance-2-6-flash', 'video_multi_ref')).toEqual({
+      omni_reference_task_type: 'reference',
+    })
+    expect(vendorSubTaskFields('seedance-2-6-flash', 'video_edit')).toEqual({
+      omni_reference_task_type: 'edit',
+    })
+    expect(vendorSubTaskFields('seedance-2-6-flash', 'video_extend')).toEqual({
+      omni_reference_task_type: 'extend',
+    })
+  })
+
   test('sends nothing for a model that carries neither field', () => {
     expect(vendorSubTaskFields('minimax-h3', 'video_multi_ref')).toEqual({})
   })

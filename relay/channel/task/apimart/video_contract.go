@@ -1182,7 +1182,7 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		}
 		resolutions := []string{"720p", "1080p", "4k"}
 		if modelID == "seedance-2-6-flash" {
-			resolutions = []string{"720p", "1080p"}
+			resolutions = []string{"480p", "720p", "1080p"}
 		}
 		if err := validateEnum(out, "resolution", resolutions, true); err != nil {
 			return err

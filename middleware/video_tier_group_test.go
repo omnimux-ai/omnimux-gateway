@@ -648,8 +648,12 @@ func setupVideoTierChannelDB(t *testing.T) {
 
 func TestSelectVideoTierGroup_Seedance26Flash(t *testing.T) {
 	setupVideoTierGroupSettings(t,
-		`{"default":"默认","seedance-2-6-flash-720p":"Seedance 2.6 Flash 720p","seedance-2-6-flash-1080p":"Seedance 2.6 Flash 1080p"}`,
-		`{"default":1,"seedance-2-6-flash-720p":0.391831,"seedance-2-6-flash-1080p":1.160987}`)
+		`{"default":"默认","seedance-2-6-flash-480p":"Seedance 2.6 Flash 480p","seedance-2-6-flash-720p":"Seedance 2.6 Flash 720p","seedance-2-6-flash-1080p":"Seedance 2.6 Flash 1080p"}`,
+		`{"default":1,"seedance-2-6-flash-480p":0.36,"seedance-2-6-flash-720p":0.33,"seedance-2-6-flash-1080p":1}`)
+
+	p480 := runSelectVideoTierGroup(t, `{"model":"seedance-2-6-flash","resolution":"480p","prompt":"cat"}`, nil, nil)
+	assert.Equal(t, http.StatusOK, p480.status)
+	assert.Equal(t, "seedance-2-6-flash-480p", p480.usingGroup)
 
 	p720 := runSelectVideoTierGroup(t, `{"model":"seedance-2-6-flash","resolution":"720p","prompt":"cat"}`, nil, nil)
 	assert.Equal(t, http.StatusOK, p720.status)
@@ -659,8 +663,9 @@ func TestSelectVideoTierGroup_Seedance26Flash(t *testing.T) {
 	assert.Equal(t, http.StatusOK, p1080.status)
 	assert.Equal(t, "seedance-2-6-flash-1080p", p1080.usingGroup)
 
-	p480 := runSelectVideoTierGroup(t, `{"model":"seedance-2-6-flash","resolution":"480p","prompt":"cat"}`, nil, nil)
-	assert.Equal(t, http.StatusBadRequest, p480.status)
-	assert.Contains(t, p480.body, "720p")
-	assert.Contains(t, p480.body, "1080p")
+	p360 := runSelectVideoTierGroup(t, `{"model":"seedance-2-6-flash","resolution":"360p","prompt":"cat"}`, nil, nil)
+	assert.Equal(t, http.StatusBadRequest, p360.status)
+	assert.Contains(t, p360.body, "480p")
+	assert.Contains(t, p360.body, "720p")
+	assert.Contains(t, p360.body, "1080p")
 }

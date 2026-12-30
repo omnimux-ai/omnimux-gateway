@@ -143,6 +143,36 @@ describe('tierGroupForResolution', () => {
     ).toBe(undefined)
   })
 
+  test('resolves seedance-2-6-flash 480p, 720p, and 1080p tier groups when provisioned', () => {
+    const flash = subject({
+      model_name: 'seedance-2-6-flash',
+      enable_groups: [
+        'seedance-2-6-flash-480p',
+        'seedance-2-6-flash-720p',
+        'seedance-2-6-flash-1080p',
+      ],
+    })
+    expect(tierResolutions(flash)).toEqual(['480p', '720p', '1080p'])
+    expect(tierGroupForResolution(flash, { resolution: '480p' })).toBe(
+      'seedance-2-6-flash-480p'
+    )
+    expect(tierGroupForResolution(flash, { resolution: '720P' })).toBe(
+      'seedance-2-6-flash-720p'
+    )
+    expect(tierGroupForResolution(flash, { resolution: '1080p' })).toBe(
+      'seedance-2-6-flash-1080p'
+    )
+    expect(
+      tierGroupForResolution(
+        subject({
+          model_name: 'seedance-2.6-flash',
+          enable_groups: ['seedance-2-6-flash-480p'],
+        }),
+        { resolution: '480p' }
+      )
+    ).toBe('seedance-2-6-flash-480p')
+  })
+
   test('resolves happywan-task 480p, 720p, and 1080p tier groups when provisioned', () => {
     const happywanTask = subject({
       model_name: 'happywan-task',
