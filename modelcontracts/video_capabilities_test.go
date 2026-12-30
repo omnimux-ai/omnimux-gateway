@@ -971,6 +971,11 @@ func TestVideoCapabilitiesMagi2AndSeedance20Rules(t *testing.T) {
 				{"id":"video_multi_ref"}
 			]}
 		],
+		"omnihuman-2-0":[
+			{"channel_id":304,"channel_type":%d,"profile":"apimart_video","upstream_model":"omnihuman-2.0","base_url":"https://example.com/native","evidence":"e","operations":[
+				{"id":"digital_human"}
+			]}
+		],
 		"seedance-2-0":[
 			{"channel_id":302,"channel_type":%d,"profile":"apimart_video","upstream_model":"seedance-2.0","base_url":"https://example.com/native","evidence":"e","operations":[
 				{"id":"text_to_video"},
@@ -979,13 +984,38 @@ func TestVideoCapabilitiesMagi2AndSeedance20Rules(t *testing.T) {
 				{"id":"video_multi_ref"}
 			]}
 		]
-	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart)
+	}}`, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart, constant.ChannelTypeApiMart)
 
 	rules, err := ReadVideoCapabilities(strings.NewReader(doc))
 	require.NoError(t, err)
 	assert.Equal(t, "magi-2", rules.NativeRequestModel("magi-2"))
 	assert.Equal(t, "magi-2-5", rules.NativeRequestModel("magi-2-5"))
+	assert.Equal(t, "omnihuman-2-0", rules.NativeRequestModel("omnihuman-2-0"))
 	assert.Equal(t, "seedance-2-0", rules.NativeRequestModel("seedance-2-0"))
+	assert.True(t, rules.Accepts("omnihuman-2-0", 304, VideoRequest{
+		Operation:  "digital_human",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"reference_image": 1, "reference_audio": 1, "prompt": 1},
+		Parameters: map[string]any{},
+	}))
+	assert.True(t, rules.Accepts("omnihuman-2-0", 304, VideoRequest{
+		Operation:  "digital_human",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"reference_image": 1, "reference_audio": 1},
+		Parameters: map[string]any{},
+	}))
+	assert.False(t, rules.Accepts("omnihuman-2-0", 304, VideoRequest{
+		Operation:  "digital_human",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"reference_image": 2, "reference_audio": 1},
+		Parameters: map[string]any{},
+	}))
+	assert.False(t, rules.Accepts("omnihuman-2-0", 304, VideoRequest{
+		Operation:  "text_to_video",
+		Protocol:   VideoProtocolGenerations,
+		Slots:      map[string]int{"prompt": 1},
+		Parameters: map[string]any{},
+	}))
 	assert.True(t, rules.Accepts("magi-2-5", 303, VideoRequest{
 		Operation:  "video_multi_ref",
 		Protocol:   VideoProtocolGenerations,

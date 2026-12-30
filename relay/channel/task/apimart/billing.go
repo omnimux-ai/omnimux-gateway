@@ -160,9 +160,32 @@ func estimateVideoBillingWithRateModel(modelName, rateModel string, raw map[stri
 // channels. Channels configured with video_tier_billing_policy="none" bill by
 // duration only (tier=1) so group pricing never double-discounts.
 func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map[string]any) (map[string]float64, bool, error) {
+	return estimateVideoBillingWithPolicyAndAudio(policy, modelName, rateModel, raw, 0)
+}
+
+func omniHumanReserveSeconds(audioSec float64) (float64, error) {
+	if math.IsNaN(audioSec) || math.IsInf(audioSec, 0) || audioSec < 4 || audioSec > 300 {
+		return 0, fmt.Errorf("audio duration %.2fs is out of range [4, 300] for omnihuman-2-0", audioSec)
+	}
+	return math.Ceil(audioSec) + 1, nil
+}
+
+func estimateVideoBillingWithPolicyAndAudio(policy, modelName, rateModel string, raw map[string]any, probedAudioSec float64) (map[string]float64, bool, error) {
 	effectivePolicy, err := (&kitdto.ChannelOtherSettings{VideoTierBillingPolicy: policy}).EffectiveVideoTierBillingPolicy()
 	if err != nil {
 		return nil, false, err
+	}
+
+	canonical, hasCanonical := canonicalPhaseOneVideoModel(modelName)
+	if hasCanonical && canonical == "omnihuman-2-0" {
+		reserveSec, err := omniHumanReserveSeconds(probedAudioSec)
+		if err != nil {
+			return nil, false, err
+		}
+		if reserveSec > float64(relaycommon.MaxTaskDurationSeconds) {
+			return nil, false, fmt.Errorf("duration must be -1 or between 1 and %d", relaycommon.MaxTaskDurationSeconds)
+		}
+		return map[string]float64{"seconds": reserveSec}, true, nil
 	}
 
 	sec, err := parseDurationSeconds(raw)
@@ -170,7 +193,6 @@ func estimateVideoBillingWithPolicy(policy, modelName, rateModel string, raw map
 		return nil, false, err
 	}
 	autoDuration := false
-	canonical, hasCanonical := canonicalPhaseOneVideoModel(modelName)
 	isHappyWan := hasCanonical && canonical == "happywan"
 	if isHappyWan && sec == 0 {
 		// HappyWan's documented upstream default when duration is omitted is -1
@@ -404,6 +426,8 @@ func extractVideoUsageFacts(originModel, rateModel string, raw map[string]any, s
 		facts["credits"] = float64(0)
 	case matchFamily("magi-2"):
 		// Single 1080p tier; seconds alone drives billing.
+	case matchFamily("omnihuman-2-0", "omnihuman-2.0"):
+		// Single per-second tier driven by audio/output duration.
 	case matchFamily("seedance-2-6-flash", "seedance-2.6-flash"):
 		if res == "" || res == "default" {
 			res = "720p"

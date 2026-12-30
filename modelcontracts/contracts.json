@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "661619f7ae915eba",
+  "version": "c269e5b6264b620e",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -13606,6 +13606,134 @@
           "image/heif"
         ],
         "max_bytes_each": 7340032
+      }
+    },
+    "omnihuman-2-0": {
+      "model_id": "omnihuman-2-0",
+      "display_name": "OmniHuman 2.0",
+      "schemaVersion": "2.0",
+      "contractVersion": "5102cb50e97a0089",
+      "execution_status": "live",
+      "family": "video",
+      "brand_id": "bytedance",
+      "brand_name": "ByteDance",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "上传 1 张清晰正脸人像图片与 1 段 4–300 秒 MP3/WAV 音频（不超过 15 MiB）生成口播数字人视频，支持可选提示词描述场景、动作或镜头；成片时长跟随输入音频，输出分辨率与画幅随人像素材自适应，不支持 duration / resolution / aspect_ratio / mask_url 等参数。",
+      "gateway_protocol": "video_generations",
+      "operation_ids": [
+        "digital_human"
+      ],
+      "operations": [
+        {
+          "id": "digital_human",
+          "modeKind": "digital_human",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": false
+            },
+            {
+              "slot": "reference_image",
+              "type": "image",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "jpg",
+                "jpeg",
+                "png",
+                "webp",
+                "bmp",
+                "tiff",
+                "gif",
+                "heic",
+                "heif"
+              ]
+            },
+            {
+              "slot": "reference_audio",
+              "type": "audio",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "mp3",
+                "wav"
+              ],
+              "maxSizeMb": 15,
+              "minDurationSec": 4,
+              "maxDurationSec": 300
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "video"
+          }
+        }
+      ],
+      "unknowns": [
+        "prompt_max_chars",
+        "durations_seconds",
+        "durations_seconds.min",
+        "durations_seconds.max",
+        "resolutions",
+        "aspect_ratios",
+        "reference_images.max_bytes_each"
+      ],
+      "endpoints": [
+        {
+          "name": "video_generations",
+          "method": "POST",
+          "path": "/v1/video/generations"
+        },
+        {
+          "name": "video_generations_get",
+          "method": "GET",
+          "path": "/v1/video/generations/{task_id}"
+        }
+      ],
+      "audio_supported": true,
+      "reference_images": {
+        "min": 1,
+        "max": 1,
+        "formats": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp",
+          "bmp",
+          "tiff",
+          "gif",
+          "heic",
+          "heif"
+        ]
+      },
+      "reference_audios": {
+        "min": 1,
+        "max": 1,
+        "formats": [
+          "mp3",
+          "wav"
+        ],
+        "max_bytes_each": 15728640,
+        "min_seconds_each": 4,
+        "max_seconds_each": 300
+      },
+      "billing": {
+        "unit": "per_second",
+        "unit_label": {
+          "en": "per second",
+          "zh": "每秒"
+        },
+        "unit_price_usd": 0.11,
+        "pricing_basis": "duration_seconds",
+        "notes": {
+          "en": "Billed by actual generated video duration (rounded up to the nearest 0.1 second) at 0.11 USD/s. At submission, the platform pre-authorizes ceil(audio duration) + 1 second and reconciles against actual output duration on completion, refunding any unused balance. Failed tasks are fully refunded. Final charges include group and membership multipliers.",
+          "zh": "按生成视频的实际时长计费（向上取整至 0.1 秒），现行基准单价 0.11 USD/秒。提交时按测得的音频时长向上取整并额外预扣 1 秒缓冲，任务完成后按实际成片时长多退少补，任务失败全额退款。实际费用受分组和会员倍率影响，以平台提交前报价为准。"
+        }
       }
     },
     "qwen-audio-3.0-asr-flash": {

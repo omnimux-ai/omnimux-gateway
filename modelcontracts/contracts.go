@@ -45,6 +45,7 @@ type MediaLimits struct {
 	Max            *int     `json:"max,omitempty"`
 	Formats        []string `json:"formats,omitempty"`
 	MaxBytesEach   *int64   `json:"max_bytes_each,omitempty"`
+	MinSecondsEach *float64 `json:"min_seconds_each,omitempty"`
 	MaxSecondsEach *float64 `json:"max_seconds_each,omitempty"`
 }
 

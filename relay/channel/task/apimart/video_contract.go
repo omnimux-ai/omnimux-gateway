@@ -22,6 +22,7 @@ const (
 	opVideoExtend     = "video_extend"
 	opDocumentToVideo = "document_to_video"
 	opWebpageToVideo  = "webpage_to_video"
+	opDigitalHuman    = "digital_human"
 )
 
 var phaseOneWireModels = map[string]string{
@@ -40,6 +41,7 @@ var phaseOneWireModels = map[string]string{
 	"grok-imagine-video-1-5": "grok-imagine-video-1.5",
 	"kling-4-5":              "kling-v4.5-preview",
 	"muse-video-2-0":         "muse-video-2-ext",
+	"omnihuman-2-0":          "omnihuman-2.0",
 }
 
 func canonicalPhaseOneVideoModel(name string) (string, bool) {
@@ -74,6 +76,8 @@ func canonicalPhaseOneVideoModel(name string) (string, bool) {
 		return "kling-4-5", true
 	case "muse-video-2-0", "muse-video-2.0", "muse-video-2-ext":
 		return "muse-video-2-0", true
+	case "omnihuman-2-0", "omnihuman-2.0":
+		return "omnihuman-2-0", true
 	default:
 		return "", false
 	}
@@ -113,22 +117,28 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 	for key, value := range raw {
 		out[key] = value
 	}
-	// The gateway's generic video body carries reference images as `images`,
-	// while APIMart names the same field `image_urls`. Convert the alias before
-	// validation so a native task adaptor never rejects its own gateway body.
-	if value, exists := out["images"]; exists && value != nil {
-		if _, hasCanonical := out["image_urls"]; hasCanonical {
-			return nil, phaseOneMedia{}, fmt.Errorf("images and image_urls cannot both be set for %s", modelID)
+	if modelID == "omnihuman-2-0" {
+		if err := normalizeOmniHuman20GatewayFields(out); err != nil {
+			return nil, phaseOneMedia{}, err
 		}
-		out["image_urls"] = value
-		delete(out, "images")
-	}
-	if err := normalizePhaseOneGatewayFields(modelID, out); err != nil {
-		return nil, phaseOneMedia{}, err
-	}
-	for _, key := range []string{"image", "image_tail", "reference_images", "input_reference"} {
-		if value, exists := out[key]; exists && value != nil {
-			return nil, phaseOneMedia{}, fmt.Errorf("%s is not an APIMart field for %s", key, modelID)
+	} else {
+		// The gateway's generic video body carries reference images as `images`,
+		// while APIMart names the same field `image_urls`. Convert the alias before
+		// validation so a native task adaptor never rejects its own gateway body.
+		if value, exists := out["images"]; exists && value != nil {
+			if _, hasCanonical := out["image_urls"]; hasCanonical {
+				return nil, phaseOneMedia{}, fmt.Errorf("images and image_urls cannot both be set for %s", modelID)
+			}
+			out["image_urls"] = value
+			delete(out, "images")
+		}
+		if err := normalizePhaseOneGatewayFields(modelID, out); err != nil {
+			return nil, phaseOneMedia{}, err
+		}
+		for _, key := range []string{"image", "image_tail", "reference_images", "input_reference"} {
+			if value, exists := out[key]; exists && value != nil {
+				return nil, phaseOneMedia{}, fmt.Errorf("%s is not an APIMart field for %s", key, modelID)
+			}
 		}
 	}
 
@@ -161,7 +171,7 @@ func normalizePhaseOneVideoRequest(modelID string, raw map[string]any) (map[stri
 // vendor task type used at submission in agreement.
 func normalizeManagedVideoRequest(requestModel string, raw map[string]any) (map[string]any, phaseOneMedia, error) {
 	modelID, _ := canonicalPhaseOneVideoModel(requestModel)
-	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "magi-2-5" && modelID != "kling-4-5" && modelID != "muse-video-2-0" {
+	if modelID != "seedance-2-5" && modelID != "seedance-2-5-flash" && modelID != "seedance-2-6" && modelID != "seedance-2-6-flash" && modelID != "seedance-2-0" && modelID != "wan-3.0" && modelID != "happywan" && modelID != "magi-2" && modelID != "magi-2-5" && modelID != "kling-4-5" && modelID != "muse-video-2-0" && modelID != "omnihuman-2-0" {
 		return nil, phaseOneMedia{}, fmt.Errorf("no verified request decoder for this video profile")
 	}
 	if modelID != "wan-3.0" {
@@ -210,6 +220,23 @@ func VideoRoutingRequest(requestModel string, raw map[string]any) (modelcontract
 		return modelcontracts.VideoRequest{}, err
 	}
 	operation := asString(normalized["operation"])
+	if operation == opDigitalHuman {
+		slots := map[string]int{}
+		if len(media.images) > 0 {
+			slots["reference_image"] = len(media.images)
+		}
+		if len(media.audios) > 0 {
+			slots["reference_audio"] = len(media.audios)
+		}
+		if strings.TrimSpace(asString(normalized["prompt"])) != "" {
+			slots["prompt"] = 1
+		}
+		return modelcontracts.VideoRequest{
+			Operation:  operation,
+			Slots:      slots,
+			Parameters: map[string]any{},
+		}, nil
+	}
 	videoSlot := "reference_videos"
 	if operation == opVideoEdit || operation == opVideoExtend {
 		videoSlot = "source_videos"
@@ -364,6 +391,108 @@ func normalizePhaseOneGatewayFields(modelID string, out map[string]any) error {
 		}
 		delete(out, "generate_audio")
 	}
+	return nil
+}
+
+func normalizeOmniHuman20GatewayFields(out map[string]any) error {
+	for _, unsupported := range []string{
+		"duration", "seconds", "resolution", "quality", "aspect_ratio", "size",
+		"mask_url", "subject_check", "auto_mask", "pe_fast_mode", "model_params", "audio_urls",
+		"video_urls", "videos", "image_with_roles", "image_start", "image_end",
+		"image_tail", "reference_images", "input_reference",
+		"file_url", "link_url", "draft", "draft_task_id", "seed",
+		"generate_audio", "audio", "output_format", "watermark",
+		"return_last_frame", "omni_reference_task_type", "generation_type", "tools",
+	} {
+		if value, exists := out[unsupported]; exists && value != nil {
+			return fmt.Errorf("%s is not supported by omnihuman-2-0", unsupported)
+		}
+	}
+
+	imageSources := 0
+	var portraitURL string
+	if value, exists := out["image_urls"]; exists && value != nil {
+		list, err := normalizeStringArray(out, "image_urls")
+		if err != nil {
+			return err
+		}
+		if len(list) != 1 {
+			return fmt.Errorf("omnihuman-2-0 accepts exactly 1 image, got %d", len(list))
+		}
+		portraitURL = list[0]
+		imageSources++
+	}
+	if value, exists := out["images"]; exists && value != nil {
+		list, err := normalizeStringArray(out, "images")
+		if err != nil {
+			return err
+		}
+		if len(list) != 1 {
+			return fmt.Errorf("omnihuman-2-0 accepts exactly 1 image, got %d", len(list))
+		}
+		portraitURL = list[0]
+		imageSources++
+		delete(out, "images")
+	}
+	for _, key := range []string{"image_url", "image"} {
+		if value, exists := out[key]; exists && value != nil {
+			u, hasURL, err := optionalString(out, key)
+			if err != nil {
+				return err
+			}
+			if hasURL {
+				portraitURL = u
+				imageSources++
+			}
+			delete(out, key)
+		}
+	}
+	if imageSources > 1 {
+		return fmt.Errorf("provide only one of image_urls, images, image_url, or image for omnihuman-2-0")
+	}
+	if portraitURL == "" {
+		return fmt.Errorf("image_urls is required for omnihuman-2-0")
+	}
+	if !isHTTPURL(portraitURL, true) || len(portraitURL) > 8192 {
+		return fmt.Errorf("image_urls entries must be public HTTPS URLs of at most 8192 characters")
+	}
+	out["image_urls"] = []string{portraitURL}
+
+	audioSources := 0
+	var audioURL string
+	if value, exists := out["audio_url"]; exists && value != nil {
+		u, hasURL, err := optionalString(out, "audio_url")
+		if err != nil {
+			return err
+		}
+		if hasURL {
+			audioURL = u
+			audioSources++
+		}
+		delete(out, "audio_url")
+	}
+	if value, exists := out["audios"]; exists && value != nil {
+		list, err := normalizeStringArray(out, "audios")
+		if err != nil {
+			return err
+		}
+		if len(list) != 1 {
+			return fmt.Errorf("omnihuman-2-0 accepts exactly 1 audio URL, got %d", len(list))
+		}
+		audioURL = list[0]
+		audioSources++
+		delete(out, "audios")
+	}
+	if audioSources > 1 {
+		return fmt.Errorf("provide only one of audio_url or audios for omnihuman-2-0")
+	}
+	if audioURL == "" {
+		return fmt.Errorf("audio_url is required for omnihuman-2-0")
+	}
+	if !isHTTPURL(audioURL, true) || len(audioURL) > 8192 {
+		return fmt.Errorf("audio_url must be a public HTTPS URL of at most 8192 characters")
+	}
+	out["audio_urls"] = []string{audioURL}
 	return nil
 }
 
@@ -681,11 +810,17 @@ func operationAllowed(modelID, operation string) bool {
 		"muse-video-2-0": {
 			opTextToVideo: true, opFirstFrame: true, opFirstLastFrame: true, opVideoMultiRef: true,
 		},
+		"omnihuman-2-0": {
+			opDigitalHuman: true,
+		},
 	}
 	return allowed[modelID][operation]
 }
 
 func inferPhaseOneOperation(modelID string, out map[string]any, media phaseOneMedia) string {
+	if modelID == "omnihuman-2-0" {
+		return opDigitalHuman
+	}
 	if media.hasFile {
 		return opDocumentToVideo
 	}
@@ -1227,6 +1362,15 @@ func validatePhaseOneParameters(modelID, operation string, out map[string]any) e
 		if (operation == opFirstFrame || operation == opFirstLastFrame) && asString(out["aspect_ratio"]) != "" && asString(out["aspect_ratio"]) != "adaptive" {
 			return fmt.Errorf("kling-4-5 %s requires aspect_ratio adaptive", operation)
 		}
+	case "omnihuman-2-0":
+		// Format, URL scheme, and unsupported fields are validated by normalizeOmniHuman20GatewayFields.
+		callbackURL, hasCallback, err := optionalString(out, "callback_url")
+		if err != nil {
+			return err
+		}
+		if hasCallback && (!isHTTPURL(callbackURL, true) || len(callbackURL) > 2048) {
+			return fmt.Errorf("callback_url must be a public HTTPS URL of at most 2048 characters")
+		}
 	case "muse-video-2-0":
 		for _, unsupported := range []string{
 			"watermark", "return_last_frame",
@@ -1382,6 +1526,16 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 		if !media.hasLink || media.hasFile {
 			return fmt.Errorf("webpage_to_video requires link_url only")
 		}
+	case opDigitalHuman:
+		if frameCount > 0 || len(media.videos) > 0 || media.hasFile || media.hasLink {
+			return fmt.Errorf("digital_human accepts only 1 portrait image and 1 audio clip")
+		}
+		if referenceImageCount != 1 {
+			return fmt.Errorf("omnihuman-2-0 accepts exactly 1 portrait image, got %d", referenceImageCount)
+		}
+		if len(media.audios) != 1 {
+			return fmt.Errorf("omnihuman-2-0 accepts exactly 1 audio URL, got %d", len(media.audios))
+		}
 	}
 
 	switch modelID {
@@ -1423,6 +1577,15 @@ func validatePhaseOneOperationMedia(modelID, operation string, media phaseOneMed
 		// APIMart publishes no image_urls count ceiling for Grok 1.5.
 		if len(media.videos) > 0 || len(media.audios) > 0 || frameCount > 0 {
 			return fmt.Errorf("Grok 1.5 generation only accepts image_urls references")
+		}
+	case "omnihuman-2-0":
+		// Format, URL scheme, and unsupported fields are validated by normalizeOmniHuman20GatewayFields.
+		callbackURL, hasCallback, err := optionalString(out, "callback_url")
+		if err != nil {
+			return err
+		}
+		if hasCallback && (!isHTTPURL(callbackURL, true) || len(callbackURL) > 2048) {
+			return fmt.Errorf("callback_url must be a public HTTPS URL of at most 2048 characters")
 		}
 	case "muse-video-2-0":
 		if referenceImageCount > 10 || len(media.videos) > 5 || len(media.audios) > 5 || referenceCount+frameCount > 10 {

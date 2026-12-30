@@ -188,6 +188,29 @@ func TestEstimateVideoBilling_Seedance25FlashAndMagi2(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = estimateVideoBillingWithPolicy(kitdto.VideoTierBillingPolicyNone, "magi-2-5", "magi-2.5-text-to-video", map[string]any{"duration": 4, "quality": "720p"})
 	require.Error(t, err)
+
+	// OmniHuman 2.0 reserves ceil(audioSeconds) + 1 with AutoDurationBilling enabled and rejects out-of-range/missing probe.
+	for _, tc := range []struct {
+		audio float64
+		want  float64
+	}{
+		{4.0, 5},
+		{4.656, 6},
+		{60.0, 61},
+		{300.0, 301},
+	} {
+		ratios, autoDur, err := estimateVideoBillingWithPolicyAndAudio(kitdto.VideoTierBillingPolicyNone, "omnihuman-2-0", "omnihuman-2.0", map[string]any{}, tc.audio)
+		require.NoError(t, err)
+		assert.True(t, autoDur)
+		assert.Equal(t, map[string]float64{"seconds": tc.want}, ratios)
+	}
+	_, _, err = estimateVideoBillingWithPolicyAndAudio(kitdto.VideoTierBillingPolicyNone, "omnihuman-2-0", "omnihuman-2.0", map[string]any{}, 0)
+	require.ErrorContains(t, err, "out of range [4, 300]")
+	_, _, err = estimateVideoBillingWithPolicyAndAudio(kitdto.VideoTierBillingPolicyNone, "omnihuman-2-0", "omnihuman-2.0", map[string]any{}, 300.1)
+	require.ErrorContains(t, err, "out of range [4, 300]")
+	ohFacts, err := extractVideoUsageFacts("omnihuman-2-0", "omnihuman-2.0", map[string]any{}, 6)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(6)}, ohFacts)
 }
 
 func TestEstimateVideoBilling_AspectSizeIsNotMisreadAsResolution(t *testing.T) {

@@ -194,6 +194,8 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	}, "magi-2-5", "magi-2.5")
 	register(flatVideoSecondsSpec(),
 		"magi-2",
+		"omnihuman-2-0",
+		"omnihuman-2.0",
 		"minimax-h3",
 		"minimax/h3-max",
 		"minimax/h3-max/text-to-video",
