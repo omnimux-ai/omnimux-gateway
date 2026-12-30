@@ -174,7 +174,7 @@ describe('DesktopLanding language switching', () => {
       name: '中 · 页面语言：简体中文',
     })
     expect(trigger.textContent).toBe('中')
-    expect(screen.getByText('发现、复刻和裂变')).toBeTruthy()
+    expect(screen.getByText('面向创作者与企业的')).toBeTruthy()
   })
 
   it('switches the page to English and persists the choice', async () => {
@@ -186,7 +186,7 @@ describe('DesktopLanding language switching', () => {
     const menu = document.querySelector('.cn-langmenu')
     expect(menu).toBeTruthy()
     await user.click(within(menu as HTMLElement).getByText('English'))
-    expect(await screen.findByText('Find, recreate & scale')).toBeTruthy()
+    expect(await screen.findByText('AI Content Studio for')).toBeTruthy()
     expect(window.localStorage.getItem(LANDING_LANG_STORAGE_KEY)).toBe('en')
     expect(new URL(window.location.href).searchParams.get('lang')).toBe('en')
     expect(window.location.pathname).toBe('/')
@@ -230,14 +230,41 @@ describe('DesktopLanding language links and headings', () => {
   it('puts a space between the H1 halves in English but not in Chinese', async () => {
     await renderLanding()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      '发现、复刻和裂变电商爆款视频'
+      '面向创作者与企业的AI 内容工作室'
     )
     cleanup()
     window.localStorage.setItem(LANDING_LANG_STORAGE_KEY, 'en')
     await renderLanding('en')
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Find, recreate & scale viral shoppable videos'
+      'AI Content Studio for Creators & Enterprises'
     )
+  })
+
+  it('renders the Starmiro TikTok cross-border link safely across nav, mobile sheet, and footer', async () => {
+    await renderLanding()
+    const links = [
+      ...document.querySelectorAll<HTMLAnchorElement>(
+        'a[href="https://starmiro.omnimux.ai"]'
+      ),
+    ]
+    expect(links.length).toBeGreaterThanOrEqual(3)
+    for (const anchor of links) {
+      expect(anchor).toHaveAttribute('target', '_blank')
+      expect(anchor).toHaveAttribute('rel', 'noopener noreferrer')
+    }
+    for (const { code } of LANDING_LANGS) {
+      const copy = LANDING_COPIES[code]
+      expect(copy.nav.crossBorder).toBeTruthy()
+      expect(copy.nav.crossBorder).not.toContain('·')
+      expect(copy.meta.title).not.toContain('·')
+      expect(copy.footer.tagline).not.toContain('·')
+      const exploreLink = copy.footer.columns[0].links.find(
+        (item) => item.href === 'https://starmiro.omnimux.ai'
+      )
+      expect(exploreLink?.external, `${code} footer cross-border link`).toBe(
+        true
+      )
+    }
   })
 
   it('titles the footer columns as level-2 headings', async () => {

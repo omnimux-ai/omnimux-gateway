@@ -21,8 +21,7 @@ import type { LandingCopy } from '../types'
 
 export const id: LandingCopy = {
   meta: {
-    title:
-      'OmniMux Desktop — Temukan, Buat Ulang & Gandakan Video Jualan Viral',
+    title: 'OmniMux Desktop — Studio Konten AI untuk Kreator dan Bisnis',
   },
   skip: 'Lewati ke konten',
 
@@ -33,6 +32,7 @@ export const id: LandingCopy = {
     tools: 'Alat',
     ext: 'Ekstensi',
     pricing: 'Harga',
+    crossBorder: 'Hub TikTok',
     resources: 'Sumber daya',
     download: 'Unduh beta',
     login: 'Masuk',
@@ -93,13 +93,13 @@ export const id: LandingCopy = {
   },
 
   hero: {
-    titleA: 'Temukan, buat ulang & gandakan',
-    titleB: 'video jualan viral',
+    titleA: 'Studio Konten AI untuk',
+    titleB: 'Kreator dan Bisnis',
     subPre:
-      'Satu sistem content commerce yang membawa keunggulan produk Anda ke setiap video. Gunakan ',
+      'Satu studio AI lokal yang membawa identitas merek dan aset visual Anda ke setiap video. Gunakan ',
     subHighlight: 'Agent yang sudah Anda kenal',
     subPost:
-      ' untuk membuat video iklan, jualan, dan ulasan produk di satu tempat.',
+      ' untuk membuat iklan, video produk, dan konten kreator di satu tempat.',
     tabsAria: 'Cara membuat',
     tabs: { agent: 'Agent', video: 'Video', image: 'Gambar' },
     inputLabel: 'Deskripsikan konten yang ingin dibuat',
@@ -920,7 +920,7 @@ export const id: LandingCopy = {
 
   footer: {
     brand: 'Desktop',
-    tagline: 'Temukan, buat ulang & gandakan video jualan viral.',
+    tagline: 'Studio Konten AI untuk kreator dan bisnis.',
     columns: [
       {
         title: 'Jelajahi',
@@ -928,6 +928,11 @@ export const id: LandingCopy = {
           { label: 'Harga', href: '/pricing' },
           { label: 'Inspirasi', href: '/inspiration' },
           { label: 'Studio Influencer AI', href: '/ai-influencer-studio' },
+          {
+            label: 'Hub TikTok (Starmiro)',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
+          },
           { label: 'Unduh Desktop', href: '#download' },
         ],
       },
@@ -935,7 +940,10 @@ export const id: LandingCopy = {
         title: 'Alat',
         links: [
           { label: 'Semua Alat AI', href: '/id/tools' },
-          { label: 'Generator Gambar AI', href: '/id/tools/ai-image-generator' },
+          {
+            label: 'Generator Gambar AI',
+            href: '/id/tools/ai-image-generator',
+          },
           { label: 'Coba Pakaian AI', href: '/id/tools/virtual-try-on' },
           {
             label: 'Penanda Kepatuhan AI Amazon',
@@ -1017,7 +1025,8 @@ export const id: LandingCopy = {
     placeholderPhoto: 'Tempel tautan postingan foto TikTok atau teks bagikan',
     placeholderTranscript:
       'Tempel tautan video TikTok publik atau teks bagikan',
-    placeholderAvatar: '@username, tiktok.com/@username, atau vm.tiktok.com/...',
+    placeholderAvatar:
+      '@username, tiktok.com/@username, atau vm.tiktok.com/...',
     paste: 'Tempel',
     parse: 'Urai',
     extractTranscript: 'Ambil transkrip',

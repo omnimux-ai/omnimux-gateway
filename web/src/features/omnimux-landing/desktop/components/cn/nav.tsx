@@ -47,6 +47,7 @@ export type CnNavLinkKey =
   | 'tools'
   | 'ext'
   | 'pricing'
+  | 'crossBorder'
   | 'resources'
 
 const NAV_DOWNLOAD_INTENT: DownloadCtaIntent = {
@@ -60,6 +61,7 @@ type NavLinkMeta = {
   key: CnNavLinkKey
   icon?: IconName
   route?: boolean
+  external?: boolean
 }
 
 const LINK_META: readonly NavLinkMeta[] = [
@@ -68,6 +70,7 @@ const LINK_META: readonly NavLinkMeta[] = [
   { href: '#tools', key: 'tools' },
   { href: '#ext', key: 'ext', icon: 'puzzle' },
   { href: '/pricing', key: 'pricing', route: true },
+  { href: 'https://starmiro.omnimux.ai', key: 'crossBorder', external: true },
   // Rendered as a menu, not an anchor: `href` only satisfies the shared shape.
   { href: '#resources', key: 'resources' },
 ]
@@ -416,7 +419,9 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
               return (
                 <a
                   key={link.key}
-                  href={anchorHref(link.href)}
+                  href={link.external ? link.href : anchorHref(link.href)}
+                  target={link.external ? '_blank' : undefined}
+                  rel={link.external ? 'noopener noreferrer' : undefined}
                   aria-current={link.key === current ? 'page' : undefined}
                 >
                   {link.icon ? <Icon name={link.icon} /> : null}
@@ -510,7 +515,9 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
             return (
               <a
                 key={link.key}
-                href={anchorHref(link.href)}
+                href={link.external ? link.href : anchorHref(link.href)}
+                target={link.external ? '_blank' : undefined}
+                rel={link.external ? 'noopener noreferrer' : undefined}
                 onClick={() => setSheetOpen(false)}
               >
                 {linkLabel(link.key)}

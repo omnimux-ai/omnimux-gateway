@@ -22,7 +22,7 @@ import type { LandingCopy } from '../types'
 export const es: LandingCopy = {
   meta: {
     title:
-      'OmniMux Desktop — Descubre, recrea y escala vídeos virales de venta',
+      'OmniMux Desktop — Estudio de contenido con IA para creadores y empresas',
   },
   skip: 'Saltar al contenido',
 
@@ -33,6 +33,7 @@ export const es: LandingCopy = {
     tools: 'Herramientas',
     ext: 'Extensión',
     pricing: 'Precios',
+    crossBorder: 'Hub TikTok',
     resources: 'Recursos',
     download: 'Bajar beta',
     login: 'Iniciar sesión',
@@ -93,13 +94,13 @@ export const es: LandingCopy = {
   },
 
   hero: {
-    titleA: 'Descubre, recrea y escala',
-    titleB: 'vídeos virales de venta',
+    titleA: 'Estudio de contenido IA para',
+    titleB: 'creadores y empresas',
     subPre:
-      'Un sistema de comercio de contenidos que lleva los puntos fuertes de tu producto a cada vídeo. Usa ',
+      'Un estudio local de IA que lleva tu marca y tus activos visuales a cada vídeo. Usa ',
     subHighlight: 'los Agents que ya conoces',
     subPost:
-      ' para crear anuncios, vídeos de venta y reseñas en un solo lugar.',
+      ' para crear campañas, vídeos de producto y clips en un solo lugar.',
     tabsAria: 'Modo de creación',
     tabs: { agent: 'Agent', video: 'Vídeo', image: 'Imagen' },
     inputLabel: 'Describe lo que quieres crear',
@@ -944,7 +945,7 @@ export const es: LandingCopy = {
 
   footer: {
     brand: 'Desktop',
-    tagline: 'Descubre, recrea y escala vídeos virales de venta.',
+    tagline: 'Estudio de contenido con IA para creadores y empresas.',
     columns: [
       {
         title: 'Explorar',
@@ -952,6 +953,11 @@ export const es: LandingCopy = {
           { label: 'Precios', href: '/pricing' },
           { label: 'Inspiración', href: '/inspiration' },
           { label: 'Estudio de influencers IA', href: '/ai-influencer-studio' },
+          {
+            label: 'Hub TikTok (Starmiro)',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
+          },
           { label: 'Descargar Desktop', href: '#download' },
         ],
       },

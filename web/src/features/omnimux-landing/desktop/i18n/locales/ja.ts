@@ -20,7 +20,10 @@ import { docsQuickstartUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const ja: LandingCopy = {
-  meta: { title: 'OmniMux デスクトップ — バズ動画を発見・再現・拡散' },
+  meta: {
+    title:
+      'OmniMux デスクトップ — クリエイターと企業のための AI コンテンツスタジオ',
+  },
   skip: '本文へスキップ',
 
   nav: {
@@ -30,6 +33,7 @@ export const ja: LandingCopy = {
     tools: 'ツール',
     ext: '拡張機能',
     pricing: '料金',
+    crossBorder: 'TikTok 越境',
     resources: 'リソース',
     download: 'β版を入手',
     login: 'ログイン',
@@ -90,11 +94,11 @@ export const ja: LandingCopy = {
   },
 
   hero: {
-    titleA: '発見・再現・拡散する',
-    titleB: 'ECバズ動画',
-    subPre: '商品の魅力をすべての動画に貫く、コンテンツECシステム。',
+    titleA: 'クリエイターと企業のための',
+    titleB: 'AI コンテンツスタジオ',
+    subPre: 'ブランド資産と世界観をすべての動画に貫くローカル AI スタジオ。',
     subHighlight: '使い慣れたAgent',
-    subPost: 'で、広告・EC・口コミ動画を一気通貫で制作。',
+    subPost: 'で、広告・商品紹介・クリエイター動画を一気通貫で制作。',
     tabsAria: '制作モード',
     tabs: { agent: 'Agent', video: '動画', image: '画像' },
     inputLabel: '作りたい内容を入力',
@@ -916,7 +920,7 @@ export const ja: LandingCopy = {
 
   footer: {
     brand: 'デスクトップ版',
-    tagline: 'バズ動画を発見・再現・拡散。',
+    tagline: 'クリエイターと企業のための AI コンテンツスタジオ。',
     columns: [
       {
         title: '探索',
@@ -926,6 +930,11 @@ export const ja: LandingCopy = {
           {
             label: 'AI インフルエンサースタジオ',
             href: '/ai-influencer-studio',
+          },
+          {
+            label: 'TikTok 越境ハブ（Starmiro）',
+            href: 'https://starmiro.omnimux.ai',
+            external: true,
           },
           { label: 'デスクトップ版をダウンロード', href: '#download' },
         ],

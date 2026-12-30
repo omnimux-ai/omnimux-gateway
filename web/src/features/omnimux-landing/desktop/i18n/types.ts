@@ -263,6 +263,7 @@ export interface LandingCopy {
     tools: string
     ext: string
     pricing: string
+    crossBorder: string
     resources: string
     download: string
     login: string
