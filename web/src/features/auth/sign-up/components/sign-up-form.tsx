@@ -80,6 +80,7 @@ export interface SignUpFormProps extends Omit<
   turnstileWidgetKey: number
   setTurnstileToken: (token: string) => void
   validateTurnstile: () => boolean
+  onResetTurnstile?: () => void
   onRequireVerification: (credentials: SignUpCredentials) => void
   onSendVerificationCode: (email: string) => Promise<boolean>
   isSendingCode: boolean
@@ -108,6 +109,10 @@ export function SignUpForm(props: SignUpFormProps) {
   })
 
   const emailVerificationRequired = !!status?.email_verification
+  const passwordLoginEncryptionEnabled = Boolean(
+    status?.password_login_encryption_enabled ??
+    status?.data?.password_login_encryption_enabled
+  )
   const requiresLegalConsent = Boolean(status?.legal_consent_required)
   const oauthRegisterEnabled =
     status?.oauth_register_enabled ??
@@ -175,6 +180,8 @@ export function SignUpForm(props: SignUpFormProps) {
     }
 
     // 免邮箱验证流程：直接调用注册
+    const submittedTurnstileToken = props.turnstileToken
+    props.onResetTurnstile?.()
     setIsLoading(true)
     try {
       const res = await register({
@@ -182,7 +189,7 @@ export function SignUpForm(props: SignUpFormProps) {
         password: data.password,
         email: data.email || undefined,
         aff_code: getAffiliateCode(),
-        turnstile: props.turnstileToken,
+        turnstile: submittedTurnstileToken,
       })
 
       if (res?.success) {
@@ -190,7 +197,10 @@ export function SignUpForm(props: SignUpFormProps) {
           const loginRes = await login({
             username: randomUsername,
             password: data.password,
-            turnstile: props.turnstileToken,
+            turnstile: submittedTurnstileToken,
+            ...(passwordLoginEncryptionEnabled
+              ? { passwordEncryptionEnabled: true }
+              : {}),
           })
           if (loginRes?.success) {
             toast.success(t('Signed in'))
@@ -316,7 +326,9 @@ export function SignUpForm(props: SignUpFormProps) {
             <Turnstile
               key={props.turnstileWidgetKey}
               siteKey={props.turnstileSiteKey}
+              theme='dark'
               onVerify={props.setTurnstileToken}
+              onExpire={() => props.setTurnstileToken('')}
             />
           </div>
         )}

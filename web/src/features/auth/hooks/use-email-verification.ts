@@ -47,20 +47,28 @@ export function useEmailVerification(options?: UseEmailVerificationOptions) {
   /**
    * Send verification code to email
    */
-  const sendCode = async (email: string) => {
+  const sendCode = async (email: string, turnstileTokenOverride?: string) => {
     if (!email) {
       toast.error(i18next.t('Please enter your email first'))
       return false
     }
 
-    // Validate turnstile if validation function is provided
-    if (options?.validateTurnstile && !options.validateTurnstile()) {
+    // Validate turnstile if validation function is provided and the caller did
+    // not already capture and reset a single-use token.
+    if (
+      turnstileTokenOverride === undefined &&
+      options?.validateTurnstile &&
+      !options.validateTurnstile()
+    ) {
       return false
     }
 
     setIsSending(true)
     try {
-      const res = await sendEmailVerification(email, options?.turnstileToken)
+      const res = await sendEmailVerification(
+        email,
+        turnstileTokenOverride ?? options?.turnstileToken
+      )
       if (res?.success) {
         startCountdown()
         toast.success(i18next.t('Verification email sent'))

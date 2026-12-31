@@ -20,6 +20,7 @@ import { Loader2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Turnstile } from '@/components/turnstile'
 import { Button } from '@/components/ui/button'
 import {
   InputOTP,
@@ -35,6 +36,11 @@ export interface VerificationStepProps {
   isSubmitting: boolean
   secondsLeft: number
   isSendingCode: boolean
+  isTurnstileEnabled?: boolean
+  turnstileSiteKey?: string
+  turnstileToken?: string
+  turnstileWidgetKey?: number
+  setTurnstileToken?: (token: string) => void
   onConfirm: (code: string) => Promise<void>
   onResendCode: () => Promise<boolean>
   onBack: () => void
@@ -43,15 +49,25 @@ export interface VerificationStepProps {
 export function VerificationStep(props: VerificationStepProps) {
   const { t } = useTranslation()
   const [code, setCode] = useState('')
+  const turnstileReady =
+    !props.isTurnstileEnabled || Boolean(props.turnstileToken)
+  const turnstilePendingTitle = !turnstileReady
+    ? t('Please wait a moment, human check is initializing...')
+    : undefined
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (code.length !== 6 || props.isSubmitting) return
+    if (code.length !== 6 || props.isSubmitting || !turnstileReady) return
     await props.onConfirm(code)
   }
 
   const handleResend = async () => {
-    if (props.isSubmitting || props.isSendingCode || props.secondsLeft > 0) {
+    if (
+      props.isSubmitting ||
+      props.isSendingCode ||
+      props.secondsLeft > 0 ||
+      !turnstileReady
+    ) {
       return
     }
     const sent = await props.onResendCode()
@@ -116,10 +132,23 @@ export function VerificationStep(props: VerificationStepProps) {
           </InputOTPGroup>
         </InputOTP>
 
+        {props.isTurnstileEnabled && props.turnstileSiteKey && (
+          <div>
+            <Turnstile
+              key={props.turnstileWidgetKey}
+              siteKey={props.turnstileSiteKey}
+              theme='dark'
+              onVerify={(token) => props.setTurnstileToken?.(token)}
+              onExpire={() => props.setTurnstileToken?.('')}
+            />
+          </div>
+        )}
+
         <Button
           type='submit'
           className={AUTH_PRIMARY_BUTTON_CLASS}
-          disabled={props.isSubmitting || code.length !== 6}
+          disabled={props.isSubmitting || code.length !== 6 || !turnstileReady}
+          title={turnstilePendingTitle}
         >
           {props.isSubmitting ? (
             <Loader2 className='h-4 w-4 animate-spin' />
@@ -141,8 +170,12 @@ export function VerificationStep(props: VerificationStepProps) {
             type='button'
             onClick={handleResend}
             disabled={
-              props.isSubmitting || props.isSendingCode || props.secondsLeft > 0
+              props.isSubmitting ||
+              props.isSendingCode ||
+              props.secondsLeft > 0 ||
+              !turnstileReady
             }
+            title={props.secondsLeft === 0 ? turnstilePendingTitle : undefined}
             className='hover:text-foreground inline-flex min-h-11 cursor-pointer items-center px-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50'
           >
             {renderResendContent()}
