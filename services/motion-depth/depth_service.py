@@ -11,6 +11,7 @@ import asyncio
 import glob
 import hmac
 import ipaddress
+import math
 import os
 import shutil
 import socket
@@ -66,6 +67,80 @@ STYLE_BLUR_MAX_HOLD_FRAMES = 24
 STYLE_BLUR_MAX_WIPE_FRAMES = 18
 STYLE_BLUR_NON_DARK_LUMA = 12.0
 STYLE_BLUR_WIPE_DELTA_LUMA = 28.0
+DEFAULT_OUTPUT_MAX_SHORT_SIDE = 576
+MIN_OUTPUT_SHORT_SIDE = 300
+MAX_OUTPUT_SHORT_SIDE = 2160
+MIN_OUTPUT_PIXELS_FLOOR = 450_000
+DEFAULT_OUTPUT_CRF = 24
+MIN_OUTPUT_CRF = 18
+MAX_OUTPUT_CRF = 32
+
+
+def _clamp_output_max_short_side(raw) -> int:
+    """Validate and clamp optional output_max_short_side (0 disables downscaling)."""
+    if raw is None:
+        return DEFAULT_OUTPUT_MAX_SHORT_SIDE
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ValueError("output_max_short_side must be an integer")
+    if raw <= 0:
+        return 0
+    return max(MIN_OUTPUT_SHORT_SIDE, min(MAX_OUTPUT_SHORT_SIDE, raw))
+
+
+def _clamp_output_crf(raw) -> int:
+    """Validate and clamp optional H.264 CRF for driver and style outputs."""
+    if raw is None:
+        return DEFAULT_OUTPUT_CRF
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ValueError("output_crf must be an integer")
+    return max(MIN_OUTPUT_CRF, min(MAX_OUTPUT_CRF, raw))
+
+
+def _compute_output_dimensions(
+    src_w: int,
+    src_h: int,
+    *,
+    max_short_side: int = DEFAULT_OUTPUT_MAX_SHORT_SIDE,
+    min_pixels: int = MIN_OUTPUT_PIXELS_FLOOR,
+    min_side: int = MIN_OUTPUT_SHORT_SIDE,
+) -> tuple[int, int]:
+    """Compute even output dimensions preserving aspect ratio and upstream pixel floors."""
+    base_w = int(src_w) & ~1
+    base_h = int(src_h) & ~1
+    if base_w < 2 or base_h < 2:
+        raise ValueError("Video resolution is too small")
+
+    short_side = min(base_w, base_h)
+    if max_short_side <= 0 or short_side <= max_short_side:
+        return base_w, base_h
+
+    scale = max_short_side / float(short_side)
+    src_pixels = base_w * base_h
+    if src_pixels >= min_pixels:
+        scale = max(scale, math.sqrt(min_pixels / float(src_pixels)))
+    if short_side >= min_side:
+        scale = max(scale, min_side / float(short_side))
+    scale = min(1.0, scale)
+
+    out_w = max(2, min(base_w, int(round(base_w * scale / 2.0)) * 2))
+    out_h = max(2, min(base_h, int(round(base_h * scale / 2.0)) * 2))
+
+    if src_pixels >= min_pixels:
+        while out_w * out_h < min_pixels and (out_w < base_w or out_h < base_h):
+            if base_w >= base_h:
+                next_w = min(base_w, out_w + 2)
+                next_h = max(2, min(base_h, int(round(next_w * base_h / float(base_w) / 2.0)) * 2))
+                if next_h == out_h and next_w == out_w:
+                    next_h = min(base_h, out_h + 2)
+                out_w, out_h = next_w, next_h
+            else:
+                next_h = min(base_h, out_h + 2)
+                next_w = max(2, min(base_w, int(round(next_h * base_w / float(base_h) / 2.0)) * 2))
+                if next_w == out_w and next_h == out_h:
+                    next_w = min(base_w, out_w + 2)
+                out_w, out_h = next_w, next_h
+
+    return out_w, out_h
 
 _SECRET_NAME = os.environ.get("DEPTH_SERVICE_MODAL_SECRET", DEFAULT_SECRET_NAME).strip()
 _CLS_SECRETS = [modal.Secret.from_name(_SECRET_NAME)] if _SECRET_NAME else []
@@ -457,7 +532,12 @@ def _probe_closeup_face_ratio(
             if not ok or fr is None:
                 continue
             if fr.shape[1] != even_w or fr.shape[0] != even_h:
-                fr = cv2.resize(fr, (even_w, even_h))
+                interp = (
+                    cv2.INTER_AREA
+                    if (even_w < fr.shape[1] or even_h < fr.shape[0])
+                    else cv2.INTER_LINEAR
+                )
+                fr = cv2.resize(fr, (even_w, even_h), interpolation=interp)
             kps_all, sc_all = wholebody(fr)
             p, s = _pick_primary_person(kps_all, sc_all, even_w, even_h, prev_center)
             if p is None:
@@ -963,7 +1043,7 @@ async def _download_video_safe(raw_url: str, in_path: str, allow_http: bool) -> 
     gpu="L4",
     secrets=_CLS_SECRETS,
     scaledown_window=60,
-    timeout=300,
+    timeout=420,
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
 )
@@ -1042,9 +1122,11 @@ class DepthVideoService:
         suppress_outer_hair: bool,
         closeup_pose_fallback: bool,
         return_face_blur_style: bool = False,
+        output_max_short_side: int = DEFAULT_OUTPUT_MAX_SHORT_SIDE,
+        output_crf: int = DEFAULT_OUTPUT_CRF,
         batch_size: int,
     ) -> tuple[
-        float, float, float, float, float, float, int, int, int, int, int, str, str, float, bool
+        float, float, float, float, float, float, int, int, int, int, int, int, int, str, str, float, bool
     ]:
         import cv2
         import numpy as np
@@ -1116,13 +1198,19 @@ class DepthVideoService:
 
             # Derive output dimensions from the OpenCV auto-oriented decoded frame so
             # 90/270-degree rotated mobile portraits are preserved rather than squashed.
-            even_w = int(first_bgr.shape[1]) & ~1
-            even_h = int(first_bgr.shape[0]) & ~1
-            if even_w < 2 or even_h < 2:
-                raise ValueError("Video resolution is too small")
+            src_w = int(first_bgr.shape[1])
+            src_h = int(first_bgr.shape[0])
+            even_w, even_h = _compute_output_dimensions(
+                src_w, src_h, max_short_side=output_max_short_side
+            )
 
             if first_bgr.shape[1] != even_w or first_bgr.shape[0] != even_h:
-                first_bgr = cv2.resize(first_bgr, (even_w, even_h))
+                interp = (
+                    cv2.INTER_AREA
+                    if (even_w < first_bgr.shape[1] or even_h < first_bgr.shape[0])
+                    else cv2.INTER_LINEAR
+                )
+                first_bgr = cv2.resize(first_bgr, (even_w, even_h), interpolation=interp)
 
             if closeup_pose_fallback:
                 t_shot0 = time.perf_counter()
@@ -1177,7 +1265,7 @@ class DepthVideoService:
                         "-preset",
                         "fast",
                         "-crf",
-                        "18",
+                        str(output_crf),
                         "-pix_fmt",
                         "yuv420p",
                         "-c:a",
@@ -1198,7 +1286,7 @@ class DepthVideoService:
                         "-preset",
                         "fast",
                         "-crf",
-                        "18",
+                        str(output_crf),
                         "-pix_fmt",
                         "yuv420p",
                         "-an",
@@ -1245,7 +1333,7 @@ class DepthVideoService:
                     "-preset",
                     "fast",
                     "-crf",
-                    "18",
+                    str(output_crf),
                     "-pix_fmt",
                     "yuv420p",
                     "-an",
@@ -1381,7 +1469,12 @@ class DepthVideoService:
                     if not ok:
                         break
                     if frame_bgr.shape[1] != even_w or frame_bgr.shape[0] != even_h:
-                        frame_bgr = cv2.resize(frame_bgr, (even_w, even_h))
+                        interp = (
+                            cv2.INTER_AREA
+                            if (even_w < frame_bgr.shape[1] or even_h < frame_bgr.shape[0])
+                            else cv2.INTER_LINEAR
+                        )
+                        frame_bgr = cv2.resize(frame_bgr, (even_w, even_h), interpolation=interp)
                     batch.append(frame_bgr)
                     frame_count += 1
                     if len(batch) >= batch_size:
@@ -1442,6 +1535,8 @@ class DepthVideoService:
             frame_count,
             soft_head_frames,
             blur_state.blurred_frames,
+            src_w,
+            src_h,
             even_w,
             even_h,
             fps_str,
@@ -1490,6 +1585,10 @@ class DepthVideoService:
             suppress_outer_hair = bool(payload.get("suppress_outer_hair", False))
             closeup_pose_fallback = bool(payload.get("closeup_pose_fallback", False))
             return_face_blur_style = bool(payload.get("return_face_blur_style", False))
+            output_max_short_side = _clamp_output_max_short_side(
+                payload.get("output_max_short_side")
+            )
+            output_crf = _clamp_output_crf(payload.get("output_crf"))
             batch_size = max(1, min(32, int(payload.get("batch_size", 24))))
         except (TypeError, ValueError) as exc:
             return JSONResponse({"error": f"Invalid request payload: {exc}"}, status_code=400)
@@ -1527,6 +1626,8 @@ class DepthVideoService:
                     frame_count,
                     soft_head_frames,
                     style_blur_frames,
+                    src_w,
+                    src_h,
                     even_w,
                     even_h,
                     fps_str,
@@ -1548,6 +1649,8 @@ class DepthVideoService:
                     suppress_outer_hair=suppress_outer_hair,
                     closeup_pose_fallback=closeup_pose_fallback,
                     return_face_blur_style=return_face_blur_style,
+                    output_max_short_side=output_max_short_side,
+                    output_crf=output_crf,
                     batch_size=batch_size,
                 )
             except (ValueError, subprocess.CalledProcessError) as exc:
@@ -1585,7 +1688,9 @@ class DepthVideoService:
             "X-Style-Blur-Frames": str(style_blur_frames),
             "X-Motion-Driver": driver_mode,
             "X-Median-Face-Ratio": f"{median_face_ratio:.3f}",
+            "X-Source-Resolution": f"{src_w}x{src_h}",
             "X-Video-Resolution": f"{even_w}x{even_h}",
+            "X-Output-Crf": str(output_crf),
             "X-Video-FPS": fps_str,
             "X-Model": MODEL_ID,
             "X-Gpu": "L4",

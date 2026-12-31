@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -694,10 +693,8 @@ func PostInfluencerMotion(c *gin.Context) {
 	influencerRelaySubmit(c, "/pg/video/generations", ActionInfluencerMotion, out, meta)
 }
 
-// influencerMotionPlanner is the prompt planner used before a queued motion task
-// is sent; tests replace it to avoid provider calls.
+// fork: motion planning hooks; tests replace them to avoid provider/sidecar calls.
 var (
-	influencerMotionPlanner        = service.PlanInfluencerMotionPrompt
 	influencerMotionDepthEnabled   = service.InfluencerMotionDepthEnabled
 	influencerMotionDepthPlanner   = service.PlanInfluencerMotionDepthPrompt
 	influencerMotionDepthConverter = service.ConvertInfluencerMotionDepthVideo
@@ -809,15 +806,6 @@ func shouldAttachInfluencerMotionStyleBlur(characterType string, durationSec flo
 	return true
 }
 
-func influencerMotionAllowStaticFallback() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK"))) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
-}
-
 func setInfluencerMotionVideoURLs(out map[string]any, urls ...string) {
 	filtered := make([]string, 0, len(urls))
 	for _, raw := range urls {
@@ -850,10 +838,11 @@ func applyExplicitSilentDepthAudio(out map[string]any, task *model.Task) {
 	}
 }
 
-// prepareInfluencerMotionPrompt durably fences motion prompt and optional depth
-// planning inside the queue worker before any upstream video send or native
-// charge. Completed results are restored identically on recovery; planning
-// failures fail closed unless INFLUENCER_MOTION_ALLOW_STATIC_FALLBACK opts in.
+// fork: prepareInfluencerMotionPrompt strictly requires the silent depth-video
+// pipeline before any upstream video send or native charge. Unconfigured,
+// failed, or non-depth preparations fail closed so the original frozen clip
+// (which retains its original audio track for post-success muxing) is never
+// submitted upstream. Completed depth plans are restored identically on recovery.
 func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out map[string]any, scanner *model.SystemTask, runnerID string) error {
 	var meta struct {
 		Mode                string   `json:"mode"`
@@ -879,13 +868,11 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 	}
 	if !begun {
 		if preparation != nil && preparation.State == model.GenerationMotionPlanReady && strings.TrimSpace(preparation.Prompt) != "" {
-			if preparation.Path == model.GenerationMotionPathDepth {
-				if strings.TrimSpace(preparation.VideoURL) == "" {
-					return errors.New("动作规划结果不完整，视频生成未开始")
-				}
-				setInfluencerMotionVideoURLs(out, preparation.VideoURL, preparation.StyleVideoURL)
-				applyExplicitSilentDepthAudio(out, task)
+			if preparation.Path != model.GenerationMotionPathDepth || strings.TrimSpace(preparation.VideoURL) == "" {
+				return errors.New("动作规划结果不完整，视频生成未开始")
 			}
+			setInfluencerMotionVideoURLs(out, preparation.VideoURL, preparation.StyleVideoURL)
+			applyExplicitSilentDepthAudio(out, task)
 			out["prompt"] = preparation.Prompt
 			return nil
 		}
@@ -904,198 +891,163 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 		PublicCatalogVideo: publicCatalogVideo,
 		ImageURLs:          images,
 	}
-	allowFallback := influencerMotionAllowStaticFallback()
 	detailsObj := influencerMotionPlanDetails{
 		DepthEnabled:    influencerMotionDepthEnabled() && task.UserId > 0,
-		FallbackAllowed: allowFallback,
+		FallbackAllowed: false,
+		FallbackUsed:    false,
 		DepthOutcome:    "not_sent",
 		LegacyOutcome:   "not_sent",
 	}
 
-	var (
-		depthPlanErr error
-		legacyErr    error
-	)
-	if _, configErr := service.ResolveInfluencerMotionPlannerGroup(); configErr != nil {
-		common.SysError(common.LogText("influencer motion planner invalid group config: %v", configErr))
-		legacyErr = configErr
-	} else {
-		if detailsObj.DepthEnabled {
-			stepCtx, cancelStep := context.WithCancel(ctx)
-			defer cancelStep()
-
-			var (
-				depthPlan     service.InfluencerMotionPlan
-				depthURL      string
-				styleVideoURL string
-				motionDriver  string
-				discardDepth  func()
-				discardStyle  func()
-				depthErr      error
-				wg            sync.WaitGroup
-			)
-			effectiveDurationSec := meta.SourceDurationSec
-			if effectiveDurationSec <= 0 && meta.DurationSec > 0 {
-				// Legacy queued tasks omit source_duration_sec; add rounding slack so a
-				// rounded 15s clip (potentially 15.4s raw) fails closed under the 30s dual cap.
-				effectiveDurationSec = float64(meta.DurationSec) + 0.5
-			}
-			wantStyleBlur := shouldAttachInfluencerMotionStyleBlur(meta.CharacterType, effectiveDurationSec, len(images), meta.ImageTags, meta.Prompt)
-			wg.Go(func() {
-				depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
-				if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
-					cancelStep()
-				}
-			})
-			wg.Go(func() {
-				depthCtx := stepCtx
-				charType := strings.ToLower(strings.TrimSpace(meta.CharacterType))
-				softHeadEnabled := service.InfluencerMotionDepthSoftHeadEnabled()
-				closeupPoseEnabled := service.InfluencerMotionDepthCloseupPoseEnabled()
-				if (charType == "" || charType == "human") && (softHeadEnabled || closeupPoseEnabled || wantStyleBlur) {
-					depthCtx = service.WithInfluencerMotionDepthOptions(stepCtx, service.InfluencerMotionDepthOptions{
-						SoftHead:            softHeadEnabled,
-						SuppressOuterHair:   softHeadEnabled,
-						CloseupPoseFallback: closeupPoseEnabled,
-						ReturnFaceBlurStyle: wantStyleBlur,
-						DriverOut:           &motionDriver,
-						StyleVideoURLOut:    &styleVideoURL,
-						StyleCleanupOut:     &discardStyle,
-					})
-				}
-				depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
-				if depthErr != nil || strings.TrimSpace(depthURL) == "" {
-					cancelStep()
-				}
-			})
-			wg.Wait()
-
-			detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
-			if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
-				finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
-				switch motionDriver {
-				case service.MotionDriverPose:
-					finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
-				case service.MotionDriverMannequin:
-					finalPrompt = service.AdaptInfluencerMotionPromptForMannequinDriver(finalPrompt)
-				}
-				if strings.TrimSpace(styleVideoURL) != "" {
-					if styledPrompt, applied := service.AdaptInfluencerMotionPromptForStyleVideo(finalPrompt, motionDriver); applied {
-						finalPrompt = styledPrompt
-						detailsObj.StyleVideoUsed = true
-					} else {
-						if discardStyle != nil {
-							discardStyle()
-							discardStyle = nil
-						}
-						styleVideoURL = ""
-						common.SysLog("influencer motion style blur skipped: adapted prompt exceeded 6000-rune limit")
-					}
-				}
-				detailsObj.DepthUsed = true
-				detailsObj.PlanCacheHit = depthPlan.CacheHit
-				detailsObj.MotionDriver = motionDriver
-				detailsObj.Path = model.GenerationMotionPathDepth
-				detailsObj.DepthOutcome = "received"
-				details, marshalErr := common.Marshal(detailsObj)
-				if marshalErr != nil {
-					if discardDepth != nil {
-						discardDepth()
-					}
-					return errors.New("动作规划结果无法保存，视频生成未开始")
-				}
-				if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
-					State:         model.GenerationMotionPlanReady,
-					Path:          model.GenerationMotionPathDepth,
-					Prompt:        finalPrompt,
-					VideoURL:      depthURL,
-					StyleVideoURL: styleVideoURL,
-					Details:       details,
-				}); err != nil {
-					if discardDepth != nil {
-						discardDepth()
-					}
-					return errors.New("动作规划结果未确认保存，视频生成未开始")
-				}
-				out["prompt"] = finalPrompt
-				applyExplicitSilentDepthAudio(out, task)
-				setInfluencerMotionVideoURLs(out, depthURL, styleVideoURL)
-				return nil
-			}
-			if discardDepth != nil {
-				discardDepth()
-			}
-			if ctx.Err() != nil || slices.ContainsFunc(depthPlan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
-				detailsObj.DepthOutcome = "unknown"
-			} else {
-				detailsObj.DepthOutcome = "failed"
-			}
-			if depthPlanErr != nil {
-				common.SysLog("influencer motion depth prompt failed: " + depthPlanErr.Error())
-			}
-			if depthErr != nil {
-				common.SysLog("influencer motion depth conversion failed: " + depthErr.Error())
-			}
-		}
-
-		refUnavailable := errors.Is(depthPlanErr, service.ErrInfluencerMotionReferenceUnavailable)
-		if ctx.Err() == nil && !refUnavailable {
-			var plan service.InfluencerMotionPlan
-			plan, legacyErr = influencerMotionPlanner(ctx, in)
-			detailsObj.Traces = append(detailsObj.Traces, plan.Traces...)
-			if legacyErr == nil && strings.TrimSpace(plan.Prompt) != "" {
-				finalPrompt := applyInfluencerMotionSpeciesPriority(plan.Prompt, meta.CharacterType)
-				detailsObj.Path = model.GenerationMotionPathLegacy
-				detailsObj.LegacyOutcome = "received"
-				details, err := common.Marshal(detailsObj)
-				if err != nil {
-					return errors.New("动作规划结果无法保存，视频生成未开始")
-				}
-				if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
-					State:   model.GenerationMotionPlanReady,
-					Path:    model.GenerationMotionPathLegacy,
-					Prompt:  finalPrompt,
-					Details: details,
-				}); err != nil {
-					return errors.New("动作规划结果未确认保存，视频生成未开始")
-				}
-				out["prompt"] = finalPrompt
-				return nil
-			}
-			if ctx.Err() != nil || slices.ContainsFunc(plan.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
-				detailsObj.LegacyOutcome = "unknown"
-			} else {
-				detailsObj.LegacyOutcome = "failed"
-			}
-		}
-	}
-
-	refUnavailable := errors.Is(depthPlanErr, service.ErrInfluencerMotionReferenceUnavailable) || errors.Is(legacyErr, service.ErrInfluencerMotionReferenceUnavailable)
-	staticPrompt, _ := out["prompt"].(string)
-	if ctx.Err() == nil && !refUnavailable && allowFallback && strings.TrimSpace(staticPrompt) != "" {
-		if legacyErr != nil {
-			common.SysLog("influencer motion prompt planning fell back to the fixed framing: " + legacyErr.Error())
-		}
-		detailsObj.Path = model.GenerationMotionPathStaticFallback
-		detailsObj.FallbackUsed = true
-		details, err := common.Marshal(detailsObj)
-		if err != nil {
+	if !detailsObj.DepthEnabled {
+		detailsObj.DepthOutcome = "not_configured"
+		details, marshalErr := common.Marshal(detailsObj)
+		if marshalErr != nil {
 			return errors.New("动作规划结果无法保存，视频生成未开始")
 		}
 		if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
-			State:   model.GenerationMotionPlanReady,
-			Path:    model.GenerationMotionPathStaticFallback,
-			Prompt:  staticPrompt,
+			State:   model.GenerationMotionPlanFailed,
 			Details: details,
 		}); err != nil {
 			return errors.New("动作规划结果未确认保存，视频生成未开始")
 		}
+		return errors.New("参考视频动作预处理服务未就绪，视频生成未开始")
+	}
+
+	var (
+		depthPlanErr error
+		depthErr     error
+	)
+	if _, configErr := service.ResolveInfluencerMotionPlannerGroup(); configErr != nil {
+		common.SysError(common.LogText("influencer motion planner invalid group config: %v", configErr))
+		details, marshalErr := common.Marshal(detailsObj)
+		if marshalErr != nil {
+			return errors.New("动作规划结果无法保存，视频生成未开始")
+		}
+		if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+			State:   model.GenerationMotionPlanFailed,
+			Details: details,
+		}); err != nil {
+			return errors.New("动作规划结果未确认保存，视频生成未开始")
+		}
+		return errors.New("动作规划失败或未完成，视频生成未开始")
+	}
+
+	stepCtx, cancelStep := context.WithCancel(ctx)
+	defer cancelStep()
+
+	var (
+		depthPlan     service.InfluencerMotionPlan
+		depthURL      string
+		styleVideoURL string
+		motionDriver  string
+		discardDepth  func()
+		discardStyle  func()
+		wg            sync.WaitGroup
+	)
+	effectiveDurationSec := meta.SourceDurationSec
+	if effectiveDurationSec <= 0 && meta.DurationSec > 0 {
+		// Legacy queued tasks omit source_duration_sec; add rounding slack so a
+		// rounded 15s clip (potentially 15.4s raw) fails closed under the 30s dual cap.
+		effectiveDurationSec = float64(meta.DurationSec) + 0.5
+	}
+	wantStyleBlur := shouldAttachInfluencerMotionStyleBlur(meta.CharacterType, effectiveDurationSec, len(images), meta.ImageTags, meta.Prompt)
+	wg.Go(func() {
+		depthPlan, depthPlanErr = influencerMotionDepthPlanner(stepCtx, in)
+		if depthPlanErr != nil || strings.TrimSpace(depthPlan.Prompt) == "" {
+			cancelStep()
+		}
+	})
+	wg.Go(func() {
+		depthCtx := stepCtx
+		charType := strings.ToLower(strings.TrimSpace(meta.CharacterType))
+		softHeadEnabled := service.InfluencerMotionDepthSoftHeadEnabled()
+		closeupPoseEnabled := service.InfluencerMotionDepthCloseupPoseEnabled()
+		if (charType == "" || charType == "human") && (softHeadEnabled || closeupPoseEnabled || wantStyleBlur) {
+			depthCtx = service.WithInfluencerMotionDepthOptions(stepCtx, service.InfluencerMotionDepthOptions{
+				SoftHead:            softHeadEnabled,
+				SuppressOuterHair:   softHeadEnabled,
+				CloseupPoseFallback: closeupPoseEnabled,
+				ReturnFaceBlurStyle: wantStyleBlur,
+				DriverOut:           &motionDriver,
+				StyleVideoURLOut:    &styleVideoURL,
+				StyleCleanupOut:     &discardStyle,
+			})
+		}
+		depthURL, discardDepth, depthErr = influencerMotionDepthConverter(depthCtx, task.UserId, videos[0])
+		if depthErr != nil || strings.TrimSpace(depthURL) == "" {
+			cancelStep()
+		}
+	})
+	wg.Wait()
+
+	detailsObj.Traces = append(detailsObj.Traces, depthPlan.Traces...)
+	if depthPlanErr == nil && depthErr == nil && strings.TrimSpace(depthPlan.Prompt) != "" && strings.TrimSpace(depthURL) != "" {
+		finalPrompt := applyInfluencerMotionSpeciesPriority(depthPlan.Prompt, meta.CharacterType)
+		switch motionDriver {
+		case service.MotionDriverPose:
+			finalPrompt = service.AdaptInfluencerMotionPromptForPoseDriver(finalPrompt)
+		case service.MotionDriverMannequin:
+			finalPrompt = service.AdaptInfluencerMotionPromptForMannequinDriver(finalPrompt)
+		}
+		if strings.TrimSpace(styleVideoURL) != "" {
+			if styledPrompt, applied := service.AdaptInfluencerMotionPromptForStyleVideo(finalPrompt, motionDriver); applied {
+				finalPrompt = styledPrompt
+				detailsObj.StyleVideoUsed = true
+			} else {
+				if discardStyle != nil {
+					discardStyle()
+					discardStyle = nil
+				}
+				styleVideoURL = ""
+				common.SysLog("influencer motion style blur skipped: adapted prompt exceeded 6000-rune limit")
+			}
+		}
+		detailsObj.DepthUsed = true
+		detailsObj.PlanCacheHit = depthPlan.CacheHit
+		detailsObj.MotionDriver = motionDriver
+		detailsObj.Path = model.GenerationMotionPathDepth
+		detailsObj.DepthOutcome = "received"
+		details, marshalErr := common.Marshal(detailsObj)
+		if marshalErr != nil {
+			if discardDepth != nil {
+				discardDepth()
+			}
+			return errors.New("动作规划结果无法保存，视频生成未开始")
+		}
+		if err := model.FinishGenerationMotionPreparation(ctx, task, scanner, runnerID, model.GenerationMotionPreparation{
+			State:         model.GenerationMotionPlanReady,
+			Path:          model.GenerationMotionPathDepth,
+			Prompt:        finalPrompt,
+			VideoURL:      depthURL,
+			StyleVideoURL: styleVideoURL,
+			Details:       details,
+		}); err != nil {
+			if discardDepth != nil {
+				discardDepth()
+			}
+			return errors.New("动作规划结果未确认保存，视频生成未开始")
+		}
+		out["prompt"] = finalPrompt
+		applyExplicitSilentDepthAudio(out, task)
+		setInfluencerMotionVideoURLs(out, depthURL, styleVideoURL)
 		return nil
+	}
+	if discardDepth != nil {
+		discardDepth()
+	}
+	if depthPlanErr != nil {
+		common.SysLog("influencer motion depth prompt failed: " + depthPlanErr.Error())
+	}
+	if depthErr != nil {
+		common.SysLog("influencer motion depth conversion failed: " + depthErr.Error())
 	}
 
 	state := model.GenerationMotionPlanFailed
+	detailsObj.DepthOutcome = "failed"
 	if ctx.Err() != nil || slices.ContainsFunc(detailsObj.Traces, func(t service.InfluencerPlannerTrace) bool { return t.Outcome == "unknown" }) {
 		state = model.GenerationMotionPlanUnknown
+		detailsObj.DepthOutcome = "unknown"
 	}
 	details, err := common.Marshal(detailsObj)
 	if err != nil {
@@ -1107,14 +1059,17 @@ func prepareInfluencerMotionPrompt(ctx context.Context, task *model.Task, out ma
 	}); err != nil {
 		return errors.New("动作规划结果未确认保存，视频生成未开始")
 	}
-	if refUnavailable {
+	if errors.Is(depthPlanErr, service.ErrInfluencerMotionReferenceUnavailable) {
 		return errors.New("参考图片或参考视频已过期或无法访问，请重新上传后再试，视频生成未开始")
 	}
-	if errors.Is(legacyErr, service.ErrInfluencerMotionVideoUnobserved) || (legacyErr == nil && errors.Is(depthPlanErr, service.ErrInfluencerMotionVideoUnobserved)) {
+	if errors.Is(depthPlanErr, service.ErrInfluencerMotionVideoUnobserved) {
 		return errors.New("参考视频动作解析未观察到视频画面，视频生成未开始")
 	}
 	if state == model.GenerationMotionPlanUnknown {
 		return errors.New("动作规划结果待核对，视频生成未开始，不会自动重复规划")
+	}
+	if depthErr != nil {
+		return errors.New("参考视频动作预处理失败，请稍后重试，视频生成未开始")
 	}
 	return errors.New("动作规划失败或未完成，视频生成未开始")
 }

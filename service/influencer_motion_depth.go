@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,10 +23,16 @@ import (
 )
 
 const (
-	influencerMotionDepthDefaultTimeoutSec = 180
-	influencerMotionDepthMinTimeoutSec     = 15
-	influencerMotionDepthMaxTimeoutSec     = 600
-	influencerMotionDepthStoragePrefix     = model.InternalUploadPathInfluencerReferenceDepth + "/"
+	influencerMotionDepthDefaultTimeoutSec   = 300
+	influencerMotionDepthMinTimeoutSec       = 15
+	influencerMotionDepthMaxTimeoutSec       = 600
+	influencerMotionDepthDefaultMaxShortSide = 576
+	influencerMotionDepthMinShortSide        = 300
+	influencerMotionDepthMaxShortSide        = 2160
+	influencerMotionDepthDefaultCRF          = 24
+	influencerMotionDepthMinCRF              = 18
+	influencerMotionDepthMaxCRF              = 32
+	influencerMotionDepthStoragePrefix       = model.InternalUploadPathInfluencerReferenceDepth + "/"
 
 	MotionDriverDepth     = "depth"
 	MotionDriverPose      = "pose"
@@ -116,6 +123,38 @@ func influencerMotionDepthConfig() (string, string, time.Duration) {
 	return endpoint, token, time.Duration(timeoutSec) * time.Second
 }
 
+func influencerMotionDepthOutputOptions() (int, int) {
+	maxShortSide := influencerMotionDepthDefaultMaxShortSide
+	if raw := strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			if parsed <= 0 {
+				maxShortSide = 0
+			} else if parsed < influencerMotionDepthMinShortSide {
+				maxShortSide = influencerMotionDepthMinShortSide
+			} else if parsed > influencerMotionDepthMaxShortSide {
+				maxShortSide = influencerMotionDepthMaxShortSide
+			} else {
+				maxShortSide = parsed
+			}
+		}
+	}
+
+	crf := influencerMotionDepthDefaultCRF
+	if raw := strings.TrimSpace(os.Getenv("INFLUENCER_MOTION_DEPTH_CRF")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			if parsed < influencerMotionDepthMinCRF {
+				crf = influencerMotionDepthMinCRF
+			} else if parsed > influencerMotionDepthMaxCRF {
+				crf = influencerMotionDepthMaxCRF
+			} else {
+				crf = parsed
+			}
+		}
+	}
+
+	return maxShortSide, crf
+}
+
 func hasSafeHTTPSHost(rawURL string) bool {
 	if rawURL == "" || len(rawURL) > 2048 {
 		return false
@@ -166,14 +205,17 @@ func ConvertInfluencerMotionDepthVideoWithOptions(ctx context.Context, userID in
 		return "", nil, fmt.Errorf("depth input video URL rejected: %w", err)
 	}
 
+	maxShortSide, crf := influencerMotionDepthOutputOptions()
 	reqPayload := map[string]any{
-		"video_url":      videoURL,
-		"smoothing":      60,
-		"subject_boost":  70,
-		"bg_crush":       55,
-		"gamma":          0.85,
-		"invert":         false,
-		"preserve_audio": false,
+		"video_url":             videoURL,
+		"smoothing":             60,
+		"subject_boost":         70,
+		"bg_crush":              55,
+		"gamma":                 0.85,
+		"invert":                false,
+		"preserve_audio":        false,
+		"output_max_short_side": maxShortSide,
+		"output_crf":            crf,
 	}
 	if opts.SoftHead {
 		reqPayload["soft_head"] = true

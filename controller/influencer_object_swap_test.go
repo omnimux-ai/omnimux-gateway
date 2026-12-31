@@ -252,24 +252,18 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 			precharged := generationMaterialObservePrecharge(t, db)
 
 			var (
-				motionCalls    atomic.Int32
 				depthPlanCalls atomic.Int32
 				depthConvCalls atomic.Int32
 				swapCalls      atomic.Int32
 				recreateCalls  atomic.Int32
 			)
-			prevMotion, prevDepthEnabled, prevDepthPlanner, prevDepthConv, prevRecreate := influencerMotionPlanner, influencerMotionDepthEnabled, influencerMotionDepthPlanner, influencerMotionDepthConverter, influencerRecreatePlanner
+			prevDepthEnabled, prevDepthPlanner, prevDepthConv, prevRecreate := influencerMotionDepthEnabled, influencerMotionDepthPlanner, influencerMotionDepthConverter, influencerRecreatePlanner
 			t.Cleanup(func() {
-				influencerMotionPlanner = prevMotion
 				influencerMotionDepthEnabled = prevDepthEnabled
 				influencerMotionDepthPlanner = prevDepthPlanner
 				influencerMotionDepthConverter = prevDepthConv
 				influencerRecreatePlanner = prevRecreate
 			})
-			influencerMotionPlanner = func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
-				motionCalls.Add(1)
-				return service.InfluencerMotionPlan{Prompt: "unused"}, nil
-			}
 			influencerMotionDepthEnabled = func() bool { return true }
 			influencerMotionDepthPlanner = func(context.Context, service.InfluencerMotionPlanInput) (service.InfluencerMotionPlan, error) {
 				depthPlanCalls.Add(1)
@@ -324,7 +318,6 @@ func TestWorkerPlanningFundingRecheckStopsBeforePlannerWhenBalanceDrained(t *tes
 
 			dispatchInfluencerGeneration(context.Background(), task, scanner, "correction")
 
-			assert.Zero(t, motionCalls.Load())
 			assert.Zero(t, depthPlanCalls.Load())
 			assert.Zero(t, depthConvCalls.Load())
 			assert.Zero(t, swapCalls.Load())
