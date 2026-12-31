@@ -445,6 +445,16 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	register(NativeTaskUsageSpec{
 		Schema: map[string]jsplugin.UsageFieldSchema{
 			"image_count": imageCountField(),
+			"resolution":  resolutionEnumField("Output image resolution", "输出图片分辨率", "1K", "2K", "4K"),
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "1K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "1K"}},
+			{Label: "4K 1 image", Facts: map[string]any{"image_count": 1, "resolution": "4K"}},
+		},
+	}, "gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"image_count": imageCountField(),
 			"size":        resolutionEnumField("Output image size tier", "输出图片尺寸档位", "1K", "1.5K", "2K"),
 		},
 		Examples: []jsplugin.UsageExample{

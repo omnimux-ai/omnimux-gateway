@@ -1285,6 +1285,59 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("dedicated flare and sunburst models lock version and support directives", func(t *testing.T) {
+		assert.True(t, IsAsyncImageModel("gpt-image-2.6-flare"))
+		assert.True(t, IsAsyncImageModel("gpt-image-2.6-sunburst"))
+
+		adaptor := &TaskAdaptor{baseURL: "https://provider.example"}
+
+		// Matching variant succeeds and omits version from usage facts.
+		ctxFlare := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-flare","prompt":"a teapot","resolution":"2k","size":"16:9"}`)
+		infoFlare := newImageRelayInfo("gpt-image-2.6-flare", "https://provider.example")
+		infoFlare.UpstreamModelName = "gpt-image-2.6-ext#res=1k,2k,4k"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxFlare, infoFlare))
+		factsFlare, err := adaptor.ExtractUsageFactsValidated(ctxFlare, infoFlare)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"image_count": float64(1), "resolution": "2K"}, factsFlare)
+		bodyReader, err := adaptor.BuildRequestBody(ctxFlare, infoFlare)
+		require.NoError(t, err)
+		bodyBytes, err := io.ReadAll(bodyReader)
+		require.NoError(t, err)
+		var extBody map[string]any
+		require.NoError(t, common.Unmarshal(bodyBytes, &extBody))
+		assert.Equal(t, "gpt-image-2.6-ext", extBody["model"])
+		assert.Equal(t, "flare", extBody["version"])
+		assert.Equal(t, "2k", extBody["resolution"])
+		assert.Equal(t, "16:9", extBody["size"])
+
+		// Conflicting version is rejected.
+		ctxConflict := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-sunburst","prompt":"a teapot","version":"flare"}`)
+		infoConflict := newImageRelayInfo("gpt-image-2.6-sunburst", "https://provider.example")
+		require.NotNil(t, adaptor.ValidateRequestAndSetAction(ctxConflict, infoConflict))
+
+		// size4k=4096 directive emits 4096x2304 for 16:9 4K.
+		ctx4K := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-sunburst","prompt":"a vase","resolution":"4k","size":"16:9"}`)
+		info4K := newImageRelayInfo("gpt-image-2.6-sunburst", "https://provider.example")
+		info4K.UpstreamModelName = "gpt-image-2.6-sunburst-A#res=2k,4k&size4k=4096"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx4K, info4K))
+		r4K, err := adaptor.BuildRequestBody(ctx4K, info4K)
+		require.NoError(t, err)
+		b4K, err := io.ReadAll(r4K)
+		require.NoError(t, err)
+		var p4K map[string]any
+		require.NoError(t, common.Unmarshal(b4K, &p4K))
+		assert.Equal(t, "gpt-image-2.6-sunburst-A", p4K["model"])
+		assert.Equal(t, "4096x2304", p4K["size"])
+
+		// edits=none rejects reference edits if reached directly.
+		ctxNoEdit := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-flare","prompt":"edit","image_urls":["https://cdn.example/a.png"]}`)
+		infoNoEdit := newImageRelayInfo("gpt-image-2.6-flare", "https://provider.example")
+		infoNoEdit.UpstreamModelName = "gpt-image-2.6-flare-new#res=1k&ver=flare&edits=none&size=ratio"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxNoEdit, infoNoEdit))
+		_, err = adaptor.BuildRequestBody(ctxNoEdit, infoNoEdit)
+		require.Error(t, err)
+	})
 }
 
 func TestNanoBanana3ContractAndBilling(t *testing.T) {

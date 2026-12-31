@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "dda777f3164cec56",
+  "version": "bb95710c67c20a8d",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -5227,7 +5227,7 @@
       "model_id": "gpt-image-2.6",
       "display_name": "GPT Image 2.6",
       "schemaVersion": "2.0",
-      "contractVersion": "5a3136c1277a95e7",
+      "contractVersion": "5a178ecb2ff5b4d4",
       "execution_status": "live",
       "family": "image",
       "brand_id": "openai",
@@ -5565,8 +5565,650 @@
         },
         "pricing_basis": "image_count",
         "notes": {
-          "en": "Charged per generated image; rates vary by version (flare / sunburst) and resolution tier (1K / 2K / 4K). Actual pricing is determined by the live quote from /api/pricing and applicable group and membership multipliers shown before submission.",
-          "zh": "按生成图片张数计费，不同 version（flare / sunburst）与 resolution（1K / 2K / 4K）档位价格不同；实际费用由 /api/pricing 实时报价、适用分组与会员倍率确定，以提交前报价为准。"
+          "en": "Charged per generated image by resolution tier (1K / 2K / 4K), with identical pricing for flare and sunburst. Actual pricing is determined by the live quote from /api/pricing and applicable group and membership multipliers shown before submission.",
+          "zh": "按生成图片张数与 resolution（1K / 2K / 4K）档位计费，flare 与 sunburst 同价；实际费用由 /api/pricing 实时报价、适用分组与会员倍率确定，以提交前报价为准。"
+        }
+      }
+    },
+    "gpt-image-2.6-flare": {
+      "model_id": "gpt-image-2.6-flare",
+      "display_name": "GPT Image 2.6 Flare",
+      "schemaVersion": "2.0",
+      "contractVersion": "1067d0641303487c",
+      "execution_status": "live",
+      "family": "image",
+      "brand_id": "openai",
+      "brand_name": "OpenAI",
+      "status": "documented",
+      "basis": "line_restricted",
+      "service_notes": "锁定 Flare 变体，使用 JSON 提交，每次生成 1 张静态图片（n 省略或为 1，输出格式支持 png、jpeg、webp）；传入冲突的 version 参数会被拒绝。通过 resolution（1K / 2K / 4K，默认 1K）与比例 size / aspect_ratio（auto 或 1:1、3:2、2:3、4:3、3:4、5:4、4:5、16:9、9:16、21:9）决定输出像素；支持 quality（auto / low / medium / high / xhigh / max）与 complexity（low / medium / high）。最多支持 16 张 JPEG、PNG 或 WebP 参考图（每张不超过 20 MiB，HTTP/HTTPS URL 或 image Data URL）。提示词不超过 32000 个 Unicode 字符。透明背景、遮罩编辑、标记引导编辑、GIF、SVG、像素宽高及 n\u003e1 均明确拒绝。",
+      "operation_ids": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "operations": [
+        {
+          "id": "text_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 Flare 支持 auto / low / medium / high / xhigh / max"
+              }
+            },
+            {
+              "name": "complexity",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K"
+            ]
+          }
+        },
+        {
+          "id": "image_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_image",
+              "type": "image",
+              "role": "reference",
+              "required": true,
+              "min": 1,
+              "max": 16,
+              "allowedMimes": [
+                "jpeg",
+                "png",
+                "webp"
+              ],
+              "maxSizeMb": 20
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 Flare 支持 auto / low / medium / high / xhigh / max"
+              }
+            },
+            {
+              "name": "complexity",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K"
+            ]
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
+        }
+      ],
+      "output_formats": [
+        "png",
+        "jpeg",
+        "webp"
+      ],
+      "output_sizes": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "reference_images": {
+        "min": 0,
+        "max": 16,
+        "formats": [
+          "jpeg",
+          "png",
+          "webp"
+        ],
+        "max_bytes_each": 20971520
+      },
+      "prompt_max_chars": 32000,
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image by resolution tier (1K / 2K / 4K). Actual pricing is determined by the live quote from /api/pricing and applicable group and membership multipliers shown before submission.",
+          "zh": "按生成图片张数与 resolution（1K / 2K / 4K）档位计费；实际费用由 /api/pricing 实时报价、适用分组与会员倍率确定，以提交前报价为准。"
+        }
+      }
+    },
+    "gpt-image-2.6-sunburst": {
+      "model_id": "gpt-image-2.6-sunburst",
+      "display_name": "GPT Image 2.6 Sunburst",
+      "schemaVersion": "2.0",
+      "contractVersion": "df5a8bcb3b4c67b3",
+      "execution_status": "live",
+      "family": "image",
+      "brand_id": "openai",
+      "brand_name": "OpenAI",
+      "status": "documented",
+      "basis": "line_restricted",
+      "service_notes": "锁定 Sunburst 变体，使用 JSON 提交，每次生成 1 张静态图片（n 省略或为 1，输出格式支持 png、jpeg、webp）；传入冲突的 version 参数会被拒绝。通过 resolution（1K / 2K / 4K，默认 1K）与比例 size / aspect_ratio（auto 或 1:1、3:2、2:3、4:3、3:4、5:4、4:5、16:9、9:16、21:9）决定输出像素；支持 quality（auto / low / medium / high / xhigh / max）与 complexity（low / medium / high）。最多支持 16 张 JPEG、PNG 或 WebP 参考图（每张不超过 20 MiB，HTTP/HTTPS URL 或 image Data URL）。提示词不超过 32000 个 Unicode 字符。透明背景、遮罩编辑、标记引导编辑、GIF、SVG、像素宽高及 n\u003e1 均明确拒绝。",
+      "operation_ids": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "operations": [
+        {
+          "id": "text_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 Sunburst 支持 auto / low / medium / high / xhigh / max"
+              }
+            },
+            {
+              "name": "complexity",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K"
+            ]
+          }
+        },
+        {
+          "id": "image_to_image",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            },
+            {
+              "slot": "reference_image",
+              "type": "image",
+              "role": "reference",
+              "required": true,
+              "min": 1,
+              "max": 16,
+              "allowedMimes": [
+                "jpeg",
+                "png",
+                "webp"
+              ],
+              "maxSizeMb": 20
+            }
+          ],
+          "parameters": [
+            {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K",
+                "2K",
+                "4K"
+              ],
+              "default": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的分辨率档位（1K / 2K / 4K，默认 1K）"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路支持的 auto 与 10 种画幅比例（请求层映射为 size，不接受像素值）"
+              }
+            },
+            {
+              "name": "quality",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 Sunburst 支持 auto / low / medium / high / xhigh / max"
+              }
+            },
+            {
+              "name": "complexity",
+              "type": "enum",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "high",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "OpenAI 官方文档确认 complexity 取值为 low / medium / high，默认 high"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "default": "png",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "本服务标准静图输出格式限定为 png / jpeg / webp，暂未开放 gif / svg"
+              }
+            },
+            {
+              "name": "n",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1,
+              "default": 1,
+              "fixed": 1,
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "本服务按张固定价格线路每次仅生成 1 张图片（n=1）"
+              }
+            }
+          ],
+          "output": {
+            "type": "image",
+            "formats": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "sizes": [
+              "1K",
+              "2K",
+              "4K"
+            ]
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "images_generations",
+          "method": "POST",
+          "path": "/v1/images/generations"
+        },
+        {
+          "name": "images_edits",
+          "method": "POST",
+          "path": "/v1/images/edits"
+        },
+        {
+          "name": "images_generations_get",
+          "method": "GET",
+          "path": "/v1/images/generations/{task_id}"
+        }
+      ],
+      "output_formats": [
+        "png",
+        "jpeg",
+        "webp"
+      ],
+      "output_sizes": [
+        "1K",
+        "2K",
+        "4K"
+      ],
+      "reference_images": {
+        "min": 0,
+        "max": 16,
+        "formats": [
+          "jpeg",
+          "png",
+          "webp"
+        ],
+        "max_bytes_each": 20971520
+      },
+      "prompt_max_chars": 32000,
+      "billing": {
+        "unit": "per_image",
+        "unit_label": {
+          "en": "per image",
+          "zh": "每张"
+        },
+        "pricing_basis": "image_count",
+        "notes": {
+          "en": "Charged per generated image by resolution tier (1K / 2K / 4K). Actual pricing is determined by the live quote from /api/pricing and applicable group and membership multipliers shown before submission.",
+          "zh": "按生成图片张数与 resolution（1K / 2K / 4K）档位计费；实际费用由 /api/pricing 实时报价、适用分组与会员倍率确定，以提交前报价为准。"
         }
       }
     },

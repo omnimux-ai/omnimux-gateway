@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -391,8 +392,10 @@ func IsEvoLinkGPTImageModel(modelName string) bool {
 // up to 16 reference images (20971520 bytes / 20 MiB each), n=1,
 // static output formats png/jpeg/webp, version flare/sunburst.
 const (
-	gptImage26ImageModelName    = "gpt-image-2.6"
-	gptImage26ExtUpstreamModel  = "gpt-image-2.6-ext"
+	gptImage26ImageModelName    = modelcontracts.GPTImage26Model
+	gptImage26ExtUpstreamModel  = modelcontracts.GPTImage26ExtModel
+	gptImage26FlareModelName    = modelcontracts.GPTImage26FlareModel
+	gptImage26SunburstModelName = modelcontracts.GPTImage26SunburstModel
 	gptImage26MaxReferences     = 16
 	gptImage26MaxReferenceBytes = 20 * 1024 * 1024 // 20971520 bytes (20 MiB)
 	gptImage26MaxPromptChars    = 32000
@@ -474,18 +477,26 @@ var (
 			"21:9": "3840x1648",
 		},
 	}
+	gptImage26SplitPixelSizes4K4096 = map[string]string{
+		"auto": "4096x4096",
+		"1:1":  "4096x4096",
+		"4:3":  "4096x3072",
+		"3:4":  "3072x4096",
+		"16:9": "4096x2304",
+		"9:16": "2304x4096",
+		"3:2":  "4096x2730",
+		"2:3":  "2730x4096",
+		"5:4":  "4096x3276",
+		"4:5":  "3276x4096",
+		"21:9": "4096x1756",
+	}
 	gptImage26ReferenceAliases = []string{
 		"image_urls", "images", "image", "image_url", "input_reference", "input_image", "input_images",
 	}
 )
 
 func isGPTImage26ImageName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case gptImage26ImageModelName, gptImage26ExtUpstreamModel:
-		return true
-	default:
-		return false
-	}
+	return modelcontracts.IsGPTImage26FamilyModel(name)
 }
 
 // IsGPTImage26Model reports whether the request targets gpt-image-2.6.
@@ -667,7 +678,14 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 		}
 	}
 
+	fixedVer := ""
+	if info != nil {
+		fixedVer = modelcontracts.GPTImage26FixedVersion(info.OriginModelName)
+	}
 	version := "flare"
+	if fixedVer != "" {
+		version = fixedVer
+	}
 	if value, exists := raw["version"]; exists && value != nil {
 		rawVer, ok := value.(string)
 		if !ok {
@@ -677,6 +695,9 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 		if ver != "" {
 			if _, ok := gptImage26SupportedVersions[ver]; !ok {
 				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 version must be flare or sunburst")
+			}
+			if fixedVer != "" && ver != fixedVer {
+				return gptImage26Params{}, fmt.Errorf("%s does not accept version %q", strings.TrimSpace(info.OriginModelName), rawVer)
 			}
 			version = ver
 		}
@@ -890,22 +911,19 @@ func validateGPTImage26ImageRequest(c *gin.Context, info *relaycommon.RelayInfo,
 }
 
 func gptImage26UsesOpenAIJSONEdits(modelName string) bool {
-	_, directive, hasDirective := strings.Cut(strings.TrimSpace(modelName), "#")
-	return hasDirective && strings.TrimSpace(directive) == "edits=openai_json"
+	spec, err := modelcontracts.ParseGPTImage26Mapping(modelName)
+	return err == nil && spec.Edits == "openai_json"
 }
 
 func resolveGPTImage26VariantModel(modelName, version, resolution string) (resolved string, dedicatedLowTier bool, openaiJSONEdits bool, err error) {
-	rawTemplate, directive, hasDirective := strings.Cut(strings.TrimSpace(modelName), "#")
-	rawTemplate = strings.TrimSpace(rawTemplate)
-	if hasDirective {
-		if strings.TrimSpace(directive) != "edits=openai_json" {
-			return "", false, false, fmt.Errorf("invalid gpt-image-2.6 upstream model directive")
-		}
-		openaiJSONEdits = true
+	spec, err := modelcontracts.ParseGPTImage26Mapping(modelName)
+	if err != nil {
+		return "", false, false, err
 	}
+	openaiJSONEdits = spec.Edits == "openai_json"
 	ver := strings.ToLower(strings.TrimSpace(version))
 	res := strings.ToLower(strings.TrimSpace(resolution))
-	if lowTmpl, hdTmpl, hasSplit := strings.Cut(rawTemplate, "|"); hasSplit {
+	if lowTmpl, hdTmpl, hasSplit := strings.Cut(spec.Template, "|"); hasSplit {
 		lowTmpl = strings.TrimSpace(lowTmpl)
 		hdTmpl = strings.TrimSpace(hdTmpl)
 		if lowTmpl == "" || hdTmpl == "" || strings.Contains(hdTmpl, "|") {
@@ -918,7 +936,7 @@ func resolveGPTImage26VariantModel(modelName, version, resolution string) (resol
 			resolved = strings.ReplaceAll(hdTmpl, "{version}", ver)
 		}
 	} else {
-		resolved = strings.ReplaceAll(rawTemplate, "{version}", ver)
+		resolved = strings.ReplaceAll(spec.Template, "{version}", ver)
 	}
 	if resolved == "" || strings.ContainsAny(resolved, "{}|#") {
 		return "", false, false, fmt.Errorf("invalid resolved gpt-image-2.6 upstream model")
@@ -957,10 +975,40 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			modelName = gptImage26ImageModelName
 		}
 	}
+	spec, err := modelcontracts.ParseGPTImage26Mapping(modelName)
+	if err != nil {
+		return nil, err
+	}
+	if spec.IsNativeExt() {
+		payload := map[string]any{
+			"model":      spec.Template,
+			"version":    params.Version,
+			"prompt":     params.Prompt,
+			"resolution": params.Resolution,
+			"size":       params.Size,
+			"n":          1,
+		}
+		if params.Quality != "" {
+			payload["quality"] = params.Quality
+		}
+		if params.Complexity != "" {
+			payload["complexity"] = params.Complexity
+		}
+		if params.OutputFormat != "" {
+			payload["output_format"] = params.OutputFormat
+		}
+		if len(params.ImageURLs) > 0 {
+			payload["image_urls"] = params.ImageURLs
+		}
+		return common.Marshal(payload)
+	}
 	if strings.ContainsAny(modelName, "{|#") {
 		resolved, dedicatedLowTier, openaiJSONEdits, err := resolveGPTImage26VariantModel(modelName, params.Version, params.Resolution)
 		if err != nil {
 			return nil, err
+		}
+		if len(params.ImageURLs) > 0 && spec.Edits == "none" {
+			return nil, fmt.Errorf("upstream mapping does not support reference image edits")
 		}
 		payload := map[string]any{
 			"model":           resolved,
@@ -968,13 +1016,20 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			"n":               1,
 			"response_format": "url",
 		}
-		if dedicatedLowTier {
+		res := strings.ToLower(strings.TrimSpace(params.Resolution))
+		size := strings.ToLower(strings.TrimSpace(params.Size))
+		if dedicatedLowTier || spec.SizeMode == "ratio" {
 			payload["size"] = params.Size
-			payload["resolution"] = "1k"
+			if dedicatedLowTier {
+				payload["resolution"] = "1k"
+			} else {
+				payload["resolution"] = res
+			}
 		} else {
-			res := strings.ToLower(strings.TrimSpace(params.Resolution))
-			size := strings.ToLower(strings.TrimSpace(params.Size))
 			pixelSize := gptImage26SplitPixelSizes[res][size]
+			if res == "4k" && spec.Size4K == "4096" {
+				pixelSize = gptImage26SplitPixelSizes4K4096[size]
+			}
 			if pixelSize == "" {
 				return nil, fmt.Errorf("gpt-image-2.6 unsupported resolution %q and size %q", params.Resolution, params.Size)
 			}
@@ -997,7 +1052,7 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		return common.Marshal(payload)
 	}
 	payload := map[string]any{
-		"model":      modelName,
+		"model":      spec.Template,
 		"version":    params.Version,
 		"prompt":     params.Prompt,
 		"resolution": params.Resolution,

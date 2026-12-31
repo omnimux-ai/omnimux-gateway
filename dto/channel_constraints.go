@@ -42,6 +42,7 @@ const (
 	FilterTaskPluginIdentity ChannelFilterKind = "task_plugin_identity"
 	FilterResponsesWebSocket ChannelFilterKind = "responses_websocket"
 	FilterExcludeChannels    ChannelFilterKind = "exclude_channels"
+	FilterImageCapability    ChannelFilterKind = "image_capability_mismatch"
 	FilterVideoCapability    ChannelFilterKind = "video_capability_mismatch"
 	// FilterVideoCapabilityUnavailable identifies a candidate without a verified
 	// profile. It is a rejection reason, not a filter to add to a request.
@@ -56,6 +57,7 @@ type ChannelFilter struct {
 	TaskPluginChannelTypes []int
 	TaskPluginExclude      bool // Keep native retries outside the pinned protocol owners.
 	ExcludeChannelIDs      []int
+	ImageRequest           *modelcontracts.GPTImage26RouteIntent
 	VideoRequest           *modelcontracts.VideoRequest
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/relay/channel"
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -185,11 +186,14 @@ func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycomm
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{
+		facts := map[string]any{
 			"image_count": float64(1),
-			"version":     params.Version,
 			"resolution":  strings.ToUpper(params.Resolution),
-		}, nil
+		}
+		if modelcontracts.GPTImage26FixedVersion(info.OriginModelName) == "" {
+			facts["version"] = params.Version
+		}
+		return facts, nil
 	}
 	if IsNanoBanana3Model(info) {
 		return nanoBanana3UsageFacts(c, info)
