@@ -116,6 +116,8 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [loadedUser, setLoadedUser] = useState<User | null>(null)
+  const activeUserIdRef = useRef<number | undefined>(undefined)
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
@@ -143,21 +145,40 @@ export function UsersMutateDrawer({
 
   // Load existing data when updating
   useEffect(() => {
-    if (open && isUpdate && currentRow) {
+    const targetId = open && isUpdate ? currentRow?.id : undefined
+    activeUserIdRef.current = targetId
+    if (open && isUpdate && currentRow && targetId !== undefined) {
+      let cancelled = false
+      setLoadedUser(null)
+      loadedPermissions.current = undefined
       // For update, fetch fresh data
-      getUser(currentRow.id)
+      getUser(targetId)
         .then((result) => {
+          if (cancelled || activeUserIdRef.current !== targetId) return
           if (result.success && result.data) {
+            if (result.data.id !== targetId) return
+            setLoadedUser(result.data)
             loadedPermissions.current = result.data.admin_permissions
             form.reset(transformUserToFormDefaults(result.data))
           } else {
             handleServerError(result, t('Failed to load'))
           }
         })
-        .catch((error) => handleServerError(error, t('Failed to load')))
+        .catch((error) => {
+          if (cancelled || activeUserIdRef.current !== targetId) return
+          handleServerError(error, t('Failed to load'))
+        })
+      return () => {
+        cancelled = true
+      }
     } else if (open && !isUpdate) {
       // For create, reset to defaults
+      setLoadedUser(null)
+      loadedPermissions.current = undefined
       form.reset(USER_FORM_DEFAULT_VALUES)
+    } else if (!open) {
+      setLoadedUser(null)
+      loadedPermissions.current = undefined
     }
   }, [open, isUpdate, currentRow, form, t])
 
@@ -260,17 +281,30 @@ export function UsersMutateDrawer({
 
   const refreshUserData = async () => {
     if (!currentRow) return
+    const targetId = currentRow.id
     try {
-      const result = requireServerSuccess(await getUser(currentRow.id))
+      const result = requireServerSuccess(await getUser(targetId))
+      if (
+        activeUserIdRef.current !== targetId ||
+        !result.data ||
+        result.data.id !== targetId
+      ) {
+        return
+      }
       if (result.success && result.data) {
+        setLoadedUser(result.data)
         loadedPermissions.current = result.data.admin_permissions
         form.reset(transformUserToFormDefaults(result.data))
       }
       triggerRefresh()
     } catch (error) {
+      if (activeUserIdRef.current !== targetId) return
       handleServerError(error, t('Failed to load'))
     }
   }
+
+  const displayUser =
+    loadedUser?.id === currentRow?.id ? loadedUser : currentRow
 
   return (
     <>
@@ -569,10 +603,14 @@ export function UsersMutateDrawer({
                         </Label>
                         <Input
                           value={
-                            (currentRow?.[key as keyof User] as string) || '-'
+                            (displayUser?.[key as keyof User] as string) || '-'
                           }
                           disabled
-                          className='mt-1'
+                          className={
+                            key === 'phone_masked'
+                              ? 'mt-1 tabular-nums'
+                              : 'mt-1'
+                          }
                         />
                       </div>
                     ))}

@@ -153,6 +153,18 @@ func isApplePlaceholderDisplayName(displayName, username string) bool {
 		trimmed == "苹果用户"
 }
 
+func isEmailPlaceholderDisplayName(displayName, username, email string) bool {
+	trimmed := strings.TrimSpace(displayName)
+	trimmedUser := strings.TrimSpace(username)
+	if trimmed == "" ||
+		strings.EqualFold(trimmed, trimmedUser) ||
+		strings.EqualFold(trimmed, "User") {
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(trimmedUser), "eml_") &&
+		strings.EqualFold(trimmed, emailDisplayNameFallback(email))
+}
+
 func issueMobileAppLogin(c *gin.Context, user *model.User, method string) {
 	if user == nil || user.Id <= 0 || user.Status != common.UserStatusEnabled {
 		common.ApiErrorT(c, "User has been banned")
@@ -673,26 +685,43 @@ func AppleAuthLogin(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
 		return
 	}
-	candidateName := sanitizeDisplayName(req.DisplayName)
+	var appleMaskedEmail string
+	var appleMaskedDisplayName string
+	if appleID.EmailVerified && strings.TrimSpace(appleID.Email) != "" {
+		appleMaskedEmail = model.MaskEmailDisplay(appleID.Email)
+		appleMaskedDisplayName = model.MaskEmailDisplayName(appleID.Email)
+	}
+	candidateName := appleMaskedDisplayName
+	if candidateName == "" {
+		candidateName = sanitizeDisplayName(req.DisplayName)
+	}
 	defaultDisplayName := candidateName
 	if defaultDisplayName == "" {
 		defaultDisplayName = "Apple User"
 	}
+	meta := model.BuildAppleAuthIdentityMeta(appleMaskedEmail)
 	user, created, err := model.FindOrCreateUserByAuthIdentity(
 		model.AuthIdentityProviderApple,
 		appleID.Subject,
 		"apl_",
 		defaultDisplayName,
-		"apple",
+		meta,
 		signupAnalytics(c, "apple"),
 	)
 	if err != nil {
 		handleAuthIdentityResolveError(c, err)
 		return
 	}
-	if !created && user.Status == common.UserStatusEnabled && candidateName != "" && isApplePlaceholderDisplayName(user.DisplayName, user.Username) {
-		if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, candidateName); syncErr != nil {
-			common.SysError(common.LogText("failed to backfill apple display name for user %d: %v", user.Id, syncErr))
+	if !created && user.Status == common.UserStatusEnabled {
+		if appleMaskedEmail != "" {
+			if metaErr := model.UpdateUserAuthIdentityMeta(user.Id, model.AuthIdentityProviderApple, appleID.Subject, meta); metaErr != nil {
+				common.SysError(common.LogText("failed to backfill apple masked email for user %d: %v", user.Id, metaErr))
+			}
+		}
+		if candidateName != "" && isApplePlaceholderDisplayName(user.DisplayName, user.Username) {
+			if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, candidateName); syncErr != nil {
+				common.SysError(common.LogText("failed to backfill apple display name for user %d: %v", user.Id, syncErr))
+			}
 		}
 	}
 	completeNativeAuthLogin(c, user, normalizeAuthClientType(req.ClientType), "apple")
@@ -805,15 +834,24 @@ func VerifyEmailAuthLogin(c *gin.Context) {
 		handleEmailAuthError(c, err)
 		return
 	}
-	user, _, err := model.FindOrCreateUserByEmailIdentity(
+	defaultDisplayName := model.MaskEmailDisplayName(email)
+	if defaultDisplayName == "" {
+		defaultDisplayName = emailDisplayNameFallback(email)
+	}
+	user, created, err := model.FindOrCreateUserByEmailIdentity(
 		email,
-		emailDisplayNameFallback(email),
+		defaultDisplayName,
 		"email",
 		signupAnalytics(c, "email"),
 	)
 	if err != nil {
 		handleAuthIdentityResolveError(c, err)
 		return
+	}
+	if !created && user.Status == common.UserStatusEnabled && defaultDisplayName != "" && isEmailPlaceholderDisplayName(user.DisplayName, user.Username, email) {
+		if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, defaultDisplayName); syncErr != nil {
+			common.SysError(common.LogText("failed to backfill email display name for user %d: %v", user.Id, syncErr))
+		}
 	}
 	completeNativeAuthLogin(c, user, normalizeAuthClientType(req.ClientType), "email")
 }
