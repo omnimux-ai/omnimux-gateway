@@ -76,13 +76,28 @@ export function SignUp() {
     validateTurnstile,
   })
 
+  const passwordLoginEncryptionEnabled = Boolean(
+    status?.password_login_encryption_enabled ??
+    status?.data?.password_login_encryption_enabled
+  )
+
+  const resetTurnstile = () => {
+    if (!isTurnstileEnabled) return
+    setTurnstileToken('')
+    setTurnstileWidgetKey((current) => current + 1)
+  }
+
   const handleSendVerificationCode = async (email: string) => {
-    const success = await sendCode(email)
-    if (success) {
-      setTurnstileToken('')
-      setTurnstileWidgetKey((current) => current + 1)
+    if (isSendingCode) return false
+    if (!email) {
+      return sendCode(email)
     }
-    return success
+    if (!validateTurnstile()) {
+      return false
+    }
+    const submittedTurnstileToken = turnstileToken
+    resetTurnstile()
+    return sendCode(email, submittedTurnstileToken)
   }
 
   const handleRequireVerification = (newCredentials: SignUpCredentials) => {
@@ -92,7 +107,9 @@ export function SignUp() {
 
   const handleConfirmVerification = async (verificationCode: string) => {
     if (!credentials) return
+    if (!validateTurnstile()) return
 
+    const submittedTurnstileToken = turnstileToken
     setIsRegistering(true)
     try {
       const res = await register({
@@ -101,15 +118,19 @@ export function SignUp() {
         email: credentials.email,
         verification_code: verificationCode,
         aff_code: getAffiliateCode(),
-        turnstile: turnstileToken,
+        turnstile: '',
       })
 
       if (res?.success) {
+        resetTurnstile()
         try {
           const loginRes = await login({
             username: credentials.email || credentials.username,
             password: credentials.password,
-            turnstile: turnstileToken,
+            turnstile: submittedTurnstileToken,
+            ...(passwordLoginEncryptionEnabled
+              ? { passwordEncryptionEnabled: true }
+              : {}),
           })
           if (loginRes?.success) {
             toast.success(t('Signed in'))
@@ -134,6 +155,7 @@ export function SignUp() {
   }
 
   const handleBackToCredentials = () => {
+    resetTurnstile()
     setStep('credentials')
   }
 
@@ -177,6 +199,7 @@ export function SignUp() {
               turnstileWidgetKey={turnstileWidgetKey}
               setTurnstileToken={setTurnstileToken}
               validateTurnstile={validateTurnstile}
+              onResetTurnstile={resetTurnstile}
               onRequireVerification={handleRequireVerification}
               onSendVerificationCode={handleSendVerificationCode}
               isSendingCode={isSendingCode}
@@ -201,6 +224,11 @@ export function SignUp() {
             isSubmitting={isRegistering}
             secondsLeft={isResendCooldownActive ? secondsLeft : 0}
             isSendingCode={isSendingCode}
+            isTurnstileEnabled={isTurnstileEnabled}
+            turnstileSiteKey={turnstileSiteKey}
+            turnstileToken={turnstileToken}
+            turnstileWidgetKey={turnstileWidgetKey}
+            setTurnstileToken={setTurnstileToken}
             onConfirm={handleConfirmVerification}
             onResendCode={() =>
               handleSendVerificationCode(credentials?.email || '')
