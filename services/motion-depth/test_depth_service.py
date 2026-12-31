@@ -189,5 +189,68 @@ class DepthServiceStyleBlurTests(unittest.TestCase):
         self.assertEqual(parts2, {"driver": driver})
 
 
+class DepthServiceOutputSizingTests(unittest.TestCase):
+    def test_clamp_output_max_short_side(self):
+        self.assertEqual(depth_service._clamp_output_max_short_side(None), 576)
+        self.assertEqual(depth_service._clamp_output_max_short_side(0), 0)
+        self.assertEqual(depth_service._clamp_output_max_short_side(-10), 0)
+        self.assertEqual(depth_service._clamp_output_max_short_side(100), 300)
+        self.assertEqual(depth_service._clamp_output_max_short_side(576), 576)
+        self.assertEqual(depth_service._clamp_output_max_short_side(4000), 2160)
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_max_short_side(True)
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_max_short_side(576.9)
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_max_short_side(float("inf"))
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_max_short_side("576")
+
+    def test_clamp_output_crf(self):
+        self.assertEqual(depth_service._clamp_output_crf(None), 24)
+        self.assertEqual(depth_service._clamp_output_crf(10), 18)
+        self.assertEqual(depth_service._clamp_output_crf(26), 26)
+        self.assertEqual(depth_service._clamp_output_crf(45), 32)
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_crf(False)
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_crf(24.5)
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_crf(float("inf"))
+        with self.assertRaises(ValueError):
+            depth_service._clamp_output_crf("24")
+
+    def test_compute_output_dimensions(self):
+        cases = [
+            ((1080, 1920), (576, 1024)),
+            ((720, 1280), (576, 1024)),
+            ((1920, 1080), (1024, 576)),
+            ((1080, 1080), (672, 672)),
+            ((1080, 1440), (582, 776)),
+            ((1080, 2520), (576, 1344)),
+            ((360, 640), (360, 640)),
+            ((1081, 1921), (576, 1024)),
+        ]
+        for (src_w, src_h), want in cases:
+            with self.subTest(src=(src_w, src_h)):
+                got = depth_service._compute_output_dimensions(src_w, src_h)
+                self.assertEqual(got, want)
+                self.assertEqual(got[0] % 2, 0)
+                self.assertEqual(got[1] % 2, 0)
+                if (src_w & ~1) * (src_h & ~1) >= depth_service.MIN_OUTPUT_PIXELS_FLOOR:
+                    self.assertGreaterEqual(got[0] * got[1], depth_service.MIN_OUTPUT_PIXELS_FLOOR)
+
+        # Disabled downscale preserves even source dimensions.
+        self.assertEqual(
+            depth_service._compute_output_dimensions(1080, 1920, max_short_side=0),
+            (1080, 1920),
+        )
+        # Tiny invalid dimensions raise ValueError.
+        with self.assertRaises(ValueError):
+            depth_service._compute_output_dimensions(1, 1920)
+        with self.assertRaises(ValueError):
+            depth_service._compute_output_dimensions(1080, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

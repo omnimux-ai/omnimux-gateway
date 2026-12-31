@@ -725,9 +725,59 @@ func TestConvertInfluencerMotionDepthVideo(t *testing.T) {
 	assert.Equal(t, "Bearer depth-secret-token", seenAuth)
 	assert.Equal(t, "https://files.example/in.mp4", seenBody["video_url"])
 	assert.Equal(t, false, seenBody["preserve_audio"])
+	assert.Equal(t, float64(576), seenBody["output_max_short_side"])
+	assert.Equal(t, float64(24), seenBody["output_crf"])
 	assert.Equal(t, validMP4, storedBytes)
 	cleanup()
 	assert.True(t, discarded)
+
+	t.Run("default timeout and output option env overrides", func(t *testing.T) {
+		t.Setenv("INFLUENCER_MOTION_DEPTH_TIMEOUT", "")
+		_, _, timeout := influencerMotionDepthConfig()
+		assert.Equal(t, 300*time.Second, timeout)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_TIMEOUT", "360")
+		_, _, timeout = influencerMotionDepthConfig()
+		assert.Equal(t, 360*time.Second, timeout)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE", "")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_CRF", "")
+		shortSide, crf := influencerMotionDepthOutputOptions()
+		assert.Equal(t, 576, shortSide)
+		assert.Equal(t, 24, crf)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE", "0")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_CRF", "26")
+		shortSide, crf = influencerMotionDepthOutputOptions()
+		assert.Equal(t, 0, shortSide)
+		assert.Equal(t, 26, crf)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE", "100")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_CRF", "40")
+		shortSide, crf = influencerMotionDepthOutputOptions()
+		assert.Equal(t, 300, shortSide)
+		assert.Equal(t, 32, crf)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE", "5000")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_CRF", "10")
+		shortSide, crf = influencerMotionDepthOutputOptions()
+		assert.Equal(t, 2160, shortSide)
+		assert.Equal(t, 18, crf)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE", "invalid")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_CRF", "invalid")
+		shortSide, crf = influencerMotionDepthOutputOptions()
+		assert.Equal(t, 576, shortSide)
+		assert.Equal(t, 24, crf)
+
+		t.Setenv("INFLUENCER_MOTION_DEPTH_MAX_SHORT_SIDE", "720")
+		t.Setenv("INFLUENCER_MOTION_DEPTH_CRF", "28")
+		mode = "ok"
+		_, _, callErr := ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
+		require.NoError(t, callErr)
+		assert.Equal(t, float64(720), seenBody["output_max_short_side"])
+		assert.Equal(t, float64(28), seenBody["output_crf"])
+	})
 
 	mode = "error"
 	_, _, err = ConvertInfluencerMotionDepthVideo(context.Background(), 41, "https://files.example/in.mp4")
