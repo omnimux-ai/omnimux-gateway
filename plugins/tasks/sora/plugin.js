@@ -30,7 +30,10 @@ const KLING45_FIXED_RESOLUTION_MODELS = {
   "kling-v4.5-j-1080p": "1080p",
   "kling-4.5-480p": "480p",
   "kling-4.5-1080p": "1080p",
+  "kling-v4.5-m9-480p": "480p",
+  "kling-v4.5-m9-1080p": "1080p",
 };
+const KLING45_IMAGES_ARRAY_MODELS = ["kling-v4.5-m9-480p", "kling-v4.5-m9-1080p"];
 const KLING45_UNIFIED_MODELS = ["kling-4.5"];
 const KLING45_FIXED_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
 const MUSE20_OPENAI_DECODER = "muse20-openai-decoder";
@@ -683,6 +686,10 @@ function buildKling45OpenAIBody(req, upstreamModel, files) {
     !skuResolution,
     hasUploadedFiles,
   );
+  const usesImagesArray = KLING45_IMAGES_ARRAY_MODELS.includes(trimmed(upstreamModel).toLowerCase());
+  if (usesImagesArray && Array.from(String(req.prompt)).length > 22000) {
+    throw new Error("prompt exceeds 22000 characters for this Kling 4.5 route");
+  }
   const body = requestValues(req, upstreamModel);
   for (const key of [
     "operation",
@@ -729,8 +736,15 @@ function buildKling45OpenAIBody(req, upstreamModel, files) {
   } else {
     delete body.aspect_ratio;
   }
-  if (firstFrame) body.first_frame = firstFrame;
-  if (lastFrame) body.last_frame = lastFrame;
+  if (usesImagesArray) {
+    const frames = [];
+    if (firstFrame) frames.push(firstFrame);
+    if (lastFrame) frames.push(lastFrame);
+    if (frames.length) body.images = frames;
+  } else {
+    if (firstFrame) body.first_frame = firstFrame;
+    if (lastFrame) body.last_frame = lastFrame;
+  }
   return body;
 }
 

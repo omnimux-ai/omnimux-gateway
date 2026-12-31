@@ -4251,18 +4251,21 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 		return out, nil
 	}
 
-	// Fixed-resolution SKU omits `resolution` on wire and emits `first_frame` + `last_frame`.
+	// Fixed-resolution SKU omits `resolution` on wire and emits frame fields in the upstream format.
 	for _, tc := range []struct {
-		upstream string
-		res      string
-		wantRes  bool
+		upstream     string
+		res          string
+		wantRes      bool
+		useImagesArr bool
 	}{
-		{"kling-v4.5-j-480p", "480p", false},
-		{"kling-v4.5-j-1080p", "1080p", false},
-		{"kling-4.5-480P", "480p", false},
-		{"kling-4.5-1080P", "1080p", false},
-		{"kling-4.5", "480p", true},
-		{"kling-4.5", "1080p", true},
+		{"kling-v4.5-j-480p", "480p", false, false},
+		{"kling-v4.5-j-1080p", "1080p", false, false},
+		{"kling-4.5-480P", "480p", false, false},
+		{"kling-4.5-1080P", "1080p", false, false},
+		{"kling-v4.5-m9-480p", "480p", false, true},
+		{"kling-v4.5-m9-1080p", "1080p", false, true},
+		{"kling-4.5", "480p", true, false},
+		{"kling-4.5", "1080p", true, false},
 	} {
 		t.Run(tc.upstream+"-"+tc.res, func(t *testing.T) {
 			info := &relaycommon.RelayInfo{
@@ -4292,8 +4295,15 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 			require.NoError(t, common.DecodeJson(reader, &sent))
 			assert.Equal(t, tc.upstream, sent["model"])
 			assert.Equal(t, float64(10), sent["seconds"])
-			assert.Equal(t, "https://cdn.example.test/f.png", sent["first_frame"])
-			assert.Equal(t, "https://cdn.example.test/l.png", sent["last_frame"])
+			if tc.useImagesArr {
+				assert.Equal(t, []any{"https://cdn.example.test/f.png", "https://cdn.example.test/l.png"}, sent["images"])
+				assert.NotContains(t, sent, "first_frame")
+				assert.NotContains(t, sent, "last_frame")
+			} else {
+				assert.Equal(t, "https://cdn.example.test/f.png", sent["first_frame"])
+				assert.Equal(t, "https://cdn.example.test/l.png", sent["last_frame"])
+				assert.NotContains(t, sent, "images")
+			}
 			assert.NotContains(t, sent, "aspect_ratio")
 			assert.NotContains(t, sent, "input_reference")
 			assert.NotContains(t, sent, "image_with_roles")
@@ -4311,7 +4321,7 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 	}
 
 	// Completion without seconds preserves submit quota (returns empty facts); outer duration ignored.
-	for _, upstream := range []string{"kling-4.5", "kling-4.5-480P", "kling-4.5-1080P"} {
+	for _, upstream := range []string{"kling-4.5", "kling-4.5-480P", "kling-4.5-1080P", "kling-v4.5-m9-480p", "kling-v4.5-m9-1080p"} {
 		resNoSec, err := plugin.Engine.Call(context.Background(), "extractUsageOnComplete",
 			map[string]any{"model": "kling-4-5", "upstreamModel": upstream},
 			map[string]any{"status": "SUCCESS"},
@@ -4322,14 +4332,50 @@ func TestSoraPluginKling45OpenAIRoutingAndBilling(t *testing.T) {
 	}
 
 	// Mismatched resolution against fixed-resolution SKU is rejected.
-	_, err = plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+	for _, tc := range []struct {
+		upstream string
+		wantErr  string
+	}{
+		{"kling-4.5-480P", "does not match 480p route"},
+		{"kling-v4.5-m9-480p", "does not match 480p route"},
+		{"kling-v4.5-m9-1080p", "does not match 1080p route"},
+	} {
+		badRes := "1080p"
+		if strings.Contains(tc.upstream, "1080p") {
+			badRes = "480p"
+		}
+		_, err = plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+			"model":         "kling-4-5",
+			"upstreamModel": tc.upstream,
+			"baseUrl":       "https://upstream.example.invalid",
+			"apiKey":        "k",
+			"requestBody":   map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": badRes},
+		})
+		require.ErrorContains(t, err, tc.wantErr)
+	}
+
+	// images[]-format SKUs emit single-frame array and enforce the 22000-character prompt limit.
+	singleFrameReq, err := plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
 		"model":         "kling-4-5",
-		"upstreamModel": "kling-4.5-480P",
+		"upstreamModel": "kling-v4.5-m9-480p",
 		"baseUrl":       "https://upstream.example.invalid",
 		"apiKey":        "k",
-		"requestBody":   map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "resolution": "1080p"},
+		"requestBody":   map[string]any{"model": "kling-4-5", "prompt": "p", "seconds": 10, "first_frame": "https://cdn.example.test/f.png"},
 	})
-	require.ErrorContains(t, err, "does not match 480p route")
+	require.NoError(t, err)
+	singleBody := singleFrameReq.(map[string]any)["body"].(map[string]any)
+	assert.Equal(t, []any{"https://cdn.example.test/f.png"}, singleBody["images"])
+	assert.NotContains(t, singleBody, "first_frame")
+	assert.NotContains(t, singleBody, "resolution")
+
+	_, err = plugin.Engine.Call(context.Background(), "buildSubmitRequest", map[string]any{
+		"model":         "kling-4-5",
+		"upstreamModel": "kling-v4.5-m9-480p",
+		"baseUrl":       "https://upstream.example.invalid",
+		"apiKey":        "k",
+		"requestBody":   map[string]any{"model": "kling-4-5", "prompt": strings.Repeat("a", 22001), "seconds": 10},
+	})
+	require.ErrorContains(t, err, "22000 characters")
 
 	// Decoder stores input_reference/last_frame for capability filtering and rejects invalid shapes.
 	decoded, err := decode(map[string]any{
