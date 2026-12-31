@@ -21,8 +21,7 @@ import type { LandingCopy } from '../types'
 
 export const ja: LandingCopy = {
   meta: {
-    title:
-      'OmniMux デスクトップ — クリエイターと企業のための AI コンテンツスタジオ',
+    title: 'OmniMux — AI ソーシャルマーケティング自動化ワークスペース',
   },
   skip: '本文へスキップ',
 
@@ -94,11 +93,12 @@ export const ja: LandingCopy = {
   },
 
   hero: {
-    titleA: 'クリエイターと企業のための',
-    titleB: 'AI コンテンツスタジオ',
-    subPre: 'ブランド資産と世界観をすべての動画に貫くローカル AI スタジオ。',
-    subHighlight: '使い慣れたAgent',
-    subPost: 'で、広告・商品紹介・クリエイター動画を一気通貫で制作。',
+    titleA: 'SNS マーケティング自動化',
+    titleB: 'AI デスクトップスタジオ',
+    subPre:
+      'ブランド戦略、キャラクター、素材を投稿・音声・動画まで一貫運用するローカル優先のワークスペース。',
+    subHighlight: '使い慣れた Agent',
+    subPost: ' で、海外 SNS 成長と TikTok 越境コマースを一気通貫で実行。',
     tabsAria: '制作モード',
     tabs: { agent: 'Agent', video: '動画', image: '画像' },
     inputLabel: '作りたい内容を入力',
@@ -121,8 +121,8 @@ export const ja: LandingCopy = {
     skills: [
       {
         icon: 'scan',
-        label: '動画・画像投稿を分析',
-        fill: 'この動画がなぜ売れたのかを分析し、冒頭のフック・訴求ポイント・購入導線を整理 https://www.tiktok.com/',
+        label: 'バズ投稿を分析',
+        fill: 'この動画が伸びた理由を分析し、冒頭フック・テンポ・CTA を整理 https://www.tiktok.com/',
       },
       {
         icon: 'video',
@@ -131,13 +131,13 @@ export const ja: LandingCopy = {
       },
       {
         icon: 'clap',
-        label: '販売動画を制作',
-        fill: '@美容液 の 15 秒販売動画を制作。冒頭で実際の使用感を見せる',
+        label: 'マーケティング動画',
+        fill: '@美容液 の 15 秒 SNS マーケティング動画を制作。冒頭で実際の使用感を見せる',
       },
       {
         icon: 'img',
-        label: '販売画像投稿を再現',
-        fill: 'この Instagram の画像投稿を参考に、@美容液 の 6 枚のおすすめ画像セットを作成',
+        label: 'SNS カルーセル',
+        fill: 'この Instagram の画像投稿を参考に、@美容液 の 6 枚カルーセルを作成',
       },
       {
         icon: 'wand',
@@ -148,22 +148,22 @@ export const ja: LandingCopy = {
     modes: {
       agent: {
         prompts: [
-          'この動画がなぜ売れたのかを分析 https://www.tiktok.com/@pet.diary/video/73421',
-          'このバズ動画を @美容液 で 3 本作り、そのまま投稿できる形で 15 秒',
-          '@小鹿のスキンケア日記 の直近 30 日の戦略を分析',
+          'このバズ投稿を分析し、X・YouTube Shorts・TikTok 向けに展開 https://www.tiktok.com/@pet.diary/video/73421',
+          'このバズ動画を @美容液 で 3 本作り、デスクトップ投稿向けに準備、15 秒',
+          '@小鹿のスキンケア日記 の直近 30 日の成長戦略を分析',
         ],
       },
       video: {
         model: 'Seedance 2.5 · 9:16 · 15s · 720p',
         prompts: [
-          '@美容液 の 15 秒販売動画を制作。冒頭で実際の使用感を見せる',
+          '@美容液 の 15 秒マーケティング動画を制作。冒頭で実際の使用感を見せる',
           'Bluetooth イヤホンの高所落下テスト。最後にタイムセールを告知',
         ],
       },
       image: {
         model: 'GPT Image 2.5 · 1:1',
         prompts: [
-          '@美容液 の 8 枚の商品画像セットを作成：メイン・訴求・ディテール・仕様・使用シーン',
+          '@美容液 の 8 枚キャンペーン画像セットを作成：メイン・訴求・ディテール・仕様・使用シーン',
           'この商品画像を大理石ドレッサーのシーンに置き換え',
         ],
       },
@@ -181,8 +181,8 @@ export const ja: LandingCopy = {
   },
 
   agentDemo: {
-    h2: '1 回のチャットで、売れた動画を再現',
-    lead: '売っている商品を伝えるだけ。参考動画の分析、台本づくり、コンテンツの生成、投稿予約までを行います。',
+    h2: '1 回のチャットで、分析から量産まで',
+    lead: 'ブランドや商品の目標を伝えるだけ。参考動画の分析、台本づくり、コンテンツ生成、デスクトップ投稿の準備まで行います。',
     windowAria: 'OmniMux デスクトップ Agent デモ',
     windowTitle: '私の 3 つのヒット商品でこのバズ動画を再現',
     windowStatus: '3 本の動画を生成しました',
@@ -235,43 +235,43 @@ export const ja: LandingCopy = {
   },
 
   flow: {
-    h2: '商品アイデアから販売動画まで',
+    h2: 'コンテンツの企画から多プラットフォーム成長へ',
     lineAria: '発見 · 分析 · 制作 · 投稿 · 振り返り',
     steps: [
       {
         kind: '発見',
-        title: 'カテゴリのバズ販売動画を見つける',
-        desc: '見つけた参考動画を集めて、フックとセールスポイントを分解できます。',
-        chips: ['バズ販売動画と画像投稿'],
+        title: '同ジャンルの高反応なバズ投稿を見つける',
+        desc: '各プラットフォームで見つけた参考動画や画像投稿を集め、冒頭フックと構成を分解できます。',
+        chips: ['バズ SNS 動画と画像投稿'],
         primary: '参考動画を分解する',
         secondary: 'ブラウザ拡張機能でインスピレーションを収集',
       },
       {
         kind: '分析',
-        title: '売れる理由を理解する',
-        desc: 'ヒット動画のフック・訴求ポイント・購入導線を分解し、再利用できる構成にまとめます。競合アカウントの分析も可能です。',
+        title: '伸びる理由を理解する',
+        desc: 'ヒット投稿のフック・訴求ポイント・CTA を分解し、ブランド発信にも販促にも再利用できる構成にまとめます。',
         chips: ['台本の分析', '競合アカウント分析', 'カテゴリのトレンド'],
         primary: 'バズ動画を分析',
       },
       {
         kind: '制作',
-        title: 'あなたの商品を販売動画に',
-        desc: '商品画像やリンクからオリジナル動画を生成するか、あなたの商品でバズ動画を再現します。',
+        title: '企画と素材をマーケティング動画に',
+        desc: 'ブリーフ・画像・商品リンクからオリジナル動画を生成するか、ヒット構成を自分の素材で再現します。',
         primary: '動画を生成',
         secondary: 'バズ動画を再現',
       },
       {
         kind: '投稿',
-        title: 'TikTok・Instagram・Facebook・YouTube に投稿',
-        desc: 'アカウントを連携し、販売動画や画像投稿を即時または予約投稿。',
-        chips: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+        title: 'デスクトップで多プラットフォーム投稿・予約',
+        desc: 'TikTok・X・YouTube・Instagram・Facebook のローカル投稿と時間差スケジュールに対応。クラウド公式連携は TikTok 受信トレイ下書きに対応。',
+        chips: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
         primary: '動画を投稿',
-        secondary: '動画投稿 · 画像投稿',
+        secondary: 'ローカル予約 / TikTok 下書き連携',
       },
       {
         kind: '振り返り',
-        title: 'リアルな反響を次の動画へ',
-        desc: 'アカウント連携後、再生・いいね・コメントが自動同期され、Agent が次に作るべき動画を提案します。',
+        title: 'リアルな反響を次の企画へ',
+        desc: 'デスクトップで連携アカウントの再生・いいね・コメントをローカル収集し、次の企画づくりに活かせます。',
         primary: 'アカウントを分析',
       },
     ],
@@ -440,12 +440,12 @@ export const ja: LandingCopy = {
       ],
       feats: [
         {
-          title: '複数プラットフォームへ一括投稿',
-          desc: 'TikTok・Instagram・Facebook・YouTube。アカウントを選んで一度に投稿し、それぞれの状態を個別に追跡。',
+          title: 'デスクトップローカル多プラットフォーム投稿',
+          desc: 'TikTok・X・YouTube・Instagram・Facebook のアカウントを選び、デスクトップ上でローカル投稿と時間差スケジュールを実行します。',
         },
         {
-          title: 'アカウントを一元管理',
-          desc: 'デスクトップで各プラットフォームのアカウントを連携。投稿時に選ぶだけで、行き来は不要。',
+          title: 'ローカルアカウントと TikTok 下書き連携',
+          desc: '各アカウントはデスクトップで一元管理。クラウド公式連携では動画やカルーセルを TikTok 受信トレイの下書きに送れます。',
         },
         {
           title: 'ステータス記録と再試行',
@@ -578,9 +578,10 @@ export const ja: LandingCopy = {
   },
 
   tools: {
-    h2: 'EC コンテンツ制作ツールを 1 つに集約',
-    lead: 'ヒットリサーチ・6,300+ 素材・動画/画像モデル・編集から直接投稿まで、1 つのアカウントで完結。',
-    topologyAria: '各種 AI ツールが OmniMux EC 制作ハブへ統合される構成図',
+    h2: 'SNS マーケティングツールを 1 つに集約',
+    lead: '多プラットフォームリサーチ・6,300+ 素材・動画/画像モデル・編集・デスクトップ投稿まで 1 アカウントで完結。',
+    topologyAria:
+      '各種 AI ツールが OmniMux SNS マーケティングハブへ統合される構成図',
     sources: [
       'OmniMux デスクトップ',
       'Claude Code',
@@ -593,8 +594,8 @@ export const ja: LandingCopy = {
       all: 'すべて',
       research: 'リサーチ',
       assets: '素材・人物',
-      create: '動画・画像',
-      studio: '音声・投稿',
+      create: '投稿・動画',
+      studio: '編集・投稿',
     },
     items: [
       {
@@ -611,15 +612,15 @@ export const ja: LandingCopy = {
         icon: 'chart',
         name: 'SNS トレンド',
         cap: 'IG・YT・X 分析',
-        desc: 'Instagram・YouTube・X の高反応レビューやトレンド構成を取得。',
+        desc: 'Instagram・YouTube・X の高反応投稿、コメント、トレンド構成をまとめてリサーチ。',
       },
       {
         id: 'url-extract',
         category: 'research',
         icon: 'link',
-        name: '商品ページ抽出',
+        name: 'ページ情報抽出',
         cap: 'URL から訴求整理',
-        desc: '商品ページ URL を貼るだけで画像・訴求ポイント・ターゲットを自動整理。',
+        desc: 'ブランドページや商品 URL を貼るだけで画像・要点・ターゲットを自動整理。',
       },
       {
         id: 'web-clipper',
@@ -659,15 +660,15 @@ export const ja: LandingCopy = {
         icon: 'apps',
         name: '17 内蔵スキル',
         cap: '定型フローを即実行',
-        desc: '商品画像セットからヒット動画構成の再現まで、内蔵ワークフローを収録。',
+        desc: 'SNS カルーセル、バズ分析、動画再現、販促フローまで内蔵ワークフローを収録。',
       },
       {
         id: 'seedance',
         category: 'create',
         brandIcon: 'Doubao.Color',
         name: 'Seedance 2.5',
-        cap: '高品質販売動画',
-        desc: 'パッケージや質感を安定させた 15 秒の商品プロモーション動画を生成。',
+        cap: '高品質マーケ動画',
+        desc: 'ブランド質感や人物・パッケージを安定させた 15 秒の SNS 動画を生成。',
       },
       {
         id: 'wan',
@@ -698,8 +699,8 @@ export const ja: LandingCopy = {
         category: 'create',
         brandIcon: 'OpenAI',
         name: 'GPT Image 2.5',
-        cap: '商品訴求画像セット',
-        desc: '白背景・特徴クローズアップ・サイズ図など商品画像を一括出力。',
+        cap: 'カルーセル・訴求画像',
+        desc: 'ブランドビジュアル、SNS カルーセル、商品カット、図解画像を一括出力。',
       },
       {
         id: 'nano-seedream',
@@ -722,8 +723,8 @@ export const ja: LandingCopy = {
         category: 'studio',
         brandIcon: 'Suno',
         name: 'Suno',
-        cap: 'オリジナル販促 BGM',
-        desc: '動画テンポに合わせた商用向けのオリジナル背景音楽を生成。',
+        cap: 'オリジナル動画 BGM',
+        desc: '動画テンポに合わせたオリジナル背景音楽を SNS・解説動画向けに生成。',
       },
       {
         id: 'voice-clone',
@@ -731,7 +732,7 @@ export const ja: LandingCopy = {
         icon: 'mic',
         name: '多言語音声クローン',
         cap: '吹替・字幕生成',
-        desc: '多言語の自然なナレーション合成、声質クローン、字幕文字起こしに対応。',
+        desc: '多言語の自然なナレーション合成、声質クローン、字幕文字起こしで海外発信に対応。',
       },
       {
         id: 'canvas-clip',
@@ -745,9 +746,9 @@ export const ja: LandingCopy = {
         id: 'direct-publish',
         category: 'studio',
         icon: 'send',
-        name: 'ダイレクト投稿',
-        cap: '動画・カルーセル配信',
-        desc: 'デスクトップで連携したクリエイターアカウントへ動画や画像を投稿し、進捗を確認できます。',
+        name: '投稿・スケジュール',
+        cap: 'ローカル + TikTok 下書き',
+        desc: 'デスクトップで多プラットフォームのローカル投稿と予約を実行し、クラウド公式連携で TikTok 受信トレイ下書きへ送信。',
       },
     ],
     anchorTitle: '従量課金レート',
@@ -807,7 +808,7 @@ export const ja: LandingCopy = {
   },
 
   proof: {
-    h2: 'コンテンツ EC のために設計',
+    h2: 'SNS マーケティング・成長チーム向け',
     lead: 'インスピレーション事例・クラウド素材・主要 AI モデルを 1 つのデスクトップに集約。',
     facts: [
       { value: '64,000+', label: 'インスピレーション事例' },
@@ -832,8 +833,8 @@ export const ja: LandingCopy = {
     summaryBenefit: '段階割引',
     ctaTopup: 'ウォレットをチャージ',
     ctaPricing: 'モデル料金を見る',
-    platformsAria: '対応する投稿プラットフォーム',
-    platforms: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+    platformsAria: 'デスクトップ対応 SNS プラットフォーム',
+    platforms: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
     badges: [
       '生成前にパラメータとクレジットを確認',
       '失敗したタスクはクレジットを自動返却',
@@ -842,7 +843,7 @@ export const ja: LandingCopy = {
 
   faq: {
     h2: 'よくある質問',
-    lead: 'EC 出品者から最も多い質問',
+    lead: 'クリエイターとマーケターから最も多い質問',
     items: [
       {
         q: 'OmniMux はオープンソースですか？',
@@ -850,19 +851,19 @@ export const ja: LandingCopy = {
       },
       {
         q: 'OmniMux Agent には何ができますか？',
-        a: 'OmniMux Agent は参考動画の分析、台本づくり、動画・画像の生成、連携済みプラットフォームへの投稿を支援します。商品と目標を自然な言葉で伝えれば、各工程に適したツールを選びます。',
+        a: 'OmniMux Agent は参考投稿・動画の分析、台本づくり、動画・画像の生成、デスクトップ上のローカル多プラットフォーム投稿を支援します。ブランド・企画・商品目標を自然な言葉で伝えれば、各工程に適したツールを選びます。',
       },
       {
         q: 'Agent は私の承認なしに生成・投稿しますか？',
         a: 'しません。動画・画像の生成や投稿の前に、必ずパラメータと想定クレジットを表示し、確認を待ちます。確認前にパラメータを修正できます。システム起因でタスクが失敗した場合、消費したクレジットは返却されます。',
       },
       {
-        q: 'AI で販売動画を作るには？',
-        a: '商品リンクを貼るかバズ動画を選べば、オリジナルまたは再現動画を生成して連携済みプラットフォームに投稿できます。撮影も編集も不要です。',
+        q: 'AI でマーケティングや商品紹介の動画を作るには？',
+        a: '企画ブリーフ、商品リンク、参考動画を入力してオリジナルまたは再現動画を生成し、デスクトップのローカル投稿や TikTok 公式受信トレイ下書きへ送れます。撮影も編集も不要です。',
       },
       {
-        q: '生成した動画はそのまま投稿できますか？',
-        a: 'はい。デスクトップで一度アカウントを連携すれば、手動アップロードなしで直接投稿できます。投稿時にプラットフォームの要件に応じて AI 生成コンテンツの表記を付けられます。',
+        q: '生成した動画はそのまま投稿・予約できますか？',
+        a: 'はい、2 つの方式に対応します。デスクトップ版はローカルでの多プラットフォーム投稿・時間差スケジュールに対応し、クラウド公式連携は現在 TikTok 受信トレイ下書きのアップロードに対応します。投稿時に各プラットフォーム要件の AI 生成表記を付けられます。',
       },
       {
         q: 'AI で作った動画でアカウントが凍結されませんか？',
@@ -920,7 +921,8 @@ export const ja: LandingCopy = {
 
   footer: {
     brand: 'デスクトップ版',
-    tagline: 'クリエイターと企業のための AI コンテンツスタジオ。',
+    tagline:
+      'クリエイターと企業のための AI ソーシャルマーケティング自動化スタジオ。',
     columns: [
       {
         title: '探索',

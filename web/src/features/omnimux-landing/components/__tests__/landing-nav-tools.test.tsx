@@ -66,8 +66,12 @@ describe('landing nav tools menu', () => {
     fireEvent.click(trigger)
 
     const menu = await screen.findByRole('menu', {}, { timeout: 2000 })
-    expect(within(menu).getByText('创意')).toBeInTheDocument()
-    expect(within(menu).getByText('Agent')).toBeInTheDocument()
+    const agentGroup = within(menu).getByText('Agent')
+    const creativeGroup = within(menu).getByText('创意')
+    expect(
+      agentGroup.compareDocumentPosition(creativeGroup) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     const video = within(menu).getByRole('link', { name: 'TikTok 视频下载' })
     const photo = within(menu).getByRole('link', { name: 'TikTok 图文下载' })
     const transcript = within(menu).getByRole('link', {

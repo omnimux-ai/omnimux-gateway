@@ -21,7 +21,7 @@ import type { LandingCopy } from '../types'
 
 export const id: LandingCopy = {
   meta: {
-    title: 'OmniMux Desktop — Studio Konten AI untuk Kreator dan Bisnis',
+    title: 'OmniMux — Otomasi Konten Pemasaran Sosial AI',
   },
   skip: 'Lewati ke konten',
 
@@ -93,13 +93,12 @@ export const id: LandingCopy = {
   },
 
   hero: {
-    titleA: 'Studio Konten AI untuk',
-    titleB: 'Kreator dan Bisnis',
+    titleA: 'Otomasi Konten',
+    titleB: 'Pemasaran Sosial AI',
     subPre:
-      'Satu studio AI lokal yang membawa identitas merek dan aset visual Anda ke setiap video. Gunakan ',
-    subHighlight: 'Agent yang sudah Anda kenal',
-    subPost:
-      ' untuk membuat iklan, video produk, dan konten kreator di satu tempat.',
+      'Workspace lokal yang menjaga strategi merek, karakter, dan aset visual lintas postingan, sulih suara, dan video. Pakai ',
+    subHighlight: 'Agent yang sudah kamu kenal',
+    subPost: ' untuk pertumbuhan media sosial global dan TikTok commerce.',
     tabsAria: 'Cara membuat',
     tabs: { agent: 'Agent', video: 'Video', image: 'Gambar' },
     inputLabel: 'Deskripsikan konten yang ingin dibuat',
@@ -122,8 +121,8 @@ export const id: LandingCopy = {
     skills: [
       {
         icon: 'scan',
-        label: 'Bedah video/postingan',
-        fill: 'Bedah kenapa video ini viral — hook pembuka, selling point, dan alur pembelian https://www.tiktok.com/',
+        label: 'Bedah postingan viral',
+        fill: 'Bedah kenapa video ini viral: hook, ritme, poin utama, dan CTA https://www.tiktok.com/',
       },
       {
         icon: 'video',
@@ -132,13 +131,13 @@ export const id: LandingCopy = {
       },
       {
         icon: 'clap',
-        label: 'Buat video jualan',
-        fill: 'Buat video jualan 15 detik untuk @Serum, buka dengan efek di kulit',
+        label: 'Video pemasaran',
+        fill: 'Buat video pemasaran sosial 15 detik untuk @Serum, buka dengan efek di kulit',
       },
       {
         icon: 'img',
-        label: 'Buat ulang postingan jualan',
-        fill: 'Jadikan set postingan Instagram ini referensi — buat 6 gambar jualan untuk @Serum',
+        label: 'Karusel sosial',
+        fill: 'Jadikan postingan Instagram ini referensi untuk membuat 6 gambar karusel sosial untuk @Serum',
       },
       {
         icon: 'wand',
@@ -149,22 +148,22 @@ export const id: LandingCopy = {
     modes: {
       agent: {
         prompts: [
-          'Bedah kenapa video ini viral https://www.tiktok.com/@pet.diary/video/73421',
-          'Pakai video viral ini untuk buat 3 video @Serum, siap dipublikasikan, 15 detik',
-          'Analisis strategi @SkinDiary 30 hari terakhir',
+          'Bedah postingan viral ini lalu adaptasikan ke X, YouTube Shorts, dan TikTok https://www.tiktok.com/@pet.diary/video/73421',
+          'Pakai video viral ini untuk buat 3 versi @Serum siap publikasi di desktop, 15 detik',
+          'Analisis pertumbuhan @SkinDiary selama 30 hari terakhir',
         ],
       },
       video: {
         model: 'Seedance 2.5 · 9:16 · 15s · 720p',
         prompts: [
-          'Buat video jualan 15 detik untuk @Serum — buka dengan efek di kulit',
-          'Uji jatuh earbuds Bluetooth dari ketinggian, tutup dengan flash sale',
+          'Buat video pemasaran 15 detik untuk @Serum, buka dengan efek di kulit',
+          'Uji jatuh earbuds Bluetooth dari ketinggian, tutup dengan promo terbatas',
         ],
       },
       image: {
         model: 'GPT Image 2.5 · 1:1',
         prompts: [
-          'Buat set 8 gambar produk untuk @Serum: hero, manfaat, detail, spesifikasi, suasana',
+          'Buat set kampanye 8 gambar untuk @Serum: hero, manfaat, detail, spesifikasi, suasana',
           'Ganti foto produk ini jadi suasana meja rias marmer',
         ],
       },
@@ -182,8 +181,8 @@ export const id: LandingCopy = {
   },
 
   agentDemo: {
-    h2: 'Buat ulang video jualan viral, cukup dalam satu chat',
-    lead: 'Beri tahu apa yang kamu jual. Ia membedah video referensi, menulis naskah, membuat konten, dan menjadwalkan posting.',
+    h2: 'Satu chat dari bedah referensi hingga hasil akhir',
+    lead: 'Sampaikan brief merek atau produkmu. Ia membedah referensi, menulis naskah, membuat konten, dan menyiapkan publikasi di desktop.',
     windowAria: 'Demo OmniMux Desktop Agent',
     windowTitle: 'Buat ulang video viral ini untuk 3 produk laris saya',
     windowStatus: '3 video berhasil dibuat',
@@ -236,43 +235,43 @@ export const id: LandingCopy = {
   },
 
   flow: {
-    h2: 'Dari ide produk menjadi video jualan',
+    h2: 'Dari ide konten hingga pertumbuhan multi-platform',
     lineAria: 'Temukan · Analisis · Buat · Publikasi · Evaluasi',
     steps: [
       {
         kind: 'Temukan',
-        title: 'Temukan video jualan viral di kategorimu',
-        desc: 'Kumpulkan video referensi dari mana pun kamu menemukannya, lalu bedah hook dan selling point-nya.',
-        chips: ['Video jualan & postingan viral'],
+        title: 'Temukan postingan dan video viral di niche-mu',
+        desc: 'Kumpulkan video dan karusel referensi dari mana saja, lalu bedah hook dan strukturnya.',
+        chips: ['Video & postingan sosial viral'],
         primary: 'Bedah satu video referensi',
         secondary: 'Kumpulkan inspirasi lewat ekstensi browser',
       },
       {
         kind: 'Analisis',
-        title: 'Lihat kenapa video itu laku',
-        desc: 'Bedah hook, selling point, dan alur pembelian video viral jadi struktur yang bisa dipakai ulang. Bisa juga menganalisis akun kompetitor.',
+        title: 'Lihat kenapa konten itu berhasil',
+        desc: 'Bedah hook, poin utama, dan CTA postingan viral menjadi struktur yang bisa dipakai ulang untuk merek atau penjualan.',
         chips: ['Bedah naskah', 'Akun kompetitor', 'Tren kategori'],
         primary: 'Bedah satu video viral',
       },
       {
         kind: 'Buat',
-        title: 'Ubah produkmu jadi video jualan',
-        desc: 'Buat video orisinal dari foto atau tautan produk, atau buat ulang video viral dengan produkmu sendiri.',
+        title: 'Ubah brief dan aset jadi video pemasaran',
+        desc: 'Buat video merek atau produk orisinal dari gambar, tautan, atau brief, atau buat ulang format pemenang dengan asetmu.',
         primary: 'Buat video',
         secondary: 'Buat ulang video viral',
       },
       {
         kind: 'Publikasi',
-        title: 'Publikasikan ke TikTok, Instagram, Facebook & YouTube',
-        desc: 'Hubungkan akunmu, lalu publikasikan video dan postingan gambar jualan secara langsung atau terjadwal.',
-        chips: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+        title: 'Publikasi dan jadwalkan lintas platform di desktop',
+        desc: 'Jalankan publikasi lokal dan jadwal bertahap di TikTok, X, YouTube, Instagram, dan Facebook, ditambah draf kotak masuk TikTok resmi di cloud.',
+        chips: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
         primary: 'Publikasikan video',
-        secondary: 'Postingan video · Postingan gambar',
+        secondary: 'Publikasi lokal / Draf TikTok cloud',
       },
       {
         kind: 'Evaluasi',
-        title: 'Ubah feedback nyata jadi video berikutnya',
-        desc: 'Setelah akun terhubung, views, like, dan komentar tersinkron otomatis — Agent memberi tahu apa yang harus dibuat selanjutnya.',
+        title: 'Ubah feedback nyata jadi konten berikutnya',
+        desc: 'Kumpulkan views, like, dan komentar secara lokal di desktop dari akun terhubung untuk membantu Agent menyusun ide berikutnya.',
         primary: 'Analisis akun',
       },
     ],
@@ -444,15 +443,15 @@ export const id: LandingCopy = {
       ],
       feats: [
         {
-          title: 'Kirim ke semua platform sekaligus',
-          desc: 'TikTok, Instagram, Facebook, dan YouTube — pilih akun, kirim sekali, dan lacak status tiap akun.',
+          title: 'Publikasi lokal multi-platform di desktop',
+          desc: 'Pilih akun TikTok, X, YouTube, Instagram, dan Facebook di desktop untuk publikasi dan jadwal bertahap secara lokal.',
         },
         {
-          title: 'Semua akun dalam satu tempat',
-          desc: 'Hubungkan semua akun platform di aplikasi desktop, lalu tinggal pilih saat publikasi — tanpa bolak-balik.',
+          title: 'Akun lokal & draf cloud TikTok',
+          desc: 'Kelola semua akun secara lokal di desktop, atau kirim video dan karusel langsung ke draf kotak masuk TikTok resmi.',
         },
         {
-          title: 'Penjadwalan & retry otomatis',
+          title: 'Pelacakan status & coba ulang',
           desc: 'Setiap tugas tercatat statusnya dan yang gagal bisa dicoba ulang.',
         },
       ],
@@ -584,17 +583,18 @@ export const id: LandingCopy = {
   },
 
   tools: {
-    h2: 'Semua alat konten e-commerce di satu tempat',
-    lead: 'Riset produk, 6,300+ aset cloud, model video dan gambar, editing kanvas hingga terbit langsung dalam satu akun.',
-    topologyAria: 'Berbagai alat AI terhubung ke pusat konten OmniMux',
+    h2: 'Semua alat pemasaran sosial di satu tempat',
+    lead: 'Riset multi-platform, 6,300+ aset cloud, model video dan gambar, editing kanvas, dan publikasi desktop dalam satu akun.',
+    topologyAria:
+      'Berbagai alat AI terhubung ke pusat pemasaran sosial OmniMux',
     sources: ['OmniMux Desktop', 'Claude Code', 'Codex', 'Cursor', 'OpenClaw'],
     filterAria: 'Kategori alat',
     filters: {
       all: 'Semua Alat',
       research: 'Riset Tren',
       assets: 'Aset Avatar',
-      create: 'Iklan Produk',
-      studio: 'Edit Terbit',
+      create: 'Studio Media',
+      studio: 'Edit & Terbit',
     },
     items: [
       {
@@ -611,15 +611,15 @@ export const id: LandingCopy = {
         icon: 'chart',
         name: 'Data Sosial',
         cap: 'Tren IG, YT & X',
-        desc: 'Ambil ulasan panjang YouTube, carousel Instagram, dan diskusi tren di X.',
+        desc: 'Ambil ulasan YouTube, carousel Instagram, dan diskusi tren di X untuk riset pertumbuhan sosial.',
       },
       {
         id: 'url-extract',
         category: 'research',
         icon: 'link',
         name: 'Ekstrak Halaman',
-        cap: 'Ambil nilai jual URL',
-        desc: 'Tempel tautan produk untuk merangkum foto utama, nilai jual, dan target pasar.',
+        cap: 'Ambil brief URL',
+        desc: 'Tempel tautan merek atau produk untuk merangkum foto utama, pesan inti, dan target pasar.',
       },
       {
         id: 'web-clipper',
@@ -658,16 +658,16 @@ export const id: LandingCopy = {
         category: 'assets',
         icon: 'apps',
         name: '17 Skill Bawaan',
-        cap: 'Alur kerja siap pakai',
-        desc: 'Jalankan alur pembuatan set foto listing hingga bedah video UGC secara instan.',
+        cap: 'Alur pemasaran siap pakai',
+        desc: 'Jalankan alur dari karusel merek dan bedah konten hingga klip kreator dan jualan secara instan.',
       },
       {
         id: 'seedance',
         category: 'create',
         brandIcon: 'Doubao.Color',
         name: 'Seedance 2.5',
-        cap: 'Video iklan produk',
-        desc: 'Buat video jualan 15 detik dengan kemasan dan pencahayaan produk yang stabil.',
+        cap: 'Video kampanye',
+        desc: 'Buat klip sosial dan produk 15 detik dengan identitas, kemasan, dan pencahayaan yang stabil.',
       },
       {
         id: 'wan',
@@ -698,8 +698,8 @@ export const id: LandingCopy = {
         category: 'create',
         brandIcon: 'OpenAI',
         name: 'GPT Image 2.5',
-        cap: 'Infografis produk',
-        desc: 'Hasilkan foto latar putih, detail keunggulan, dan tabel ukuran sekaligus.',
+        cap: 'Karusel & infografis',
+        desc: 'Hasilkan visual kampanye, karusel sosial, foto produk, dan panel informasi sekaligus.',
       },
       {
         id: 'nano-seedream',
@@ -722,8 +722,8 @@ export const id: LandingCopy = {
         category: 'studio',
         brandIcon: 'Suno',
         name: 'Suno',
-        cap: 'Musik iklan kustom',
-        desc: 'Buat latar musik bebas bentrok yang mengikuti tempo potongan video.',
+        cap: 'Musik video kustom',
+        desc: 'Buat latar musik orisinal yang mengikuti tempo klip sosial dan kampanyemu.',
       },
       {
         id: 'voice-clone',
@@ -731,7 +731,7 @@ export const id: LandingCopy = {
         icon: 'mic',
         name: 'Kloning Suara',
         cap: 'Sulih suara multibahasa',
-        desc: 'Dukung sulih suara berbagai bahasa, kloning vokal, dan transkrip subtitle.',
+        desc: 'Dukung sulih suara berbagai bahasa, kloning vokal, dan transkrip subtitle untuk kanal global.',
       },
       {
         id: 'canvas-clip',
@@ -745,9 +745,9 @@ export const id: LandingCopy = {
         id: 'direct-publish',
         category: 'studio',
         icon: 'send',
-        name: 'Publikasi Langsung',
-        cap: 'Video & karusel',
-        desc: 'Hubungkan akun kreator di desktop untuk memublikasikan video jualan dan karusel.',
+        name: 'Publikasi & Jadwal',
+        cap: 'Lokal + draf TikTok',
+        desc: 'Publikasikan dan jadwalkan secara lokal di desktop lintas platform, atau unggah draf resmi ke kotak masuk TikTok.',
       },
     ],
     anchorTitle: 'Lihat Tarif Kredit',
@@ -807,7 +807,7 @@ export const id: LandingCopy = {
   },
 
   proof: {
-    h2: 'Dibuat untuk tim konten e-commerce',
+    h2: 'Dibuat untuk tim pemasaran sosial dan pertumbuhan',
     lead: 'Kasus inspirasi, aset cloud, dan model AI utama terpadu di satu aplikasi desktop.',
     facts: [
       { value: '64,000+', label: 'kasus inspirasi' },
@@ -832,8 +832,8 @@ export const id: LandingCopy = {
     summaryBenefit: 'Diskon Paket',
     ctaTopup: 'Isi Ulang Dompet',
     ctaPricing: 'Lihat Tarif Model',
-    platformsAria: 'Platform publikasi yang didukung',
-    platforms: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+    platformsAria: 'Platform sosial desktop',
+    platforms: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
     badges: [
       'Konfirmasi parameter & kredit sebelum membuat',
       'Kredit otomatis dikembalikan untuk tugas yang gagal',
@@ -842,7 +842,7 @@ export const id: LandingCopy = {
 
   faq: {
     h2: 'Pertanyaan yang sering diajukan',
-    lead: 'Yang paling sering ditanyakan penjual e-commerce',
+    lead: 'Yang paling sering ditanyakan kreator dan tim pemasaran',
     items: [
       {
         q: 'Apakah OmniMux open source?',
@@ -850,19 +850,19 @@ export const id: LandingCopy = {
       },
       {
         q: 'Apa yang bisa dilakukan OmniMux Agent?',
-        a: 'OmniMux Agent menganalisis video referensi, menulis naskah, membuat video dan gambar, serta membantu mempublikasikan konten ke platform yang sudah kamu hubungkan. Jelaskan produk dan tujuanmu dengan bahasa sehari-hari, dan ia memilih alat yang tepat untuk tiap langkah.',
+        a: 'OmniMux Agent menganalisis postingan dan video referensi, menulis naskah, membuat video dan gambar, serta membantu publikasi lokal di desktop. Jelaskan merek, topik, atau target produkmu dengan bahasa sehari-hari, dan ia memilih alat yang tepat.',
       },
       {
         q: 'Apakah Agent akan membuat atau mempublikasikan tanpa persetujuan saya?',
         a: 'Tidak. Sebelum membuat video atau gambar — dan sebelum mempublikasikan — Agent menampilkan parameter dan estimasi biaya kredit lalu menunggu konfirmasimu. Kamu bisa menyesuaikan parameter dulu. Jika tugas gagal karena masalah sistem, kredit yang terpotong dikembalikan.',
       },
       {
-        q: 'Bagaimana cara membuat video jualan dengan AI?',
-        a: 'Tempel tautan produk atau pilih referensi viral, buat video orisinal atau hasil buat ulang, lalu publikasikan ke platform yang sudah kamu hubungkan. Tanpa syuting atau editing.',
+        q: 'Bagaimana cara membuat video pemasaran atau produk dengan AI?',
+        a: 'Masukkan brief, tautan produk, atau referensi viral, buat video orisinal atau hasil buat ulang, lalu kirim ke publikasi lokal di desktop atau draf kotak masuk TikTok resmi. Tanpa syuting atau editing.',
       },
       {
-        q: 'Bisakah video yang dibuat langsung dipublikasikan?',
-        a: 'Bisa. Hubungkan akunmu sekali di aplikasi desktop lalu publikasikan langsung — tanpa upload manual. Kamu bisa menambahkan deklarasi konten AI yang diwajibkan tiap platform saat publikasi.',
+        q: 'Bisakah video yang dibuat dipublikasikan atau dijadwalkan?',
+        a: 'Bisa, dengan dua mode jelas. Aplikasi desktop mendukung publikasi lokal multi-platform dan jadwal bertahap. Di cloud, integrasi resmi langsung saat ini mencakup unggah draf ke kotak masuk TikTok. Kamu bisa menambahkan deklarasi konten AI sesuai aturan tiap platform.',
       },
       {
         q: 'Apakah video buatan AI bisa membuat akun saya diblokir?',
@@ -920,7 +920,7 @@ export const id: LandingCopy = {
 
   footer: {
     brand: 'Desktop',
-    tagline: 'Studio Konten AI untuk kreator dan bisnis.',
+    tagline: 'Otomasi konten pemasaran sosial AI untuk kreator dan bisnis.',
     columns: [
       {
         title: 'Jelajahi',

@@ -22,7 +22,7 @@ import { enFaq } from './en-faq'
 
 export const en: LandingCopy = {
   meta: {
-    title: 'OmniMux — AI Content Studio for Creators & Enterprises',
+    title: 'OmniMux — AI Social Marketing Content Automation',
   },
   skip: 'Skip to content',
 
@@ -94,13 +94,12 @@ export const en: LandingCopy = {
   },
 
   hero: {
-    titleA: 'AI Content Studio for',
-    titleB: 'Creators & Enterprises',
+    titleA: 'AI Social Marketing',
+    titleB: 'Content Automation',
     subPre:
-      'One local AI studio that carries your brand and visual assets through every video. Use ',
+      'One local-first workspace carrying your brand strategy, personas, and assets across posts, voiceovers, and videos. Use ',
     subHighlight: 'the Agents you already know',
-    subPost:
-      ' to create campaigns, product videos, and creator clips—all in one place.',
+    subPost: ' to run overseas social growth and TikTok commerce.',
     tabsAria: 'Creation mode',
     tabs: { agent: 'Agent', video: 'Video', image: 'Image' },
     inputLabel: 'Describe what you want to make',
@@ -124,8 +123,8 @@ export const en: LandingCopy = {
     skills: [
       {
         icon: 'scan',
-        label: 'Break down video/post',
-        fill: 'Break down why this video went viral — hook, selling points and buying guide https://www.tiktok.com/',
+        label: 'Break down viral post',
+        fill: 'Break down why this video went viral: hook, pacing, key points, and CTA https://www.tiktok.com/',
       },
       {
         icon: 'video',
@@ -134,13 +133,13 @@ export const en: LandingCopy = {
       },
       {
         icon: 'clap',
-        label: 'Create shoppable video',
-        fill: 'Make a 15s shoppable video for @Serum, open with the on-skin effect',
+        label: 'Create marketing video',
+        fill: 'Make a 15s social marketing video for @Serum, open with the on-skin effect',
       },
       {
         icon: 'img',
-        label: 'Recreate shoppable post',
-        fill: 'Use this Instagram post set as reference — make a 6-image shoppable set for @Serum',
+        label: 'Social carousel set',
+        fill: 'Use this Instagram post set as reference to create a 6-image social carousel for @Serum',
       },
       {
         icon: 'wand',
@@ -151,22 +150,22 @@ export const en: LandingCopy = {
     modes: {
       agent: {
         prompts: [
-          'Break down why this video went viral https://www.tiktok.com/@pet.diary/video/73421',
-          'Use this viral video to make 3 for @Serum, ready to publish, 15s',
-          'Analyze how @SkinDiary played the last 30 days',
+          'Break down this viral post and adapt it for X, YouTube Shorts, and TikTok https://www.tiktok.com/@pet.diary/video/73421',
+          'Use this viral video to make 3 versions for @Serum, ready for desktop publishing, 15s',
+          'Analyze how @SkinDiary grew over the last 30 days',
         ],
       },
       video: {
         model: 'Seedance 2.5 · 9:16 · 15s · 720p',
         prompts: [
-          'Make a 15s shoppable video for @Serum — open with the on-skin effect',
-          'Drop-test Bluetooth earbuds from height, reveal the flash deal at the end',
+          'Make a 15s marketing video for @Serum opening with the on-skin effect',
+          'Drop-test Bluetooth earbuds from height, reveal the limited offer at the end',
         ],
       },
       image: {
         model: 'GPT Image 2.5 · 1:1',
         prompts: [
-          'Make an 8-image product set for @Serum: hero, benefits, details, specs, scenes',
+          'Make an 8-image campaign set for @Serum: hero, benefits, details, specs, scenes',
           'Put this product shot on a marble vanity scene',
         ],
       },
@@ -184,8 +183,8 @@ export const en: LandingCopy = {
   },
 
   agentDemo: {
-    h2: 'Recreate a viral seller video in one chat',
-    lead: 'Tell it what you sell. It breaks down the reference video, writes scripts, generates content and schedules posts.',
+    h2: 'One chat from reference breakdown to final cuts',
+    lead: 'Share your brand or product brief. It breaks down the reference, writes scripts, generates content, and queues desktop publishing.',
     windowAria: 'OmniMux Desktop Agent demo',
     windowTitle: 'Recreate this viral video for my 3 hits',
     windowStatus: '3 videos generated',
@@ -238,43 +237,43 @@ export const en: LandingCopy = {
   },
 
   flow: {
-    h2: 'From product idea to shoppable video',
+    h2: 'From content idea to multi-platform growth',
     lineAria: 'Discover · Analyze · Create · Publish · Review',
     steps: [
       {
         kind: 'Discover',
-        title: 'Find viral shoppable videos in your category',
-        desc: 'Collect reference videos you find anywhere, then break down their hook and selling points.',
-        chips: ['Viral shoppable videos & posts'],
+        title: 'Find viral social posts and videos in your niche',
+        desc: 'Collect reference videos and carousels you spot anywhere, then break down their hook and structure.',
+        chips: ['Viral social videos & posts'],
         primary: 'Break down a reference video',
         secondary: 'Collect inspiration with the browser extension',
       },
       {
         kind: 'Analyze',
-        title: 'See why it sells',
-        desc: 'Break a viral video into its hook, selling points and buying guide, and turn it into a reusable structure. You can also analyze competitor accounts.',
+        title: 'See why it performs',
+        desc: 'Break a winning post into its hook, key points, and CTA, and turn it into a reusable structure for campaigns or product videos.',
         chips: ['Script breakdown', 'Competitor accounts', 'Category trends'],
         primary: 'Break down a viral video',
       },
       {
         kind: 'Create',
-        title: 'Turn your product into a shoppable video',
-        desc: 'Generate an original video from a product image or link, or recreate a viral hit with your own product.',
+        title: 'Turn briefs and assets into marketing videos',
+        desc: 'Generate original brand or product videos from images, links, or briefs, or recreate a winning format with your own assets.',
         primary: 'Generate video',
         secondary: 'Recreate a viral video',
       },
       {
         kind: 'Publish',
-        title: 'Publish to TikTok, Instagram, Facebook & YouTube',
-        desc: 'Connect your accounts and publish shoppable videos and image posts instantly or on a schedule.',
-        chips: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+        title: 'Publish and schedule across platforms on desktop',
+        desc: 'Run local desktop publishing and staggered schedules across TikTok, X, YouTube, Instagram, and Facebook, plus official cloud TikTok inbox drafts.',
+        chips: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
         primary: 'Publish video',
-        secondary: 'Video posts · Image posts',
+        secondary: 'Desktop local publish / TikTok cloud drafts',
       },
       {
         kind: 'Review',
-        title: 'Turn real feedback into your next video',
-        desc: 'Once your accounts are connected, views, likes and comments sync automatically — and the Agent tells you what to make next.',
+        title: 'Turn real feedback into your next post',
+        desc: 'Collect views, likes, and comments locally on desktop from connected accounts so the Agent can plan your next round.',
         primary: 'Analyze account',
       },
     ],
@@ -447,12 +446,12 @@ export const en: LandingCopy = {
       ],
       feats: [
         {
-          title: 'Submit to every platform at once',
-          desc: 'TikTok, Instagram, Facebook and YouTube — pick accounts, submit once, and track each account separately.',
+          title: 'Desktop local multi-platform publishing',
+          desc: 'Pick accounts across TikTok, X, YouTube, Instagram, and Facebook on desktop to publish or set staggered schedules locally.',
         },
         {
-          title: 'One place for all accounts',
-          desc: 'Connect every platform account in the desktop app, then just pick one when publishing — no switching back and forth.',
+          title: 'Local accounts & TikTok cloud drafts',
+          desc: 'Keep platform accounts managed locally on desktop, or send videos and carousels straight to your official TikTok inbox drafts.',
         },
         {
           title: 'Status tracking & retry',
@@ -586,17 +585,18 @@ export const en: LandingCopy = {
   },
 
   tools: {
-    h2: 'Every content commerce tool in one place',
-    lead: 'Product scouting, 6,300+ cloud assets, video and image models, canvas editing, and direct publishing unified under one account.',
-    topologyAria: 'Multiple AI tools converging into the OmniMux commerce hub',
+    h2: 'Every social marketing tool in one place',
+    lead: 'Multi-platform research, 6,300+ cloud assets, video and image models, canvas editing, and desktop publishing unified under one account.',
+    topologyAria:
+      'Multiple AI tools converging into the OmniMux social marketing hub',
     sources: ['OmniMux Desktop', 'Claude Code', 'Codex', 'Cursor', 'OpenClaw'],
     filterAria: 'Tool categories',
     filters: {
       all: 'All Tools',
       research: 'Insights',
       assets: 'Cloud Cast',
-      create: 'Ads Media',
-      studio: 'Post Publish',
+      create: 'Media Studio',
+      studio: 'Edit & Publish',
     },
     items: [
       {
@@ -613,15 +613,15 @@ export const en: LandingCopy = {
         icon: 'chart',
         name: 'Social Data',
         cap: 'IG, YT & X trends',
-        desc: 'Pull product reviews and visual trends across Instagram, YouTube, and X.',
+        desc: 'Pull reviews, threads, and visual trends across Instagram, YouTube, and X for social growth research.',
       },
       {
         id: 'url-extract',
         category: 'research',
         icon: 'link',
         name: 'URL Extractor',
-        cap: 'Parse product links',
-        desc: 'Paste any product URL to pull photos, selling points, and audience specs.',
+        cap: 'Parse page briefs',
+        desc: 'Paste a brand or product URL to pull photos, key messages, and audience specs into your workspace.',
       },
       {
         id: 'web-clipper',
@@ -660,16 +660,16 @@ export const en: LandingCopy = {
         category: 'assets',
         icon: 'apps',
         name: '17 Built-in Skills',
-        cap: 'Ready ad workflows',
-        desc: 'Run proven skills from listing image suites to UGC breakdowns on demand.',
+        cap: 'Ready marketing workflows',
+        desc: 'Run proven skills from brand carousels and breakdowns to creator and commerce clips on demand.',
       },
       {
         id: 'seedance',
         category: 'create',
         brandIcon: 'Doubao.Color',
         name: 'Seedance 2.5',
-        cap: 'Shoppable hero video',
-        desc: 'Produce 15s commercial cuts with consistent product packaging and lighting.',
+        cap: 'Campaign hero video',
+        desc: 'Produce 15s social and product cuts with consistent packaging, personas, and lighting.',
       },
       {
         id: 'wan',
@@ -700,8 +700,8 @@ export const en: LandingCopy = {
         category: 'create',
         brandIcon: 'OpenAI',
         name: 'GPT Image 2.5',
-        cap: 'Listing infographics',
-        desc: 'Generate white-background shots, callouts, and dimension panels in one batch.',
+        cap: 'Carousels & infographics',
+        desc: 'Generate campaign visuals, social carousels, product shots, and callout panels in one batch.',
       },
       {
         id: 'nano-seedream',
@@ -724,8 +724,8 @@ export const en: LandingCopy = {
         category: 'studio',
         brandIcon: 'Suno',
         name: 'Suno',
-        cap: 'Custom ad tracks',
-        desc: 'Generate original, ad-ready background music paced to your video edit.',
+        cap: 'Custom video tracks',
+        desc: 'Generate original background music paced to your social clips and campaign edits.',
       },
       {
         id: 'voice-clone',
@@ -733,7 +733,7 @@ export const en: LandingCopy = {
         icon: 'mic',
         name: 'Voice & Dubbing',
         cap: 'Multilingual voices',
-        desc: 'Clone voices, generate native dubbing, and extract accurate captions.',
+        desc: 'Clone voices, generate native dubbing, and extract accurate captions for global channels.',
       },
       {
         id: 'canvas-clip',
@@ -747,9 +747,9 @@ export const en: LandingCopy = {
         id: 'direct-publish',
         category: 'studio',
         icon: 'send',
-        name: 'Direct Publish',
-        cap: 'Video & carousel',
-        desc: 'Connect your creator account on desktop to publish shoppable videos and carousels.',
+        name: 'Publish & Schedule',
+        cap: 'Desktop local + TikTok drafts',
+        desc: 'Publish and stagger schedules locally on desktop across multiple platforms, or upload official cloud TikTok inbox drafts.',
       },
     ],
     anchorTitle: 'Pay-As-You-Go Rates',
@@ -809,7 +809,7 @@ export const en: LandingCopy = {
   },
 
   proof: {
-    h2: 'Built for content commerce teams',
+    h2: 'Built for social marketing and growth teams',
     lead: 'Inspiration cases, cloud assets, and AI models unified in one desktop workspace.',
     facts: [
       { value: '64,000+', label: 'inspiration cases' },
@@ -833,8 +833,8 @@ export const en: LandingCopy = {
     summaryBenefit: 'Tier Benefit',
     ctaTopup: 'Top Up Wallet',
     ctaPricing: 'View Model Rates',
-    platformsAria: 'Supported publishing platforms',
-    platforms: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+    platformsAria: 'Desktop social publishing platforms',
+    platforms: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
     badges: [
       'Confirm parameters & credits before generating',
       'Credits auto-refunded on failed tasks',
@@ -872,7 +872,8 @@ export const en: LandingCopy = {
 
   footer: {
     brand: 'Desktop',
-    tagline: 'AI Content Studio for creators and enterprises.',
+    tagline:
+      'AI social marketing content automation for creators and enterprises.',
     columns: [
       {
         title: 'Explore',

@@ -182,9 +182,9 @@ export function createSearchPageManifest(
     },
     {
       path: '/about',
-      title: `${ABOUT_TITLE} — AI Content Commerce for Ecommerce Teams`,
+      title: `${ABOUT_TITLE} — AI Social Marketing Automation`,
       description:
-        'OmniMux is your local AI content commerce team: break down viral product videos, cast AI characters and recreate product videos for cross-border sellers.',
+        'OmniMux is a local-first AI social marketing content automation studio: research posts, build brand assets, and create videos for global growth and commerce.',
       summary: about,
     },
     {

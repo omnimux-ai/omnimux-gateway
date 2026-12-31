@@ -75,14 +75,14 @@
 
 | 页面表述 | 事实 | 处理 |
 | --- | --- | --- |
-| 发布到抖音 / 小红书 / 视频号 / 快手 / B 站 | 无实现；`service/social` 只有 TikTok 官方直连与 Zernio 海外平台 | 已改为 TikTok / Instagram / Facebook / YouTube（#694） |
+| 发布到抖音 / 小红书 / 视频号 / 快手 / B 站 | 无云端官方直连；桌面端 `omnimux-social` 支持 10 平台本地发布与采集，云端官方直连仅 `tiktok_direct` 收件箱草稿 | 已区分桌面端本地执行（TikTok / X / YouTube / Instagram / Facebook）与云端官方 TikTok 收件箱草稿 |
 | 爆款趋势、竞品账号数据 | 静态示意数据，无接口 | 按钮改为「拆解一条参考视频」，面板标注流程示意（#700） |
 | 封面生成 | 网关与插件树均无此能力 | 已从工具清单移除（#700） |
 | 240+ 技能与专家、10 个内置成片应用 | `cli/skill/manifest.json` 17 条；`hero.reel` 样片 7 条 | 已改为 17 个内置技能、7 套成片模板（#700） |
 | 平台数量标签 | 与徽标列表长度一致 | 已改为 4 个发布平台（#698） |
 | 拆解面板竞品账号 / 品类趋势标签、`catMeta` 汇总 | 静态示意数据，无接口 | 标签补「· 示意 / Sample / Ejemplo / Contoh / サンプル」、`catMeta` 补「· 示例数据 / Sample data / サンプルデータ」，六语言同步 |
 | 拆解卡 Douyin 链接与发布步骤平台圆点 | 抖音等平台未实现，非 TikTok 定位 | 链接改为 `tiktok.com/@pet.diary/video/73421`；`data.ts` 平台键由 `dy/xhs/sph/ks/bili` 改为 `tiktok/instagram/youtube`，`p-*` 圆点配色与 `agent-demo.tsx` 同步 |
-| 发布 `feats`「发布前自动检查」卡、`schedOk`「已通过预检」、FAQ「几分钟内出片」与「检查封面/原创声明」 | 无独立预检实现；Zernio 排程为已交付能力 | `feats` 删卡（六语言各留 3 项）、`schedOk` 改「已排期 / Scheduled / Programado / Terjadwal / スケジュール済み」、FAQ 去掉时间承诺并改为「可添加 AI 生成内容声明」 |
+| 发布 `feats`「发布前自动检查」卡、`schedOk`「已通过预检」、FAQ「几分钟内出片」与「检查封面/原创声明」 | 无独立预检实现；原第三方云端排程代理已退役，现为桌面端本地排期与官方 TikTok 草稿直连 | `feats` 删卡（六语言各留 3 项并写明桌面本地与 TikTok 草稿边界）、`schedOk` 改「已排期 / Scheduled / Programado / Terjadwal / スケジュール済み」、FAQ 去掉时间承诺并改为「可添加 AI 生成内容声明」 |
 | 商品库 / 画布 / 发布中心 | **已交付插件**：`omnimux-products`（经 `omnimux-assets` 装入）、`omnimux-workflow`、`omnimux-publish` | 保留，不得移除 |
 | 视频拆解、视频复刻、角色生成、灵感社区 | 已交付 | 保留 |
 
@@ -115,3 +115,4 @@ bun run test --config src/features/omnimux-landing/desktop/components/__tests__/
 - **工具矩阵（`#tools` / `CnTools`）**：改为五端汇聚拓扑（桌面端、Claude Code、Codex、Cursor、OpenClaw）与按 4 个创作阶段过滤的工具墙（19 个能力卡片 + `#payg-pricing` 锚点入口，涵盖已上线音视频模型、圆整展示 `6,300+` 云端素材 / `350+` 数字人 / `690+` 钩子（底层实盘资产清单为 `6,375` 项，含 `3,396` 实景、`940` 道具、`698` 钩子、`617` 音频与 `353` 数字人）、`17` 个内置技能及内容发布能力），并保留分辨率与制作规格滚动标签。
 - **按次阶梯（`#proof` / `#payg-pricing` / `CnProof`）**：规模数据更新为 `64,000+` 灵感案例（对应线上 `/inspiration` 创意灵感目录 `64,419` 条实录）、`6,300+` 创作素材与 `350+` 数字人，保留 `4` 个发布平台图标带，并嵌入直读 `TOPUP_LADDER` 的 6 档按次积分充值试算器（`$10` 至 `$3,000`）与 WALLET / `/pricing` 跳转入口；常见问题新增按次充值阶梯与自带 API Key 两条说明（六语种同步）。
 - **首屏定位收敛与跨境入口（2026-12-30）**：六语言首屏标题、副标题、页面标题与页脚标语统一收敛为「面向创作者与企业的 AI 内容工作室 / AI Content Studio for Creators & Enterprises」，顶栏与页脚新增前往 `https://starmiro.omnimux.ai` 的 TikTok 跨境专题入口（新标签安全打开），同步更新首页默认 SEO 标题、摘要、`llms.txt` 与 Smiley Sans 显示字体子集（补齐新增汉字字形）。
+- **社交营销内容自动化轻文案与导航微调（2026-12-31）**：保留现有桌面端落地页版式、动画、视频样片与按次阶梯试算器不变，将六语言首屏、技能快捷词、流程步骤、工具矩阵、平台条（补入 X 图标，覆盖 TikTok / X / YouTube / Instagram / Facebook）、FAQ 与页脚标语收口为「社交营销内容自动化工作台」（海外社媒增长与 TikTok 跨境带货双板块），并将顶栏「工具」下拉与移动端抽屉的 `Agent` 分组调整至 `创意` 分组之前。同步明确区分桌面端本地多平台发布/采集与云端官方 TikTok 收件箱草稿直连（移除已退役第三方云端排程代理表述），更新 `rsbuild.config.ts`、`site-metadata`、`llms.txt`、`manifest.webmanifest`、`agents.md`、`AGENTS.md` 与 Smiley Sans 显示字体子集。

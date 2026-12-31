@@ -2,7 +2,7 @@
 
 Fetch the canonical guide at `https://omnimux.ai/agents.md` (`curl -fsSL https://omnimux.ai/agents.md`).
 
-OmniMux ("Your Content Commerce Team") is an AI content-commerce system built on the open-source `new-api` gateway by QuantumNous (`https://github.com/omnimux-ai/omnimux-gateway` and `https://github.com/omnimux-ai/omnimux-client`, AGPL-3.0). End-user AI Agents connect across two execution tracks plus portable workflow Skills, using pay-per-generation credits (no subscription).
+OmniMux ("AI Social Marketing Content Automation Platform") is a local-first AI social marketing content automation studio and unified AI gateway built on the open-source `new-api` gateway by QuantumNous (`https://github.com/omnimux-ai/omnimux-gateway` and `https://github.com/omnimux-ai/omnimux-client`, AGPL-3.0). End-user AI Agents connect across two execution tracks plus portable workflow Skills, using pay-per-generation credits (no subscription).
 
 ## Start here
 

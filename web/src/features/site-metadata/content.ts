@@ -2,12 +2,12 @@
 // description leads with the desktop workflow. The character studio keeps its
 // own description below for /ai-influencer-studio and the About page.
 export const HOMEPAGE_DESCRIPTION =
-  'AI Content Studio for creators and enterprises. Break down videos, manage assets, and create campaigns on desktop. Pay-as-you-go, no subscription.'
+  'AI social marketing content automation studio on desktop. Break down hits, create posts and videos, and run growth workflows. Pay-as-you-go, no subscription.'
 
 export const HOMEPAGE_STEPS = [
-  'Break a reference video into its hook, selling points and buying guide.',
-  'Generate a new video from a product image or recreate the reference.',
-  'Review the result, then publish it or schedule it from the desktop app.',
+  'Break down reference social posts and videos into hooks, structure, and CTAs.',
+  'Generate brand or product videos and carousels from briefs, images, or links.',
+  'Publish and schedule locally across platforms on desktop, or send official TikTok inbox drafts.',
 ] as const
 
 export const PRODUCT_DESCRIPTION =
