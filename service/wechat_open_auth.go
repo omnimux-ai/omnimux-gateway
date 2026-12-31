@@ -76,12 +76,20 @@ func sanitizeWeChatAvatarURL(raw string) string {
 		}
 	}
 	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" || parsed.User != nil {
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil {
 		return ""
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "http":
 		parsed.Scheme = "https"
+		if parsed.Port() == "80" {
+			host := parsed.Hostname()
+			if strings.Contains(host, ":") {
+				parsed.Host = "[" + host + "]"
+			} else {
+				parsed.Host = host
+			}
+		}
 	case "https":
 		parsed.Scheme = "https"
 	default:

@@ -1380,6 +1380,42 @@ func TestProfileDisplayNameSyncAndUpdate(t *testing.T) {
 		_, failName, failAvatar := loginApp("code-user-fail")
 		assert.Equal(t, "WeChat User", failName)
 		assert.Empty(t, failAvatar)
+		userInfoFail = false
+
+		// Banned account login is rejected without mutating display_name or avatar_url.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("status", common.UserStatusDisabled).Error)
+		currentAvatar = "https://thirdwx.qlogo.cn/mmopen/avatar-banned/132"
+		currentNickname = "封禁尝试"
+		bannedW := postMobileJSON(router, "/api/user/auth/wechat-open/app", map[string]string{"code": "code-user-1"}, nil)
+		assert.Contains(t, bannedW.Body.String(), `"success":false`)
+		var bannedRow model.User
+		require.NoError(t, db.First(&bannedRow, id1).Error)
+		assert.Equal(t, "自定义昵称", bannedRow.DisplayName)
+		assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/avatar-v4/132", bannedRow.GetSetting().AvatarURL)
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("status", common.UserStatusEnabled).Error)
+
+		// Compare-and-swap backfill never overwrites a concurrently customized name.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("display_name", "并发新昵称").Error)
+		require.NoError(t, model.UpdateUserDisplayNameIfMatches(id1, "WeChat User", "不应覆盖"))
+		var casRow model.User
+		require.NoError(t, db.First(&casRow, id1).Error)
+		assert.Equal(t, "并发新昵称", casRow.DisplayName)
+
+		// Avatar URL sanitization strips :80 on http->https upgrade and drops unsafe URLs.
+		currentAvatar = "http://thirdwx.qlogo.cn:80/mmopen/avatar-port/132"
+		_, _, portAvatar := loginApp("code-user-1")
+		assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/avatar-port/132", portAvatar)
+		for _, badAvatar := range []string{
+			"javascript:alert(1)",
+			"https://:8080/bad.png",
+			"https://user:pass@thirdwx.qlogo.cn/bad.png",
+			"https://thirdwx.qlogo.cn/" + strings.Repeat("a", 520),
+		} {
+			require.NoError(t, model.SyncAuthLoginProfile(id1, "", "", false, "https://thirdwx.qlogo.cn/mmopen/keep/132"))
+			currentAvatar = badAvatar
+			_, _, gotAvatar := loginApp("code-user-1")
+			assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/keep/132", gotAvatar, badAvatar)
+		}
 	})
 
 	t.Run("apple login display name and safe backfill", func(t *testing.T) {
@@ -1526,9 +1562,11 @@ func TestProfileDisplayNameSyncAndUpdate(t *testing.T) {
 			{"empty", map[string]any{"display_name": ""}},
 			{"whitespace only", map[string]any{"display_name": "   "}},
 			{"control char", map[string]any{"display_name": "ab\ncd"}},
+			{"bidi override", map[string]any{"display_name": "ab\u202ecd"}},
 			{"over 20 runes", map[string]any{"display_name": "一二三四五六七八九十一二三四五六七八九十一"}},
 			{"extra username field", map[string]any{"display_name": "合法", "username": "hacked"}},
 			{"extra role field", map[string]any{"display_name": "合法", "role": 100}},
+			{"oversized body", map[string]any{"display_name": strings.Repeat("a", 5000)}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				w := putMobileJSON(engine, "/api/influencer/v1/profile", tc.body, map[string]string{

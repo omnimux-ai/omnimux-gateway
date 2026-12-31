@@ -376,8 +376,8 @@ func VerifySMSAuthLogin(c *gin.Context) {
 		handleAuthIdentityResolveError(c, err)
 		return
 	}
-	if !created && isSMSPlaceholderDisplayName(user.DisplayName, user.Username) {
-		if syncErr := model.UpdateUserDisplayName(user.Id, defaultDisplayName); syncErr != nil {
+	if !created && user.Status == common.UserStatusEnabled && isSMSPlaceholderDisplayName(user.DisplayName, user.Username) {
+		if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, defaultDisplayName); syncErr != nil {
 			common.SysError(common.LogText("failed to backfill sms display name for user %d: %v", user.Id, syncErr))
 		}
 	}
@@ -530,8 +530,8 @@ func WeChatOpenWebCallback(c *gin.Context) {
 		return
 	}
 	replaceName := !created && nickname != "" && isWeChatPlaceholderDisplayName(user.DisplayName, user.Username)
-	if replaceName || wxID.AvatarURL != "" {
-		if syncErr := model.SyncAuthLoginProfile(user.Id, nickname, replaceName, wxID.AvatarURL); syncErr != nil {
+	if user.Status == common.UserStatusEnabled && (replaceName || wxID.AvatarURL != "") {
+		if syncErr := model.SyncAuthLoginProfile(user.Id, user.DisplayName, nickname, replaceName, wxID.AvatarURL); syncErr != nil {
 			common.SysError(common.LogText("failed to sync wechat web profile for user %d: %v", user.Id, syncErr))
 		}
 	}
@@ -577,8 +577,8 @@ func WeChatOpenAppLogin(c *gin.Context) {
 		return
 	}
 	replaceName := !created && nickname != "" && isWeChatPlaceholderDisplayName(user.DisplayName, user.Username)
-	if replaceName || wxID.AvatarURL != "" {
-		if syncErr := model.SyncAuthLoginProfile(user.Id, nickname, replaceName, wxID.AvatarURL); syncErr != nil {
+	if user.Status == common.UserStatusEnabled && (replaceName || wxID.AvatarURL != "") {
+		if syncErr := model.SyncAuthLoginProfile(user.Id, user.DisplayName, nickname, replaceName, wxID.AvatarURL); syncErr != nil {
 			common.SysError(common.LogText("failed to sync wechat app profile for user %d: %v", user.Id, syncErr))
 		}
 	}
@@ -690,8 +690,8 @@ func AppleAuthLogin(c *gin.Context) {
 		handleAuthIdentityResolveError(c, err)
 		return
 	}
-	if !created && candidateName != "" && isApplePlaceholderDisplayName(user.DisplayName, user.Username) {
-		if syncErr := model.UpdateUserDisplayName(user.Id, candidateName); syncErr != nil {
+	if !created && user.Status == common.UserStatusEnabled && candidateName != "" && isApplePlaceholderDisplayName(user.DisplayName, user.Username) {
+		if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, candidateName); syncErr != nil {
 			common.SysError(common.LogText("failed to backfill apple display name for user %d: %v", user.Id, syncErr))
 		}
 	}

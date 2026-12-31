@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -109,6 +110,7 @@ func decodeInfluencerCLIRequest(c *gin.Context, request any, fields ...string) b
 // It updates only users.display_name so mobile clients holding influencer_creation:write
 // can edit their visible name without broadening token scopes to /api/user/self.
 func PutInfluencerProfile(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	var req struct {
 		DisplayName string `json:"display_name"`
 	}
@@ -116,7 +118,7 @@ func PutInfluencerProfile(c *gin.Context) {
 		return
 	}
 	for _, r := range req.DisplayName {
-		if r < 0x20 || r == 0x7f {
+		if unicode.IsControl(r) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
 			influencerError(c, http.StatusBadRequest, "invalid_display_name", "display_name must not contain control characters")
 			return
 		}

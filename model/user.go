@@ -236,14 +236,26 @@ func UpdateUserDisplayName(userID int, displayName string) error {
 	return DB.Model(&User{}).Where("id = ?", userID).Update("display_name", displayName).Error
 }
 
-// SyncAuthLoginProfile best-effort updates placeholder display_name and/or
-// refreshes the stored external avatar_url after identity login completes.
-func SyncAuthLoginProfile(userID int, candidateDisplayName string, replaceDisplayName bool, avatarURL string) error {
+// UpdateUserDisplayNameIfMatches atomically replaces users.display_name only
+// when its current value still equals expectedDisplayName (TOCTOU-safe backfill).
+func UpdateUserDisplayNameIfMatches(userID int, expectedDisplayName, nextDisplayName string) error {
+	if userID <= 0 || nextDisplayName == "" {
+		return nil
+	}
+	return DB.Model(&User{}).
+		Where("id = ? AND display_name = ?", userID, expectedDisplayName).
+		Update("display_name", nextDisplayName).Error
+}
+
+// SyncAuthLoginProfile best-effort updates a placeholder display_name using a
+// compare-and-swap match against expectedDisplayName and/or refreshes the stored
+// external avatar_url after identity login completes for an enabled user.
+func SyncAuthLoginProfile(userID int, expectedDisplayName, candidateDisplayName string, replaceDisplayName bool, avatarURL string) error {
 	if userID <= 0 {
 		return nil
 	}
 	if replaceDisplayName && candidateDisplayName != "" {
-		if err := UpdateUserDisplayName(userID, candidateDisplayName); err != nil {
+		if err := UpdateUserDisplayNameIfMatches(userID, expectedDisplayName, candidateDisplayName); err != nil {
 			return err
 		}
 	}
