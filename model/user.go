@@ -227,6 +227,53 @@ func UpdateUserSetting(userId int, setting dto.UserSetting) error {
 	return PublishUserAuthCache(userId)
 }
 
+// UpdateUserDisplayName updates only users.display_name without touching
+// credentials, quota, role, status, username, or auth_version.
+func UpdateUserDisplayName(userID int, displayName string) error {
+	if userID <= 0 {
+		return common.NewMessage("ID is empty!")
+	}
+	return DB.Model(&User{}).Where("id = ?", userID).Update("display_name", displayName).Error
+}
+
+// UpdateUserDisplayNameIfMatches atomically replaces users.display_name only
+// when its current value still equals expectedDisplayName (TOCTOU-safe backfill).
+func UpdateUserDisplayNameIfMatches(userID int, expectedDisplayName, nextDisplayName string) error {
+	if userID <= 0 || nextDisplayName == "" {
+		return nil
+	}
+	return DB.Model(&User{}).
+		Where("id = ? AND display_name = ?", userID, expectedDisplayName).
+		Update("display_name", nextDisplayName).Error
+}
+
+// SyncAuthLoginProfile best-effort updates a placeholder display_name using a
+// compare-and-swap match against expectedDisplayName and/or refreshes the stored
+// external avatar_url after identity login completes for an enabled user.
+func SyncAuthLoginProfile(userID int, expectedDisplayName, candidateDisplayName string, replaceDisplayName bool, avatarURL string) error {
+	if userID <= 0 {
+		return nil
+	}
+	if replaceDisplayName && candidateDisplayName != "" {
+		if err := UpdateUserDisplayNameIfMatches(userID, expectedDisplayName, candidateDisplayName); err != nil {
+			return err
+		}
+	}
+	if avatarURL == "" {
+		return nil
+	}
+	var current User
+	if err := DB.Select("id", "setting").First(&current, userID).Error; err != nil {
+		return err
+	}
+	setting := current.GetSetting()
+	if setting.AvatarURL == avatarURL {
+		return nil
+	}
+	setting.AvatarURL = avatarURL
+	return UpdateUserSetting(userID, setting)
+}
+
 // userBindColumns 允许通过 UpdateUserBindColumn 更新的第三方账号绑定列白名单。
 // 列名只可能来自代码内部的 provider 实现，白名单是防御纵深，不依赖调用方自律。
 var userBindColumns = map[string]bool{

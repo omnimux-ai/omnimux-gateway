@@ -101,6 +101,58 @@ func emailDisplayNameFallback(email string) string {
 	return string(r)
 }
 
+func sanitizeDisplayName(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	collapsed := strings.Join(strings.Fields(b.String()), " ")
+	runes := []rune(collapsed)
+	if len(runes) > model.UserNameMaxLength {
+		return string(runes[:model.UserNameMaxLength])
+	}
+	return collapsed
+}
+
+func isSMSPlaceholderDisplayName(displayName, username string) bool {
+	trimmed := strings.TrimSpace(displayName)
+	if trimmed == "" || strings.EqualFold(trimmed, strings.TrimSpace(username)) {
+		return true
+	}
+	rest, ok := strings.CutPrefix(strings.ToLower(trimmed), "user ")
+	if !ok || len(rest) != 4 {
+		return false
+	}
+	for i := range len(rest) {
+		ch := rest[i]
+		if (ch < '0' || ch > '9') && ch != '*' {
+			return false
+		}
+	}
+	return true
+}
+
+func isWeChatPlaceholderDisplayName(displayName, username string) bool {
+	trimmed := strings.TrimSpace(displayName)
+	return trimmed == "" ||
+		strings.EqualFold(trimmed, strings.TrimSpace(username)) ||
+		strings.EqualFold(trimmed, "WeChat User") ||
+		trimmed == "微信用户"
+}
+
+func isApplePlaceholderDisplayName(displayName, username string) bool {
+	trimmed := strings.TrimSpace(displayName)
+	return trimmed == "" ||
+		strings.EqualFold(trimmed, strings.TrimSpace(username)) ||
+		strings.EqualFold(trimmed, "Apple User") ||
+		trimmed == "苹果用户"
+}
+
 func issueMobileAppLogin(c *gin.Context, user *model.User, method string) {
 	if user == nil || user.Id <= 0 || user.Status != common.UserStatusEnabled {
 		common.ApiErrorT(c, "User has been banned")
@@ -311,18 +363,23 @@ func VerifySMSAuthLogin(c *gin.Context) {
 		handleSMSError(c, err)
 		return
 	}
-	masked := model.MaskPhoneE164(phoneE164)
-	user, _, err := model.FindOrCreateUserByAuthIdentity(
+	defaultDisplayName := model.MaskPhoneDisplayName(phoneE164)
+	user, created, err := model.FindOrCreateUserByAuthIdentity(
 		model.AuthIdentityProviderPhone,
 		phoneE164,
 		"sms_",
-		"User "+masked[max(len(masked)-4, 0):],
+		defaultDisplayName,
 		"sms",
 		signupAnalytics(c, "sms"),
 	)
 	if err != nil {
 		handleAuthIdentityResolveError(c, err)
 		return
+	}
+	if !created && user.Status == common.UserStatusEnabled && isSMSPlaceholderDisplayName(user.DisplayName, user.Username) {
+		if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, defaultDisplayName); syncErr != nil {
+			common.SysError(common.LogText("failed to backfill sms display name for user %d: %v", user.Id, syncErr))
+		}
 	}
 	completeNativeAuthLogin(c, user, normalizeAuthClientType(req.ClientType), "sms")
 }
@@ -455,17 +512,28 @@ func WeChatOpenWebCallback(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Verification code is incorrect or has expired"))
 		return
 	}
-	user, _, err := model.FindOrCreateUserByAuthIdentity(
+	nickname := sanitizeDisplayName(wxID.Nickname)
+	defaultDisplayName := nickname
+	if defaultDisplayName == "" {
+		defaultDisplayName = "WeChat User"
+	}
+	user, created, err := model.FindOrCreateUserByAuthIdentity(
 		model.AuthIdentityProviderWeChatUnionID,
 		wxID.UnionID,
 		"wxo_",
-		"WeChat User",
+		defaultDisplayName,
 		"web",
 		signupAnalytics(c, "wechat_open"),
 	)
 	if err != nil {
 		handleAuthIdentityResolveError(c, err)
 		return
+	}
+	replaceName := !created && nickname != "" && isWeChatPlaceholderDisplayName(user.DisplayName, user.Username)
+	if user.Status == common.UserStatusEnabled && (replaceName || wxID.AvatarURL != "") {
+		if syncErr := model.SyncAuthLoginProfile(user.Id, user.DisplayName, nickname, replaceName, wxID.AvatarURL); syncErr != nil {
+			common.SysError(common.LogText("failed to sync wechat web profile for user %d: %v", user.Id, syncErr))
+		}
 	}
 	completeNativeAuthLogin(c, user, clientTypeWeb, "wechat_open")
 }
@@ -491,17 +559,28 @@ func WeChatOpenAppLogin(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Verification code is incorrect or has expired"))
 		return
 	}
-	user, _, err := model.FindOrCreateUserByAuthIdentity(
+	nickname := sanitizeDisplayName(wxID.Nickname)
+	defaultDisplayName := nickname
+	if defaultDisplayName == "" {
+		defaultDisplayName = "WeChat User"
+	}
+	user, created, err := model.FindOrCreateUserByAuthIdentity(
 		model.AuthIdentityProviderWeChatUnionID,
 		wxID.UnionID,
 		"wxo_",
-		"WeChat User",
+		defaultDisplayName,
 		"app",
 		signupAnalytics(c, "wechat_open"),
 	)
 	if err != nil {
 		handleAuthIdentityResolveError(c, err)
 		return
+	}
+	replaceName := !created && nickname != "" && isWeChatPlaceholderDisplayName(user.DisplayName, user.Username)
+	if user.Status == common.UserStatusEnabled && (replaceName || wxID.AvatarURL != "") {
+		if syncErr := model.SyncAuthLoginProfile(user.Id, user.DisplayName, nickname, replaceName, wxID.AvatarURL); syncErr != nil {
+			common.SysError(common.LogText("failed to sync wechat app profile for user %d: %v", user.Id, syncErr))
+		}
 	}
 	completeNativeAuthLogin(c, user, clientTypeMobileApp, "wechat_open")
 }
@@ -571,6 +650,7 @@ type appleAuthRequest struct {
 	IdentityToken string `json:"identity_token"`
 	RawNonce      string `json:"raw_nonce"`
 	ClientType    string `json:"client_type"`
+	DisplayName   string `json:"display_name"`
 }
 
 func AppleAuthLogin(c *gin.Context) {
@@ -593,17 +673,27 @@ func AppleAuthLogin(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Invalid credentials"))
 		return
 	}
-	user, _, err := model.FindOrCreateUserByAuthIdentity(
+	candidateName := sanitizeDisplayName(req.DisplayName)
+	defaultDisplayName := candidateName
+	if defaultDisplayName == "" {
+		defaultDisplayName = "Apple User"
+	}
+	user, created, err := model.FindOrCreateUserByAuthIdentity(
 		model.AuthIdentityProviderApple,
 		appleID.Subject,
 		"apl_",
-		"Apple User",
+		defaultDisplayName,
 		"apple",
 		signupAnalytics(c, "apple"),
 	)
 	if err != nil {
 		handleAuthIdentityResolveError(c, err)
 		return
+	}
+	if !created && user.Status == common.UserStatusEnabled && candidateName != "" && isApplePlaceholderDisplayName(user.DisplayName, user.Username) {
+		if syncErr := model.UpdateUserDisplayNameIfMatches(user.Id, user.DisplayName, candidateName); syncErr != nil {
+			common.SysError(common.LogText("failed to backfill apple display name for user %d: %v", user.Id, syncErr))
+		}
 	}
 	completeNativeAuthLogin(c, user, normalizeAuthClientType(req.ClientType), "apple")
 }

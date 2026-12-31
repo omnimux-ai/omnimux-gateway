@@ -94,6 +94,15 @@ func MaskPhoneE164(e164 string) string {
 	return e164[:3] + "****" + e164[len(e164)-4:]
 }
 
+// MaskPhoneDisplayName formats a phone number for default user display_name
+// without the "+86" prefix on mainland China 11-digit mobiles.
+func MaskPhoneDisplayName(e164 string) string {
+	if rest, ok := strings.CutPrefix(e164, "+86"); ok && len(rest) == 11 {
+		return rest[:3] + "****" + rest[7:]
+	}
+	return truncateRunes(MaskPhoneE164(e164), UserNameMaxLength)
+}
+
 func GetUserByAuthIdentity(provider, subject string) (*User, error) {
 	provider = strings.TrimSpace(provider)
 	subject = strings.TrimSpace(subject)
