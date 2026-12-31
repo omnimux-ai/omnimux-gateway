@@ -116,6 +116,7 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [loadedUser, setLoadedUser] = useState<User | null>(null)
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
@@ -148,6 +149,7 @@ export function UsersMutateDrawer({
       getUser(currentRow.id)
         .then((result) => {
           if (result.success && result.data) {
+            setLoadedUser(result.data)
             loadedPermissions.current = result.data.admin_permissions
             form.reset(transformUserToFormDefaults(result.data))
           } else {
@@ -157,7 +159,10 @@ export function UsersMutateDrawer({
         .catch((error) => handleServerError(error, t('Failed to load')))
     } else if (open && !isUpdate) {
       // For create, reset to defaults
+      setLoadedUser(null)
       form.reset(USER_FORM_DEFAULT_VALUES)
+    } else if (!open) {
+      setLoadedUser(null)
     }
   }, [open, isUpdate, currentRow, form, t])
 
@@ -263,6 +268,7 @@ export function UsersMutateDrawer({
     try {
       const result = requireServerSuccess(await getUser(currentRow.id))
       if (result.success && result.data) {
+        setLoadedUser(result.data)
         loadedPermissions.current = result.data.admin_permissions
         form.reset(transformUserToFormDefaults(result.data))
       }
@@ -562,20 +568,28 @@ export function UsersMutateDrawer({
                   </p>
 
                   <div className='flex flex-col gap-3'>
-                    {BINDING_FIELDS.map(({ key, label }) => (
-                      <div key={key}>
-                        <Label className='text-muted-foreground text-xs'>
-                          {t(label)}
-                        </Label>
-                        <Input
-                          value={
-                            (currentRow?.[key as keyof User] as string) || '-'
-                          }
-                          disabled
-                          className='mt-1'
-                        />
-                      </div>
-                    ))}
+                    {BINDING_FIELDS.map(({ key, label }) => {
+                      const displayUser = loadedUser ?? currentRow
+                      return (
+                        <div key={key}>
+                          <Label className='text-muted-foreground text-xs'>
+                            {t(label)}
+                          </Label>
+                          <Input
+                            value={
+                              (displayUser?.[key as keyof User] as string) ||
+                              '-'
+                            }
+                            disabled
+                            className={
+                              key === 'phone_masked'
+                                ? 'mt-1 tabular-nums'
+                                : 'mt-1'
+                            }
+                          />
+                        </div>
+                      )
+                    })}
                   </div>
                 </SideDrawerSection>
               )}

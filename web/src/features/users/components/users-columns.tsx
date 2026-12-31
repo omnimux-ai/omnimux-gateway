@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
+import { Phone } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -98,6 +99,7 @@ export function useUsersColumns(): ColumnDef<User>[] {
         cell: ({ row }) => {
           const username = row.getValue('username') as string
           const displayName = row.original.display_name
+          const phoneMasked = row.original.phone_masked
           const remark = row.original.remark
 
           return (
@@ -131,6 +133,15 @@ export function useUsersColumns(): ColumnDef<User>[] {
                   className='text-muted-foreground max-w-[180px] text-xs font-normal'
                 >
                   <LongText>{displayName}</LongText>
+                </div>
+              )}
+              {phoneMasked && (
+                <div
+                  data-table-text='secondary'
+                  className='text-muted-foreground flex max-w-[180px] items-center gap-1 text-xs font-normal tabular-nums'
+                >
+                  <Phone className='h-3 w-3 shrink-0' aria-hidden='true' />
+                  <LongText>{phoneMasked}</LongText>
                 </div>
               )}
             </div>

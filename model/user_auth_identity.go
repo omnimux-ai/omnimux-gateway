@@ -151,14 +151,110 @@ func MaskEmailDisplay(raw string) string {
 	return visible + "***@" + domain
 }
 
+// MaskEmailDisplayName formats a masked email for default user display_name
+// capped at UserNameMaxLength runes to match the users.display_name validator.
+func MaskEmailDisplayName(raw string) string {
+	masked := MaskEmailDisplay(raw)
+	if masked == "" {
+		return ""
+	}
+	return truncateRunes(masked, UserNameMaxLength)
+}
+
+type authIdentityMetaPayload struct {
+	Source      string `json:"source"`
+	EmailMasked string `json:"email_masked,omitempty"`
+}
+
+// BuildAppleAuthIdentityMeta encodes non-secret masked email metadata for an
+// Apple identity row without touching authoritative users.email.
+func BuildAppleAuthIdentityMeta(maskedEmail string) string {
+	cleaned := strings.TrimSpace(maskedEmail)
+	if cleaned == "" {
+		return "apple"
+	}
+	raw, err := common.Marshal(authIdentityMetaPayload{
+		Source:      "apple",
+		EmailMasked: cleaned,
+	})
+	if err != nil {
+		return "apple"
+	}
+	return string(raw)
+}
+
+// ExtractAuthIdentityMaskedEmail reads a previously saved masked email from a
+// JSON identity metadata payload, returning "" for legacy plain-string meta.
+func ExtractAuthIdentityMaskedEmail(meta string) string {
+	trimmed := strings.TrimSpace(meta)
+	if !strings.HasPrefix(trimmed, "{") {
+		return ""
+	}
+	var payload authIdentityMetaPayload
+	if err := common.UnmarshalJsonStr(trimmed, &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.EmailMasked)
+}
+
+// UpdateUserAuthIdentityMeta updates the metadata column for an existing identity row.
+func UpdateUserAuthIdentityMeta(userId int, provider, subject, meta string) error {
+	if DB == nil || userId <= 0 || strings.TrimSpace(provider) == "" || strings.TrimSpace(subject) == "" {
+		return ErrAuthIdentityInvalid
+	}
+	return DB.Model(&UserAuthIdentity{}).
+		Where("user_id = ? AND provider = ? AND subject = ?", userId, strings.TrimSpace(provider), strings.TrimSpace(subject)).
+		Update("meta", meta).Error
+}
+
+// PopulateUserMaskedPhones attaches masked phone strings to users in one batch
+// query without exposing plaintext E.164 phone numbers.
+func PopulateUserMaskedPhones(db *gorm.DB, users []*User) error {
+	if db == nil || len(users) == 0 {
+		return nil
+	}
+	seen := make(map[int]struct{}, len(users))
+	ids := make([]int, 0, len(users))
+	for _, user := range users {
+		if user == nil || user.Id <= 0 {
+			continue
+		}
+		if _, ok := seen[user.Id]; ok {
+			continue
+		}
+		seen[user.Id] = struct{}{}
+		ids = append(ids, user.Id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []UserAuthIdentity
+	if err := db.Select("user_id", "subject").
+		Where("provider = ? AND user_id IN ?", AuthIdentityProviderPhone, ids).
+		Find(&rows).Error; err != nil {
+		return err
+	}
+	maskedByUser := make(map[int]string, len(rows))
+	for _, row := range rows {
+		maskedByUser[row.UserId] = MaskPhoneE164(row.Subject)
+	}
+	for _, user := range users {
+		if user == nil {
+			continue
+		}
+		user.PhoneMasked = maskedByUser[user.Id]
+	}
+	return nil
+}
+
 // UserAuthIdentitySummary returns non-secret binding status for GetSelf / login DTOs.
-func UserAuthIdentitySummary(userId int) (phoneMasked string, wechatOpenBound bool, googleBound bool, appleBound bool) {
+func UserAuthIdentitySummary(userId int) (phoneMasked string, appleEmailMasked string, wechatOpenBound bool, googleBound bool, appleBound bool) {
 	if userId <= 0 || DB == nil {
-		return "", false, false, false
+		return "", "", false, false, false
 	}
 	rows, err := GetUserAuthIdentitiesByUserId(userId)
 	if err != nil {
-		return "", false, false, false
+		return "", "", false, false, false
 	}
 	for _, row := range rows {
 		switch row.Provider {
@@ -170,9 +266,12 @@ func UserAuthIdentitySummary(userId int) (phoneMasked string, wechatOpenBound bo
 			googleBound = true
 		case AuthIdentityProviderApple:
 			appleBound = true
+			if extracted := ExtractAuthIdentityMaskedEmail(row.Meta); extracted != "" {
+				appleEmailMasked = extracted
+			}
 		}
 	}
-	return phoneMasked, wechatOpenBound, googleBound, appleBound
+	return phoneMasked, appleEmailMasked, wechatOpenBound, googleBound, appleBound
 }
 
 // BindUserAuthIdentityWithTx atomically binds one verified provider subject to userId.

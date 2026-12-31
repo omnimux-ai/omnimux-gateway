@@ -113,6 +113,7 @@ type User struct {
 	LastLoginAt           int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
 	AuthVersion           int64                      `json:"-" gorm:"type:bigint;not null;default:1;column:auth_version"`
 	AdminPermissions      map[string]map[string]bool `json:"admin_permissions,omitempty" gorm:"-:all"`
+	PhoneMasked           string                     `json:"phone_masked,omitempty" gorm:"-:all"`
 }
 
 func (user *User) ToBaseUser() *UserBase {
@@ -510,6 +511,10 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 		tx.Rollback()
 		return nil, 0, err
 	}
+	if err = PopulateUserMaskedPhones(tx, users); err != nil {
+		tx.Rollback()
+		return nil, 0, err
+	}
 
 	// Commit transaction
 	if err = tx.Commit().Error; err != nil {
@@ -539,18 +544,34 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	query := tx.Unscoped().Model(&User{})
 
 	// 构建搜索条件
-	likeCondition := "username LIKE ? OR email LIKE ? OR display_name LIKE ?"
-	likeArgs := []any{"%" + keyword + "%", "%" + keyword + "%", "%" + keyword + "%"}
+	trimmedKeyword := strings.TrimSpace(keyword)
+	if trimmedKeyword != "" {
+		likeCondition := "username LIKE ? OR email LIKE ? OR display_name LIKE ?"
+		likeArgs := []any{"%" + trimmedKeyword + "%", "%" + trimmedKeyword + "%", "%" + trimmedKeyword + "%"}
 
-	// 尝试将关键字转换为整数ID
-	keywordInt, err := strconv.Atoi(keyword)
-	if err == nil {
-		// 如果是数字，同时搜索ID和其他字段
-		likeCondition = "id = ? OR " + likeCondition
-		likeArgs = append([]any{keywordInt}, likeArgs...)
+		// 仅对正 32 位整型关键字匹配 id，避免 11 位手机号在 PostgreSQL int4 上溢出。
+		if keywordInt64, parseErr := strconv.ParseInt(trimmedKeyword, 10, 32); parseErr == nil && keywordInt64 > 0 {
+			likeCondition = "id = ? OR " + likeCondition
+			likeArgs = append([]any{int(keywordInt64)}, likeArgs...)
+		}
+
+		// 仅支持标准化完整 E.164 手机号精确匹配，防止后台按部分数字枚举完整手机号。
+		if phoneE164, phoneErr := NormalizePhoneE164(trimmedKeyword); phoneErr == nil {
+			var phoneUserIDs []int
+			if err = tx.Model(&UserAuthIdentity{}).
+				Where("provider = ? AND subject = ?", AuthIdentityProviderPhone, phoneE164).
+				Pluck("user_id", &phoneUserIDs).Error; err != nil {
+				tx.Rollback()
+				return nil, 0, err
+			}
+			if len(phoneUserIDs) > 0 {
+				likeCondition = "id IN ? OR " + likeCondition
+				likeArgs = append([]any{phoneUserIDs}, likeArgs...)
+			}
+		}
+
+		query = query.Where("("+likeCondition+")", likeArgs...)
 	}
-
-	query = query.Where("("+likeCondition+")", likeArgs...)
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)
 	}
@@ -576,6 +597,10 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	order := resolveUserSortOptions(sortOptions)
 	err = order.Apply(query.Omit("password", "access_token")).Limit(num).Offset(startIdx).Find(&users).Error
 	if err != nil {
+		tx.Rollback()
+		return nil, 0, err
+	}
+	if err = PopulateUserMaskedPhones(tx, users); err != nil {
 		tx.Rollback()
 		return nil, 0, err
 	}

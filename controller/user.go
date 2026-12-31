@@ -416,6 +416,10 @@ func GetUser(c *gin.Context) {
 		common.ApiErrorT(c, "No permission to access users of same or higher level")
 		return
 	}
+	if err := model.PopulateUserMaskedPhones(model.DB, []*model.User{user}); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -519,8 +523,11 @@ func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
-	phoneMasked, wechatOpenBound, googleBound, appleBound := model.UserAuthIdentitySummary(user.Id)
+	phoneMasked, appleEmailMasked, wechatOpenBound, googleBound, appleBound := model.UserAuthIdentitySummary(user.Id)
 	emailMasked := model.MaskEmailDisplay(user.Email)
+	if emailMasked == "" {
+		emailMasked = appleEmailMasked
+	}
 	effectiveGoogleBound := googleBound || (user.OidcId != "" && isGoogleOIDCConfigured())
 	return map[string]any{
 		"id":                user.Id,

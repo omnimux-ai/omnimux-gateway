@@ -1583,3 +1583,217 @@ func TestProfileDisplayNameSyncAndUpdate(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, denyW.Code, denyW.Body.String())
 	})
 }
+
+func TestMobileNativeAuthAdminPhoneSearchAndEmailAppleMaskedNames(t *testing.T) {
+	db := setupDesktopEmbedSSOTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}, &model.TwoFA{}, &model.PasskeyCredential{}))
+	prevReg := common.RegisterEnabled
+	prevTurnstile := common.TurnstileCheckEnabled
+	prevDomainRestrict := common.EmailDomainRestrictionEnabled
+	common.RegisterEnabled = true
+	common.TurnstileCheckEnabled = false
+	common.EmailDomainRestrictionEnabled = false
+	t.Cleanup(func() {
+		common.RegisterEnabled = prevReg
+		common.TurnstileCheckEnabled = prevTurnstile
+		common.EmailDomainRestrictionEnabled = prevDomainRestrict
+	})
+
+	t.Run("admin user endpoints return phone_masked and match exact phone without leaking plaintext", func(t *testing.T) {
+		phoneUser := createDesktopEmbedTestUser(t, db, "sms_admin_q1", common.RoleCommonUser)
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", phoneUser.Id).Update("display_name", "小鹿").Error)
+		require.NoError(t, db.Create(&model.UserAuthIdentity{
+			UserId:   phoneUser.Id,
+			Provider: model.AuthIdentityProviderPhone,
+			Subject:  "+8613800138001",
+		}).Error)
+
+		engine := gin.New()
+		admin := engine.Group("/api/user", func(c *gin.Context) {
+			c.Set("role", common.RoleRootUser)
+			c.Next()
+		})
+		admin.GET("/", GetAllUsers)
+		admin.GET("/search", SearchUsers)
+		admin.GET("/:id", GetUser)
+
+		for _, path := range []string{
+			"/api/user/?p=1&page_size=20",
+			"/api/user/search?keyword=13800138001&p=1&page_size=20",
+			"/api/user/" + strconv.Itoa(phoneUser.Id),
+		} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			w := httptest.NewRecorder()
+			engine.ServeHTTP(w, req)
+			require.Equal(t, http.StatusOK, w.Code, path)
+			body := w.Body.String()
+			assert.Contains(t, body, "+86138****8001", path)
+			assert.NotContains(t, body, "+8613800138001", path)
+			assert.NotContains(t, body, "13800138001", path)
+		}
+	})
+
+	t.Run("email login defaults display_name to masked email and backfills legacy prefix", func(t *testing.T) {
+		var lastCode string
+		t.Cleanup(service.SetEmailAuthSenderOverride(func(_ context.Context, _, _, content string) error {
+			lastCode = extractSixDigitCode(t, content)
+			return nil
+		}))
+		service.ResetEmailRateLimitState()
+		t.Cleanup(service.ResetEmailRateLimitState)
+		t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+			EmailAuthEnabled:       true,
+			EmailOTPTTLSeconds:     300,
+			EmailTurnstileRequired: false,
+		}))
+		router := newMobileNativeAuthRouter()
+		loginEmail := func(addr string) (int, string, string) {
+			service.ResetEmailRateLimitState()
+			sendW := postMobileJSON(router, "/api/user/auth/email/send", map[string]string{
+				"email": addr, "client_type": "mobile_app",
+			}, nil)
+			require.Equal(t, http.StatusOK, sendW.Code, sendW.Body.String())
+			var sendResp struct {
+				Data struct {
+					ChallengeToken string `json:"challenge_token"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(sendW.Body.Bytes(), &sendResp))
+			verifyW := postMobileJSON(router, "/api/user/auth/email/verify", map[string]string{
+				"email": addr, "challenge_token": sendResp.Data.ChallengeToken,
+				"code": lastCode, "client_type": "mobile_app",
+			}, nil)
+			require.Equal(t, http.StatusOK, verifyW.Code, verifyW.Body.String())
+			var resp struct {
+				Data struct {
+					User struct {
+						ID          int    `json:"id"`
+						DisplayName string `json:"display_name"`
+						EmailMasked string `json:"email_masked"`
+					} `json:"user"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(verifyW.Body.Bytes(), &resp))
+			return resp.Data.User.ID, resp.Data.User.DisplayName, resp.Data.User.EmailMasked
+		}
+
+		// New user gets masked email.
+		id1, name1, masked1 := loginEmail("alice@example.com")
+		assert.Equal(t, "al***@example.com", name1)
+		assert.Equal(t, "al***@example.com", masked1)
+
+		// Returning legacy local-prefix user backfills to masked email.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("display_name", "alice").Error)
+		_, name2, masked2 := loginEmail("alice@example.com")
+		assert.Equal(t, "al***@example.com", name2)
+		assert.Equal(t, "al***@example.com", masked2)
+
+		// Custom user-edited display name is preserved.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("display_name", "自定义邮箱昵称").Error)
+		_, name3, _ := loginEmail("alice@example.com")
+		assert.Equal(t, "自定义邮箱昵称", name3)
+
+		// Long email caps display_name at 20 runes while keeping full email_masked.
+		_, longName, longMasked := loginEmail("someone@privaterelay.appleid.com")
+		assert.Equal(t, len([]rune(longName)), model.UserNameMaxLength)
+		assert.Equal(t, "so***@privaterelay.appleid.com", longMasked)
+	})
+
+	t.Run("apple login prefers verified masked email without writing users.email", func(t *testing.T) {
+		rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		const kid = "test-apple-email-kid"
+		jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			n := base64.RawURLEncoding.EncodeToString(rsaKey.PublicKey.N.Bytes())
+			e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(rsaKey.PublicKey.E)).Bytes())
+			body, _ := common.Marshal(map[string]any{
+				"keys": []map[string]string{
+					{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256", "n": n, "e": e},
+				},
+			})
+			_, _ = w.Write(body)
+		}))
+		defer jwksSrv.Close()
+
+		service.ResetAppleJWKSCache()
+		t.Cleanup(service.ResetAppleJWKSCache)
+		t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+			AppleAuthEnabled:      true,
+			AppleAllowedAudiences: []string{"app.xingjingpai"},
+			AppleJWKSURL:          jwksSrv.URL,
+		}))
+
+		router := newMobileNativeAuthRouter()
+		rawNonce := "apple-email-nonce"
+		sum := sha256.Sum256([]byte(rawNonce))
+		hash := hex.EncodeToString(sum[:])
+
+		signWithEmail := func(sub, email string, verified any, exp time.Time) string {
+			claims := jwt.MapClaims{
+				"iss": "https://appleid.apple.com", "aud": "app.xingjingpai", "sub": sub,
+				"nonce": hash, "exp": exp.Unix(), "iat": time.Now().Unix(),
+			}
+			if email != "" {
+				claims["email"] = email
+				claims["email_verified"] = verified
+			}
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+			tok.Header["kid"] = kid
+			signed, sErr := tok.SignedString(rsaKey)
+			require.NoError(t, sErr)
+			return signed
+		}
+
+		loginApple := func(sub, email string, verified any, fullName string, offset time.Duration) (int, string, string) {
+			w := postMobileJSON(router, "/api/user/auth/apple", map[string]string{
+				"identity_token": signWithEmail(sub, email, verified, time.Now().Add(offset)),
+				"raw_nonce":      rawNonce,
+				"client_type":    "mobile_app",
+				"display_name":   fullName,
+			}, nil)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp struct {
+				Data struct {
+					User struct {
+						ID          int    `json:"id"`
+						DisplayName string `json:"display_name"`
+						EmailMasked string `json:"email_masked"`
+					} `json:"user"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(w.Body.Bytes(), &resp))
+			return resp.Data.User.ID, resp.Data.User.DisplayName, resp.Data.User.EmailMasked
+		}
+
+		// Verified email wins over fullName, leaves users.email empty, and surfaces email_masked.
+		appleID, dName, eMasked := loginApple("apple-email-verified", "zhang@icloud.com", "true", "林音", time.Hour)
+		assert.Equal(t, "zh***@icloud.com", dName)
+		assert.Equal(t, "zh***@icloud.com", eMasked)
+		var stored model.User
+		require.NoError(t, db.First(&stored, appleID).Error)
+		assert.Equal(t, "", stored.Email)
+
+		// Long private relay email caps display_name and keeps full email_masked.
+		_, relayName, relayMasked := loginApple("apple-email-relay", "abcde@privaterelay.appleid.com", true, "", 2*time.Hour)
+		assert.Equal(t, model.UserNameMaxLength, len([]rune(relayName)))
+		assert.Equal(t, "ab***@privaterelay.appleid.com", relayMasked)
+
+		// Unverified email is ignored and falls back to fullName then "Apple User".
+		_, unvName, unvMasked := loginApple("apple-email-unverified", "spoof@example.com", false, "真实姓名", 3*time.Hour)
+		assert.Equal(t, "真实姓名", unvName)
+		assert.Equal(t, "", unvMasked)
+		_, emptyName, emptyMasked := loginApple("apple-email-none", "", false, "", 4*time.Hour)
+		assert.Equal(t, "Apple User", emptyName)
+		assert.Equal(t, "", emptyMasked)
+
+		// Legacy "Apple User" backfills display_name + meta on repeat login; custom name stays intact.
+		legacyID, _, _ := loginApple("apple-email-legacy", "", false, "", 5*time.Hour)
+		_, bfName, bfMasked := loginApple("apple-email-legacy", "legacy@icloud.com", true, "", 6*time.Hour)
+		assert.Equal(t, "le***@icloud.com", bfName)
+		assert.Equal(t, "le***@icloud.com", bfMasked)
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", legacyID).Update("display_name", "我的苹果昵称").Error)
+		_, keepName, keepMasked := loginApple("apple-email-legacy", "legacy@icloud.com", true, "", 7*time.Hour)
+		assert.Equal(t, "我的苹果昵称", keepName)
+		assert.Equal(t, "le***@icloud.com", keepMasked)
+	})
+}
