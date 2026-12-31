@@ -296,6 +296,16 @@
       "wire_id": "om-image-2.6-cn"
     },
     {
+      "canonical_id": "gpt-image-2.6-flare",
+      "display_name": "Om Image 2.6 Flare",
+      "wire_id": "om-image-2.6-flare-cn"
+    },
+    {
+      "canonical_id": "gpt-image-2.6-sunburst",
+      "display_name": "Om Image 2.6 Sunburst",
+      "wire_id": "om-image-2.6-sunburst-cn"
+    },
+    {
       "canonical_id": "grok-4.5",
       "display_name": "Om Imagine 4.5",
       "wire_id": "om-imagine-4.5-cn"

@@ -208,7 +208,7 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 
 	var channels []*Channel
 	if err := DB.Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
-		if len(filtersByKind(filters, dto.FilterVideoCapability)) > 0 {
+		if len(filtersByKind(filters, dto.FilterVideoCapability)) > 0 || len(filtersByKind(filters, dto.FilterImageCapability)) > 0 {
 			return nil, err
 		}
 		if identityFilterRequiresKey(filters) || len(filtersByKind(filters, dto.FilterExcludeChannels)) > 0 {

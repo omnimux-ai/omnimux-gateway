@@ -7,6 +7,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -257,4 +258,55 @@ func TestAttemptExclusionPreservesRemainingSupplierOrder(t *testing.T) {
 			assert.Nil(t, channel, "an exhausted supplier set must not reuse a channel")
 		})
 	}
+}
+
+func TestImageCapabilityFilterMatchesGPTImage26MappingDirectives(t *testing.T) {
+	hdMapping := `{"gpt-image-2.6-sunburst":"gpt-image-2.6-sunburst#res=2k,4k"}`
+	t2iOnlyMapping := `{"gpt-image-2.6-flare":"gpt-image-2.6-flare-new#res=1k&ver=flare&edits=none&size=ratio"}`
+	badMapping := `{"gpt-image-2.6-flare":"gpt-image-2.6-flare#bad=1"}`
+	hdChan := &Channel{Id: 1, Type: constant.ChannelTypeOpenAI, ModelMapping: &hdMapping}
+	t2iChan := &Channel{Id: 2, Type: constant.ChannelTypeOpenAI, ModelMapping: &t2iOnlyMapping}
+	badChan := &Channel{Id: 3, Type: constant.ChannelTypeOpenAI, ModelMapping: &badMapping}
+
+	ok, kind := ChannelSatisfiesFilters(hdChan, "gpt-image-2.6-sunburst", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "sunburst", Resolution: "1k"},
+	}})
+	assert.False(t, ok)
+	assert.Equal(t, dto.FilterImageCapability, kind)
+
+	ok, _ = ChannelSatisfiesFilters(hdChan, "gpt-image-2.6-sunburst", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "sunburst", Resolution: "2k", HasReferences: true},
+	}})
+	assert.True(t, ok)
+
+	ok, _ = ChannelSatisfiesFilters(t2iChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k", HasReferences: false},
+	}})
+	assert.True(t, ok)
+
+	ok, kind = ChannelSatisfiesFilters(t2iChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k", HasReferences: true},
+	}})
+	assert.False(t, ok)
+	assert.Equal(t, dto.FilterImageCapability, kind)
+
+	ok, kind = ChannelSatisfiesFilters(badChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k"},
+	}})
+	assert.False(t, ok)
+	assert.Equal(t, dto.FilterImageCapability, kind)
+
+	nullMapping := "null"
+	nullChan := &Channel{Id: 4, Type: constant.ChannelTypeOpenAI, ModelMapping: &nullMapping}
+	ok, kind = ChannelSatisfiesFilters(nullChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k"},
+	}})
+	assert.False(t, ok)
+	assert.Equal(t, dto.FilterImageCapability, kind)
 }

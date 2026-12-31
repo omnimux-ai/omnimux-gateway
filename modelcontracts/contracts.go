@@ -954,7 +954,7 @@ func isAsyncImageEndpointModel(modelID string) bool {
 	}
 	switch n {
 	case "gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
-		"gpt-image-2.6", "gpt-image-2.6-ext",
+		"gpt-image-2.6", "gpt-image-2.6-ext", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
 		"nano-banana-3", "nano-banana-3-ext", "gemini-nano-banana-3",
 		"mj-v8-2", "midjourney-mj-v8.2",
 		"nano-banana-pro", "nano-banana-2", "nano-banana-2-1", "nano-banana-2-pro",

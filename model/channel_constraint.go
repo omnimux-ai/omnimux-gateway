@@ -3,8 +3,10 @@ package model
 import (
 	"slices"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/modelcontracts"
 )
 
 var filterEvalOrder = []dto.ChannelFilterKind{
@@ -12,6 +14,7 @@ var filterEvalOrder = []dto.ChannelFilterKind{
 	dto.FilterRequestPath,
 	dto.FilterTaskPluginIdentity,
 	dto.FilterResponsesWebSocket,
+	dto.FilterImageCapability,
 	dto.FilterVideoCapability,
 }
 
@@ -153,6 +156,16 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		default:
 			return false
 		}
+	case dto.FilterImageCapability:
+		rawMapping := ch.GetModelMapping()
+		if rawMapping == "" {
+			return true
+		}
+		var mapping map[string]string
+		if err := common.UnmarshalJsonStr(rawMapping, &mapping); err != nil || mapping == nil {
+			return false
+		}
+		return modelcontracts.GPTImage26ChannelMatchesIntent(mapping[modelName], filter.ImageRequest)
 	default:
 		return true
 	}

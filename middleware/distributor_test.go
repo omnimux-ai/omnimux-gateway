@@ -11,10 +11,13 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -429,4 +432,65 @@ func TestGetModelRequestResolvesCNWireAlias(t *testing.T) {
 			assert.Equal(t, tc.want, req.Model)
 		})
 	}
+}
+
+func TestPrepareGPTImage26CapabilityFilterAndMultipartReject(t *testing.T) {
+	t.Run("nested depth-2 metadata.parameters references set HasReferences", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		body := `{"model":"gpt-image-2.6-flare","prompt":"edit","metadata":{"parameters":{"image_urls":["https://cdn.example/a.png"]}}}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		require.Nil(t, prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-flare"))
+		filters := service.GetChannelConstraints(c).Filters
+		require.Len(t, filters, 1)
+		assert.Equal(t, taskdto.FilterImageCapability, filters[0].Kind)
+		assert.Equal(t, &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k", HasReferences: true}, filters[0].ImageRequest)
+	})
+
+	t.Run("conflicting fixed version returns 400", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		body := `{"model":"gpt-image-2.6-sunburst","prompt":"cup","version":"flare"}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		apiErr := prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-sunburst")
+		require.NotNil(t, apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	})
+
+	t.Run("invalid resolution returns 400", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		body := `{"model":"gpt-image-2.6-flare","prompt":"cup","resolution":"8k"}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		apiErr := prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-flare")
+		require.NotNil(t, apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	})
+
+	t.Run("GET polling bypasses filter", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/images/tasks/task_123", nil)
+		require.Nil(t, prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-flare"))
+		assert.Empty(t, service.GetChannelConstraints(c).Filters)
+	})
+
+	t.Run("multipart upload rejected for dedicated variant models", func(t *testing.T) {
+		for _, m := range []string{"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"} {
+			var buf bytes.Buffer
+			w := multipart.NewWriter(&buf)
+			require.NoError(t, w.WriteField("model", m))
+			require.NoError(t, w.WriteField("prompt", "a cup"))
+			require.NoError(t, w.Close())
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", &buf)
+			c.Request.Header.Set("Content-Type", w.FormDataContentType())
+			assert.True(t, rejectStandardImageGenerationMultipart(c), m)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, m)
+		}
+	})
 }
