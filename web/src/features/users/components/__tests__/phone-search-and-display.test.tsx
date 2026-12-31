@@ -219,3 +219,91 @@ it('loads and displays masked phone as a read-only binding field in UsersMutateD
     expect(phoneInput).toHaveValue('-')
   })
 })
+
+it('ignores a slow getUser response from the previous row after switching users', async () => {
+  let resolveSlowUser102!: (value: {
+    data: { success: boolean; data: User }
+  }) => void
+  const slowUser102 = new Promise<{ data: { success: boolean; data: User } }>(
+    (resolve) => {
+      resolveSlowUser102 = resolve
+    }
+  )
+
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/group/') {
+      return { data: { success: true, data: ['default'] } }
+    }
+    if (url === '/api/rbac/permissions') {
+      return { data: { success: true, data: { resources: [] } } }
+    }
+    if (url === '/api/user/102') {
+      return slowUser102
+    }
+    if (url === '/api/user/95') {
+      return {
+        data: {
+          success: true,
+          data: { ...sampleUsers[1], email: 'linxi@example.com' },
+        },
+      }
+    }
+    throw new Error(`Unexpected GET ${url}`)
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <UsersProvider>
+        <UsersMutateDrawer
+          open
+          onOpenChange={() => {}}
+          currentRow={{ ...sampleUsers[0], phone_masked: undefined }}
+        />
+      </UsersProvider>
+    </QueryClientProvider>
+  )
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <UsersProvider>
+        <UsersMutateDrawer
+          open
+          onOpenChange={() => {}}
+          currentRow={sampleUsers[1]}
+        />
+      </UsersProvider>
+    </QueryClientProvider>
+  )
+
+  await waitFor(() => {
+    expect(screen.getByDisplayValue('linxi@example.com')).toBeDisabled()
+    const phoneInput = screen
+      .getByText('Phone number')
+      .parentElement?.querySelector('input')
+    expect(phoneInput).toHaveValue('-')
+  })
+
+  // Resolve user 102 after user 95 has already loaded.
+  resolveSlowUser102({
+    data: {
+      success: true,
+      data: { ...sampleUsers[0], email: 'slow102@example.com' },
+    },
+  })
+  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+
+  const phoneInput = screen
+    .getByText('Phone number')
+    .parentElement?.querySelector('input')
+  expect(phoneInput).toHaveValue('-')
+  expect(screen.queryByDisplayValue('+86138****8001')).not.toBeInTheDocument()
+  expect(screen.getByDisplayValue('linxi@example.com')).toBeInTheDocument()
+  expect(
+    screen.queryByDisplayValue('slow102@example.com')
+  ).not.toBeInTheDocument()
+})

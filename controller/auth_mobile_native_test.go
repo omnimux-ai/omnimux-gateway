@@ -1620,6 +1620,7 @@ func TestMobileNativeAuthAdminPhoneSearchAndEmailAppleMaskedNames(t *testing.T) 
 		for _, path := range []string{
 			"/api/user/?p=1&page_size=20",
 			"/api/user/search?keyword=13800138001&p=1&page_size=20",
+			"/api/user/search?keyword=%2B86%20138-0013-8001&p=1&page_size=20",
 			"/api/user/" + strconv.Itoa(phoneUser.Id),
 		} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -1631,6 +1632,22 @@ func TestMobileNativeAuthAdminPhoneSearchAndEmailAppleMaskedNames(t *testing.T) 
 			assert.NotContains(t, body, "+8613800138001", path)
 			assert.NotContains(t, body, "13800138001", path)
 		}
+
+		partialReq := httptest.NewRequest(http.MethodGet, "/api/user/search?keyword=1380013&p=1&page_size=20", nil)
+		partialW := httptest.NewRecorder()
+		engine.ServeHTTP(partialW, partialReq)
+		require.Equal(t, http.StatusOK, partialW.Code)
+		var partialResp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Items []map[string]any `json:"items"`
+				Total int64            `json:"total"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(partialW.Body.Bytes(), &partialResp))
+		assert.True(t, partialResp.Success)
+		assert.Equal(t, int64(0), partialResp.Data.Total)
+		assert.Empty(t, partialResp.Data.Items)
 	})
 
 	t.Run("email login defaults display_name to masked email and backfills legacy prefix", func(t *testing.T) {
@@ -1697,6 +1714,21 @@ func TestMobileNativeAuthAdminPhoneSearchAndEmailAppleMaskedNames(t *testing.T) 
 		_, longName, longMasked := loginEmail("someone@privaterelay.appleid.com")
 		assert.Equal(t, len([]rune(longName)), model.UserNameMaxLength)
 		assert.Equal(t, "so***@privaterelay.appleid.com", longMasked)
+
+		// Non-eml_ password user whose display_name happens to match email local part is preserved.
+		pwUser := createDesktopEmbedTestUser(t, db, "pw_account_01", common.RoleCommonUser)
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", pwUser.Id).Updates(map[string]any{
+			"email":        "bob@example.com",
+			"display_name": "bob",
+		}).Error)
+		pwID, pwName, pwMasked := loginEmail("bob@example.com")
+		assert.Equal(t, pwUser.Id, pwID)
+		assert.Equal(t, "bob", pwName)
+		assert.Equal(t, "bo***@example.com", pwMasked)
+
+		// Referral masking must not leak eml_ usernames or truncated "***" email names.
+		assert.Equal(t, "好友0042", maskReferralDisplayName(&model.User{Id: 42, Username: "eml_1234abcd", DisplayName: ""}))
+		assert.Equal(t, "好友0042", maskReferralDisplayName(&model.User{Id: 42, DisplayName: "ab***trunc"}))
 	})
 
 	t.Run("apple login prefers verified masked email without writing users.email", func(t *testing.T) {

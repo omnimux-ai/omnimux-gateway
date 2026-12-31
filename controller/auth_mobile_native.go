@@ -155,9 +155,13 @@ func isApplePlaceholderDisplayName(displayName, username string) bool {
 
 func isEmailPlaceholderDisplayName(displayName, username, email string) bool {
 	trimmed := strings.TrimSpace(displayName)
-	return trimmed == "" ||
-		strings.EqualFold(trimmed, strings.TrimSpace(username)) ||
-		strings.EqualFold(trimmed, "User") ||
+	trimmedUser := strings.TrimSpace(username)
+	if trimmed == "" ||
+		strings.EqualFold(trimmed, trimmedUser) ||
+		strings.EqualFold(trimmed, "User") {
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(trimmedUser), "eml_") &&
 		strings.EqualFold(trimmed, emailDisplayNameFallback(email))
 }
 
