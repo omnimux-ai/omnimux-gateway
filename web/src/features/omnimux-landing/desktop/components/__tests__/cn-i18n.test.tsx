@@ -174,7 +174,7 @@ describe('DesktopLanding language switching', () => {
       name: '中 · 页面语言：简体中文',
     })
     expect(trigger.textContent).toBe('中')
-    expect(screen.getByText('面向创作者与企业的')).toBeTruthy()
+    expect(screen.getByText('社交营销内容自动化')).toBeTruthy()
   })
 
   it('switches the page to English and persists the choice', async () => {
@@ -186,7 +186,7 @@ describe('DesktopLanding language switching', () => {
     const menu = document.querySelector('.cn-langmenu')
     expect(menu).toBeTruthy()
     await user.click(within(menu as HTMLElement).getByText('English'))
-    expect(await screen.findByText('AI Content Studio for')).toBeTruthy()
+    expect(await screen.findByText('AI Social Marketing')).toBeTruthy()
     expect(window.localStorage.getItem(LANDING_LANG_STORAGE_KEY)).toBe('en')
     expect(new URL(window.location.href).searchParams.get('lang')).toBe('en')
     expect(window.location.pathname).toBe('/')
@@ -230,13 +230,13 @@ describe('DesktopLanding language links and headings', () => {
   it('puts a space between the H1 halves in English but not in Chinese', async () => {
     await renderLanding()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      '面向创作者与企业的AI 内容工作室'
+      '社交营销内容自动化AI 桌面工作台'
     )
     cleanup()
     window.localStorage.setItem(LANDING_LANG_STORAGE_KEY, 'en')
     await renderLanding('en')
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'AI Content Studio for Creators & Enterprises'
+      'AI Social Marketing Content Automation'
     )
   })
 

@@ -20,7 +20,7 @@ import { docsQuickstartUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const zhTW: LandingCopy = {
-  meta: { title: 'OmniMux 桌面版 — 面向創作者與企業的 AI 內容工作室' },
+  meta: { title: 'OmniMux — 社交行銷內容自動化 AI 桌面工作台' },
   skip: '跳到主要內容',
 
   nav: {
@@ -91,12 +91,12 @@ export const zhTW: LandingCopy = {
   },
 
   hero: {
-    titleA: '面向創作者與企業的',
-    titleB: 'AI 內容工作室',
+    titleA: '社交行銷內容自動化',
+    titleB: 'AI 桌面工作台',
     subPre:
-      '一套桌面端 AI 內容工作室，讓角色、場景與品牌賣點貫穿每一次出片。用',
+      '一套本地優先的社交行銷工作台，讓品牌策略、角色與素材貫穿圖文、口播和短影片。用',
     subHighlight: '你熟悉的 Agent',
-    subPost: '，一站式搞定品牌影片、種草內容與批次創作。',
+    subPost: '，跑通海外社媒成長與 TikTok 跨境帶貨。',
     tabsAria: '創作方式',
     tabs: { agent: 'Agent', video: '影片', image: '圖片' },
     inputLabel: '描述你想做的內容',
@@ -118,8 +118,8 @@ export const zhTW: LandingCopy = {
     skills: [
       {
         icon: 'scan',
-        label: '拆解影片/圖文',
-        fill: '拆解這支影片為什麼會爆，整理開場鉤子、賣點和購買引導 https://www.tiktok.com/',
+        label: '拆解爆款內容',
+        fill: '拆解這支影片為什麼會爆，整理開場鉤子、節奏和行動引導 https://www.tiktok.com/',
       },
       {
         icon: 'video',
@@ -128,13 +128,13 @@ export const zhTW: LandingCopy = {
       },
       {
         icon: 'clap',
-        label: '創作帶貨影片',
-        fill: '幫 @精華液 做一支 15 秒帶貨影片，開頭先展示上臉效果',
+        label: '創作行銷影片',
+        fill: '幫 @精華液 做一支 15 秒社媒行銷影片，開頭先展示上臉效果',
       },
       {
         icon: 'img',
-        label: '複刻帶貨圖文',
-        fill: '參考這組 Instagram 圖文，幫 @精華液 做一套 6 張種草圖',
+        label: '社媒圖文輪播',
+        fill: '參考這組 Instagram 圖文，幫 @精華液 做一套 6 張社媒輪播圖',
       },
       {
         icon: 'wand',
@@ -145,22 +145,22 @@ export const zhTW: LandingCopy = {
     modes: {
       agent: {
         prompts: [
-          '拆解這支影片為什麼會爆 https://www.tiktok.com/@pet.diary/video/73421',
-          '用這支爆款幫 @精華液 做 3 支，可直接發佈，15 秒',
-          '分析 @小鹿的護膚日記 最近 30 天的打法',
+          '拆解這支爆款內容並改寫為 X、YouTube Shorts 與 TikTok 版本 https://www.tiktok.com/@pet.diary/video/73421',
+          '用這支爆款幫 @精華液 做 3 支，準備在桌面版發佈，15 秒',
+          '分析 @小鹿的護膚日記 最近 30 天的成長打法',
         ],
       },
       video: {
         model: 'Seedance 2.5 · 9:16 · 15s · 720p',
         prompts: [
-          '幫 @精華液 做一支 15 秒帶貨影片，開頭先展示上臉效果',
+          '幫 @精華液 做一支 15 秒行銷影片，開頭先展示上臉效果',
           '藍牙耳機高空跌落實測，最後揭曉限時折扣',
         ],
       },
       image: {
         model: 'GPT Image 2.5 · 1:1',
         prompts: [
-          '幫 @精華液 做一套 8 張商品套圖：主圖、賣點、細節、規格、場景',
+          '幫 @精華液 做一套 8 張行銷套圖：主圖、賣點、細節、規格、場景',
           '把這張商品圖換成大理石梳妝台場景',
         ],
       },
@@ -178,8 +178,8 @@ export const zhTW: LandingCopy = {
   },
 
   agentDemo: {
-    h2: '一次對話，複刻帶貨爆款',
-    lead: '告訴它你賣什麼，它會拆解參考影片、撰寫腳本、生成內容並安排發佈。',
+    h2: '一次對話，拆解爆款並批次出片',
+    lead: '告訴它你的品牌或商品目標，它會拆解參考影片、撰寫腳本、生成多版本內容並在桌面版安排發佈。',
     windowAria: 'OmniMux 桌面版 Agent 演示',
     windowTitle: '為我的 3 個爆品複刻這支爆款',
     windowStatus: '已生成 3 支影片',
@@ -227,43 +227,43 @@ export const zhTW: LandingCopy = {
   },
 
   flow: {
-    h2: '從商品創意到帶貨影片',
+    h2: '從內容創意到多平台成長',
     lineAria: '對標 · 拆解 · 製作 · 發佈 · 復盤',
     steps: [
       {
         kind: '對標',
-        title: '找到同品類的爆款帶貨影片',
-        desc: '把在別處刷到的參考影片收進來，拆解它的開場鉤子和賣點。',
-        chips: ['爆款帶貨影片和圖文'],
+        title: '找到同賽道的高互動爆款內容',
+        desc: '把在各平台刷到的參考影片和圖文收進來，拆解它的開場鉤子和結構。',
+        chips: ['爆款社媒影片和圖文'],
         primary: '拆解一支參考影片',
         secondary: '瀏覽器擴充功能採集靈感',
       },
       {
         kind: '拆解',
-        title: '看懂它為什麼能賣',
-        desc: '拆解爆款影片的開場鉤子、賣點和購買引導，整理成可重複運用的結構。也能分析競品帳號的打法。',
+        title: '看懂它為什麼能火',
+        desc: '拆解爆款內容的開場鉤子、關鍵資訊與行動引導，整理成可重複運用的品牌與帶貨結構。',
         chips: ['影片腳本拆解', '競品帳號分析', '品類趨勢'],
         primary: '拆解一支爆款',
       },
       {
         kind: '製作',
-        title: '把你的商品做成帶貨影片',
-        desc: '用商品圖或連結生成原創影片，或用你的商品複刻爆款。',
+        title: '把創意和素材做成行銷影片',
+        desc: '用品牌 brief、圖片或商品連結生成原創影片，或複刻爆款結構批次出片。',
         primary: '生成影片',
         secondary: '複刻爆款',
       },
       {
         kind: '發佈',
-        title: '發佈到 TikTok、Instagram、Facebook 和 YouTube',
-        desc: '連結你的帳號，即時或排程發佈帶貨影片和圖文。',
-        chips: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+        title: '多平台桌面版發佈與錯峰排程',
+        desc: '桌面版本地適配 TikTok、X、YouTube、Instagram、Facebook 等多平台發佈與錯峰排程；雲端官方直連支援 TikTok 收件匣草稿投遞。',
+        chips: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
         primary: '發佈影片',
-        secondary: '影片發佈 · 圖文發佈',
+        secondary: '桌面本地排程 / TikTok 草稿直連',
       },
       {
         kind: '復盤',
         title: '用真實回饋，開始下一輪',
-        desc: '連結帳號後，播放、按讚和留言數據會自動同步，Agent 告訴你下一支該做什麼。',
+        desc: '在桌面版本地採集已連結帳號的播放、按讚和留言數據，輔助 Agent 規劃下一輪選題。',
         primary: '分析帳號',
       },
     ],
@@ -421,12 +421,12 @@ export const zhTW: LandingCopy = {
       ],
       feats: [
         {
-          title: '多平台一次提交',
-          desc: 'TikTok、Instagram、Facebook、YouTube，選好帳號一次提交，每個帳號單獨追蹤狀態。',
+          title: '桌面版本地多平台發佈',
+          desc: '在桌面版選擇 TikTok、X、YouTube、Instagram、Facebook 等帳號，本地執行發佈與錯峰排程。',
         },
         {
-          title: '帳號統一管理',
-          desc: '在桌面版連結各平台帳號，發佈時直接選擇，不用來回切換。',
+          title: '本地帳號與 TikTok 草稿直連',
+          desc: '各平台帳號在桌面版本地集中管理；雲端官方直連支援向 TikTok 收件匣投遞影片與圖文草稿。',
         },
         {
           title: '狀態記錄與失敗重試',
@@ -551,16 +551,16 @@ export const zhTW: LandingCopy = {
   },
 
   tools: {
-    h2: '做內容電商的工具，都在這裡',
-    lead: '選品洞察、6,300+ 雲端素材、影音模型、畫布剪輯到內容發佈，一個帳戶全打通。',
-    topologyAria: '多端入口匯聚至 OmniMux 內容電商工具矩陣',
+    h2: '做社交行銷的工具，都在這裡',
+    lead: '多平台情報、6,300+ 雲端素材、影音模型、畫布剪輯與桌面版發佈，一個帳戶全打通。',
+    topologyAria: '多端入口匯聚至 OmniMux 社交行銷工具矩陣',
     sources: ['OmniMux 桌面版', 'Claude Code', 'Codex', 'Cursor', 'OpenClaw'],
     filterAria: '工具分類',
     filters: {
       all: '全部工具',
-      research: '選品洞察',
+      research: '情報洞察',
       assets: '素材數位人',
-      create: '商拍影片',
+      create: '圖文影片',
       studio: '後期發佈',
     },
     items: [
@@ -578,15 +578,15 @@ export const zhTW: LandingCopy = {
         icon: 'chart',
         name: '海外社群數據',
         cap: 'IG、YT 與 X 趨勢',
-        desc: '同步查詢 Instagram、YouTube 與 X 的高互動評測與熱門討論。',
+        desc: '同步查詢 Instagram、YouTube 與 X 的高互動內容、留言回饋與熱門趨勢，服務海外成長研究。',
       },
       {
         id: 'url-extract',
         category: 'research',
         icon: 'link',
-        name: '商品頁擷取',
+        name: '連結資料擷取',
         cap: '貼連結提賣點',
-        desc: '貼上商品詳情頁網址，自動整理主圖、核心賣點與目標受眾存入資料庫。',
+        desc: '貼上品牌頁或商品詳情頁網址，自動整理主圖、核心資訊與目標受眾存入資料庫。',
       },
       {
         id: 'web-clipper',
@@ -626,15 +626,15 @@ export const zhTW: LandingCopy = {
         icon: 'apps',
         name: '17 內建技能',
         cap: '成熟工作流即用',
-        desc: '涵蓋商品套圖、爆款拆解、影片複刻與口播帶貨流程，按需一鍵執行。',
+        desc: '涵蓋社媒圖文輪播、爆款拆解、影片複刻與口播帶貨流程，按需一鍵執行。',
       },
       {
         id: 'seedance',
         category: 'create',
         brandIcon: 'Doubao.Color',
         name: 'Seedance 2.5',
-        cap: '高質感帶貨影片',
-        desc: '製作 15 秒電商主推短片，保持商品包裝質感與場景光影穩定。',
+        cap: '高質感行銷影片',
+        desc: '製作 15 秒社媒主推與品牌短片，保持商品包裝質感、人物形象與光影穩定。',
       },
       {
         id: 'wan',
@@ -665,8 +665,8 @@ export const zhTW: LandingCopy = {
         category: 'create',
         brandIcon: 'OpenAI',
         name: 'GPT Image 2.5',
-        cap: '電商套圖資訊圖',
-        desc: '一次產出白底主圖、賣點特寫、規格對比與電商詳情圖組。',
+        cap: '輪播圖與資訊圖',
+        desc: '一次產出品牌主視覺、社媒輪播圖、商品主圖與賣點資訊圖組。',
       },
       {
         id: 'nano-seedream',
@@ -689,8 +689,8 @@ export const zhTW: LandingCopy = {
         category: 'studio',
         brandIcon: 'Suno',
         name: 'Suno',
-        cap: '客製帶貨配樂',
-        desc: '依短影音節奏生成不撞版權的帶貨背景音樂，省去選曲煩惱。',
+        cap: '客製影片配樂',
+        desc: '依短影音節奏生成原創背景音樂，適配社媒宣傳與口播剪輯。',
       },
       {
         id: 'voice-clone',
@@ -698,7 +698,7 @@ export const zhTW: LandingCopy = {
         icon: 'mic',
         name: '配音聲音複製',
         cap: '多語種口播音色',
-        desc: '提供多語種真人配音、音色複製與字幕辨識，適配多國電商市場。',
+        desc: '提供多語種真人配音、音色複製與字幕辨識，適配多國社媒與跨境市場。',
       },
       {
         id: 'canvas-clip',
@@ -712,9 +712,9 @@ export const zhTW: LandingCopy = {
         id: 'direct-publish',
         category: 'studio',
         icon: 'send',
-        name: '內容直發',
-        cap: '影片圖文發布',
-        desc: '在桌面版連結創作者帳號，直接發佈帶貨影片與圖文輪播並追蹤狀態。',
+        name: '發佈與排程',
+        cap: '桌面本地 + TikTok 草稿',
+        desc: '在桌面版本地執行多平台發佈與錯峰排程；雲端官方直連支援向 TikTok 收件匣投遞草稿。',
       },
     ],
     anchorTitle: '查看按次計費',
@@ -771,7 +771,7 @@ export const zhTW: LandingCopy = {
   },
 
   proof: {
-    h2: '專為內容電商打造',
+    h2: '為社交行銷與成長團隊打造',
     lead: '靈感案例、雲端素材、主流 AI 模型，在一個桌面版全部就緒。',
     facts: [
       { value: '64,000+', label: '靈感案例' },
@@ -795,14 +795,14 @@ export const zhTW: LandingCopy = {
     summaryBenefit: '階梯優惠',
     ctaTopup: '前往錢包儲值',
     ctaPricing: '查看模型價目',
-    platformsAria: '支援發佈的平台',
-    platforms: ['TikTok', 'Instagram', 'Facebook', 'YouTube'],
+    platformsAria: '桌面版支援發佈的社媒平台',
+    platforms: ['TikTok', 'X', 'YouTube', 'Instagram', 'Facebook'],
     badges: ['生成前確認參數與積分', '任務失敗自動退還積分'],
   },
 
   faq: {
     h2: '常見問題',
-    lead: '電商賣家最關心的問題',
+    lead: '創作者與行銷團隊最關心的問題',
     items: [
       {
         q: 'OmniMux 是開源的嗎？',
@@ -810,19 +810,19 @@ export const zhTW: LandingCopy = {
       },
       {
         q: 'OmniMux Agent 能做什麼？',
-        a: 'OmniMux Agent 可以分析參考影片、撰寫腳本、生成影片和圖片，並協助把內容發佈到你已經連結的平台。用日常語言說明你的商品和目標，它會為每個步驟選擇合適的工具。',
+        a: 'OmniMux Agent 可以分析參考圖文和影片、撰寫腳本、生成影片和圖片，並協助在桌面版本地安排多平台發佈。用日常語言說明你的品牌、選題或商品目標，它會為每個步驟選擇合適的工具。',
       },
       {
         q: 'Agent 會不經我同意就生成或發佈嗎？',
         a: '不會。生成影片或圖片、發佈內容之前，Agent 都會先展示參數和積分消耗，等你確認；確認前可以修改參數。如果任務因系統問題失敗，已扣除的積分會退還。',
       },
       {
-        q: '如何用 AI 製作帶貨影片？',
-        a: '貼上商品連結或選擇爆款參考，生成原創或複刻影片，再發佈到你已連結的平台。無需拍攝或剪輯。',
+        q: '如何用 AI 製作社媒行銷與帶貨影片？',
+        a: '輸入選題 brief、商品連結或選擇爆款參考，生成原創或複刻影片，再透過桌面版本地發佈或 TikTok 官方收件匣草稿投遞。無需拍攝或剪輯。',
       },
       {
-        q: '生成的影片可以直接發佈嗎？',
-        a: '可以。在桌面版連結一次帳號，就能直接發佈，無需手動上傳。發佈時可依平台要求加上 AI 生成內容聲明。',
+        q: '生成的影片可以發佈或排程嗎？',
+        a: '可以，區分兩種模式。桌面版支援本地執行多平台發佈與錯峰排程；雲端官方直連目前支援向 TikTok 收件匣投遞草稿。發佈時可依平台要求加上 AI 生成內容聲明。',
       },
       {
         q: '用 AI 做的影片會不會導致帳號被封？',
@@ -880,7 +880,7 @@ export const zhTW: LandingCopy = {
 
   footer: {
     brand: '桌面版',
-    tagline: '面向創作者與企業的 AI 內容工作室。',
+    tagline: '面向創作者與企業的社交行銷內容自動化工作台。',
     columns: [
       {
         title: '探索',

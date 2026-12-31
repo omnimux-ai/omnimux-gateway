@@ -251,7 +251,7 @@ This repository is the maintained fork of QuantumNous/new-api shipped as OmniMux
 
 ### Product positioning
 
-- OmniMux = **"Your Content Commerce Team" (属于你的内容电商团队)** — AI content-commerce system & desktop Agent workbench. Positioning, homepage vs `/ai-influencer-studio`, active pay-per-generation credits (`fork: plans-disabled`), and shipped/unshipped capability lists follow [brand authority](docs/brand/README.md) and [landing-page-copy.md](docs/brand/landing-page-copy.md).
+- OmniMux = **"AI Social Marketing Content Automation Platform" (社交营销内容自动化工作台)** — desktop-first social marketing & AI agent workbench (overseas social growth + TikTok commerce). Positioning, homepage vs `/ai-influencer-studio`, pay-per-generation credits (`fork: plans-disabled`), and shipped/unshipped capability lists follow [brand authority](docs/brand/README.md) and [landing-page-copy.md](docs/brand/landing-page-copy.md).
 - **Open-source & truthfulness bounds:** Only components whose source is published in `omnimux-ai/omnimux-gateway` or `omnimux-ai/omnimux-client` (AGPL-3.0) may be called open source (hosted service is not; keep `new-api`/`QuantumNous` attribution). MUST NOT claim fake testimonials, undetectable AI, or guaranteed virality.
 - **Verify shipped capabilities across both homes:** Landing copy and static demos are not proof. Check gateway (`router/` + `controller/` + `service/`) AND desktop client (`omnimux-ai/omnimux-client` `dsh.profile.bundles` + transitive `dependencies` + `plugins/plugins/<name>/`); detail in [已交付与未交付](docs/brand/README.md#已交付与未交付).
 

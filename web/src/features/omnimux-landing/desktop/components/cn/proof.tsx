@@ -22,6 +22,7 @@ import {
   IconFacebookSocial,
   IconInstagram,
   IconTikTok,
+  IconX,
   IconYouTube,
 } from '@/assets/brand-icons'
 import { TOPUP_LADDER } from '@/features/pricing/constants'
@@ -34,6 +35,7 @@ import { Icon } from './icons'
 
 const PROOF_PLATFORM_ICONS = {
   tiktok: IconTikTok,
+  x: IconX,
   instagram: IconInstagram,
   facebook: IconFacebookSocial,
   youtube: IconYouTube,

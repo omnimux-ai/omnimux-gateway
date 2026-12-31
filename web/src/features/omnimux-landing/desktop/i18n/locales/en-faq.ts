@@ -30,7 +30,7 @@ export interface LandingFaqCopy {
 
 export const enFaq: LandingFaqCopy = {
   h2: 'Frequently asked questions',
-  lead: 'What e-commerce sellers ask most',
+  lead: 'What creators and marketing teams ask most',
   items: [
     {
       q: 'Is OmniMux open source?',
@@ -38,19 +38,19 @@ export const enFaq: LandingFaqCopy = {
     },
     {
       q: 'What can the OmniMux Agent do?',
-      a: 'The OmniMux Agent analyzes reference videos, writes scripts, generates videos and images, and helps publish to the platforms you have connected. Describe your product and goal in plain language and it picks the right tool for each step.',
+      a: 'The OmniMux Agent analyzes reference posts and videos, writes scripts, generates videos and images, and assists with local desktop publishing across connected platforms. Describe your brand, topic, or product goal in plain language and it picks the right tool for each step.',
     },
     {
       q: 'Will the Agent generate or publish without my approval?',
       a: 'No. Before generating video or images — and before publishing — the Agent shows you the parameters and estimated credit cost and waits for your confirmation. You can adjust the parameters first. If a task fails for system reasons, the charged credits are refunded.',
     },
     {
-      q: 'How do I make a shoppable video with AI?',
-      a: 'Paste a product link or pick a viral reference, generate an original or recreated video, then publish to the platforms you have connected. No filming or editing needed.',
+      q: 'How do I make marketing or product videos with AI?',
+      a: 'Paste a brief, product link, or viral reference, generate an original or recreated video, then queue it for local desktop publishing or official TikTok inbox drafts. No filming or editing needed.',
     },
     {
-      q: 'Can generated videos be published directly?',
-      a: 'Yes. Connect your account once in the desktop app and publish directly — no manual uploads. You can add the AI-content declaration required by each platform when publishing.',
+      q: 'Can generated videos be published or scheduled?',
+      a: 'Yes, with two clear modes. The desktop app supports local multi-platform publishing and staggered schedules on your machine. In the cloud, official direct integration currently covers TikTok inbox draft uploads. You can add AI-content disclosures required by each platform when publishing.',
     },
     {
       q: 'Will AI-made videos get my account banned?',

@@ -106,6 +106,26 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
   const agentLocale: AgentLocale = lang
   const toolGroups = [
     {
+      title: toolsMenu.agentGroup,
+      links: [
+        {
+          href: AGENT_PATHS[agentLocale].mcp,
+          label: toolsMenu.mcp,
+          icon: 'link' as IconName,
+        },
+        {
+          href: AGENT_PATHS[agentLocale].cli,
+          label: toolsMenu.cli,
+          icon: 'term' as IconName,
+        },
+        {
+          href: AGENT_PATHS[agentLocale].skills,
+          label: toolsMenu.skills,
+          icon: 'spark' as IconName,
+        },
+      ],
+    },
+    {
       title: toolsMenu.group,
       links: [
         {
@@ -157,26 +177,6 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
           href: TOOLS_HUB_PATHS[toolLocale],
           label: toolsMenu.allTools,
           icon: 'grid' as IconName,
-        },
-      ],
-    },
-    {
-      title: toolsMenu.agentGroup,
-      links: [
-        {
-          href: AGENT_PATHS[agentLocale].mcp,
-          label: toolsMenu.mcp,
-          icon: 'link' as IconName,
-        },
-        {
-          href: AGENT_PATHS[agentLocale].cli,
-          label: toolsMenu.cli,
-          icon: 'term' as IconName,
-        },
-        {
-          href: AGENT_PATHS[agentLocale].skills,
-          label: toolsMenu.skills,
-          icon: 'spark' as IconName,
         },
       ],
     },
