@@ -47,6 +47,13 @@ func GetStatus(c *gin.Context) {
 
 	legalSetting := system_setting.GetLegalSettings()
 
+	mobileAuthCfg := system_setting.MobileAuthConfigSnapshot()
+	smsAuthEnabled := service.IsSMSAuthReady(mobileAuthCfg)
+	wechatOpenWebEnabled := mobileAuthCfg.WeChatOpenEnabled &&
+		mobileAuthCfg.WeChatOpenWebAppID != "" &&
+		mobileAuthCfg.WeChatOpenWebAppSecret != "" &&
+		mobileAuthCfg.WeChatOpenWebRedirect != ""
+
 	data := gin.H{
 		"version":                     common.Version,
 		"start_time":                  common.StartTime,
@@ -126,10 +133,13 @@ func GetStatus(c *gin.Context) {
 		// require_consent and at least one legal document is configured.
 		"legal_consent_required": legalSetting.RequireConsent &&
 			(legalSetting.UserAgreement != "" || legalSetting.PrivacyPolicy != ""),
-		"checkin_enabled":     operation_setting.GetCheckinSetting().Enabled,
-		"log_export_enabled":  operation_setting.GetLogSetting().UserExportEnabled,
-		"log_max_range_days":  operation_setting.GetLogSetting().MaxRangeDays,
-		"app_billing_enabled": setting.IsAppBillingEnabled(),
+		"checkin_enabled":         operation_setting.GetCheckinSetting().Enabled,
+		"log_export_enabled":      operation_setting.GetLogSetting().UserExportEnabled,
+		"log_max_range_days":      operation_setting.GetLogSetting().MaxRangeDays,
+		"app_billing_enabled":     setting.IsAppBillingEnabled(),
+		"sms_auth_enabled":        smsAuthEnabled,
+		"sms_turnstile_required":  smsAuthEnabled && mobileAuthCfg.SMSTurnstileRequired,
+		"wechat_open_web_enabled": wechatOpenWebEnabled,
 	}
 
 	// 根据启用状态注入可选内容

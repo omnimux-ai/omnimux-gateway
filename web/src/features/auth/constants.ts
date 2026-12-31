@@ -57,12 +57,14 @@ export const OTP_LENGTH = 6
 export const BACKUP_CODE_LENGTH = 9 // XXXX-XXXX format
 export const BACKUP_CODE_REGEX = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i
 export const OTP_REGEX = /^\d{6}$/
+export const CN_MOBILE_REGEX = /^1[3-9]\d{9}$/
 
 // ============================================================================
 // Countdown Constants
 // ============================================================================
 
 export const EMAIL_VERIFICATION_COUNTDOWN = 30 // seconds
+export const SMS_VERIFICATION_COUNTDOWN = 60 // seconds
 export const PASSWORD_RESET_COUNTDOWN = 30 // seconds
 
 // ============================================================================
@@ -85,6 +87,12 @@ export const AUTH_SECONDARY_BUTTON_CLASS =
 
 export const AUTH_INPUT_CLASS =
   'h-12 rounded-(--radius-card) border-border/80 bg-card px-4 text-base sm:text-sm'
+
+export const AUTH_SMS_PHONE_INPUT_CLASS =
+  'h-12 rounded-(--radius-card) border-border/80 bg-card ps-[72px] pe-4 text-base tabular-nums sm:text-sm'
+
+export const AUTH_SMS_CODE_INPUT_CLASS =
+  'h-12 rounded-(--radius-card) border-border/80 bg-card ps-4 pe-28 text-base tabular-nums sm:text-sm'
 
 export const AUTH_PASSWORD_INPUT_CLASS =
   'h-12 rounded-(--radius-card) border-border/80 bg-card ps-4 pe-12 text-base sm:text-sm'

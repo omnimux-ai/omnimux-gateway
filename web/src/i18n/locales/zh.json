@@ -1884,7 +1884,7 @@
     "Continue with LinuxDO": "使用 LinuxDO 继续",
     "Continue with OIDC": "使用 OIDC 继续",
     "Continue with Telegram": "使用 Telegram 继续",
-    "Continue with WeChat": "使用 微信 继续",
+    "Continue with WeChat": "使用微信继续",
     "Contract review, compliance, summarisation": "合同审阅、合规与摘要",
     "Control which models are exposed and which groups may use them.": "控制对外暴露的模型，以及哪些分组可以使用它们。",
     "Controls catalog visibility. Channel availability is configured separately.": "控制目录中的展示，渠道可用性需单独配置。",
@@ -10198,6 +10198,18 @@
     "Cozy desk": "桌面好物",
     "Studio seating": "棚拍座椅",
     "New Chinese props": "新中式道具",
-    "Official presets": "官方预设"
+    "Official presets": "官方预设",
+    "Enter 11-digit phone number": "请输入 11 位手机号",
+    "Enter 6-digit verification code": "输入 6 位验证码",
+    "Failed to start WeChat login": "发起微信登录失败",
+    "Get code": "获取验证码",
+    "Phone number": "手机号",
+    "Please enter a 6-digit verification code": "请输入 6 位验证码",
+    "Please enter a valid 11-digit phone number": "请输入有效的 11 位手机号",
+    "Please request a verification code first": "请先获取验证码",
+    "Sign in or sign up": "登录或注册",
+    "Sign in with SMS": "使用手机验证码登录",
+    "Sign in with password": "使用账号密码登录",
+    "Verification code sent": "验证码已发送"
   }
 }

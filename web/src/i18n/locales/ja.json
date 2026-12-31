@@ -10198,6 +10198,18 @@
     "Cozy desk": "デスク小物",
     "Studio seating": "スタジオチェア",
     "New Chinese props": "新中華小道具",
-    "Official presets": "公式プリセット"
+    "Official presets": "公式プリセット",
+    "Enter 11-digit phone number": "11桁の電話番号を入力してください",
+    "Enter 6-digit verification code": "6桁の確認コードを入力",
+    "Failed to start WeChat login": "WeChatログインを開始できませんでした",
+    "Get code": "コードを取得",
+    "Phone number": "電話番号",
+    "Please enter a 6-digit verification code": "6桁の確認コードを入力してください",
+    "Please enter a valid 11-digit phone number": "有効な11桁の電話番号を入力してください",
+    "Please request a verification code first": "先に確認コードを取得してください",
+    "Sign in or sign up": "ログインまたは新規登録",
+    "Sign in with SMS": "SMS認証コードでログイン",
+    "Sign in with password": "パスワードでログイン",
+    "Verification code sent": "確認コードを送信しました"
   }
 }

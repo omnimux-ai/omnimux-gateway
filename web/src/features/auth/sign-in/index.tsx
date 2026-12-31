@@ -20,6 +20,7 @@ import { useSearch, Link } from '@tanstack/react-router'
 import { ShieldCheck, Terminal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { resolveWebAuthCapabilities } from '@/features/auth/lib/auth-mode'
 import {
   isCliLoginRedirect,
   isOAuthConsentRedirect,
@@ -40,8 +41,14 @@ export function SignIn() {
     sanitizeAuthRedirect(redirect, window.location.origin) ?? undefined
   const showCliContext = isCliLoginRedirect(keptRedirect)
   const showOAuthContext = isOAuthConsentRedirect(keptRedirect)
+  const { passwordLoginEnabled, smsAuthEnabled, isUnifiedPasswordlessMode } =
+    resolveWebAuthCapabilities(status)
+  const showUnifiedHeading =
+    isUnifiedPasswordlessMode || (!passwordLoginEnabled && smsAuthEnabled)
   const canSignUp =
-    !status?.self_use_mode_enabled && status?.register_enabled !== false
+    !isUnifiedPasswordlessMode &&
+    !status?.self_use_mode_enabled &&
+    status?.register_enabled !== false
 
   return (
     <AuthLayout>
@@ -60,7 +67,7 @@ export function SignIn() {
             </div>
           )}
           <h1 className='text-2xl font-semibold tracking-tight'>
-            {t('Sign in')}
+            {showUnifiedHeading ? t('Sign in or sign up') : t('Sign in')}
           </h1>
         </div>
 

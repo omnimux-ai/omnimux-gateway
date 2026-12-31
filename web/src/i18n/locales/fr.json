@@ -10198,6 +10198,18 @@
     "Cozy desk": "Bureau cosy",
     "Studio seating": "Assises studio",
     "New Chinese props": "Accessoires néo-chinois",
-    "Official presets": "Préréglages officiels"
+    "Official presets": "Préréglages officiels",
+    "Enter 11-digit phone number": "Saisissez un numéro à 11 chiffres",
+    "Enter 6-digit verification code": "Saisissez le code à 6 chiffres",
+    "Failed to start WeChat login": "Impossible de démarrer la connexion WeChat",
+    "Get code": "Obtenir le code",
+    "Phone number": "Numéro de téléphone",
+    "Please enter a 6-digit verification code": "Veuillez saisir un code de vérification à 6 chiffres",
+    "Please enter a valid 11-digit phone number": "Veuillez saisir un numéro de téléphone valide à 11 chiffres",
+    "Please request a verification code first": "Veuillez d'abord demander un code de vérification",
+    "Sign in or sign up": "Se connecter ou s'inscrire",
+    "Sign in with SMS": "Se connecter par SMS",
+    "Sign in with password": "Se connecter avec un mot de passe",
+    "Verification code sent": "Code de vérification envoyé"
   }
 }
