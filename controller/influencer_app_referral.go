@@ -42,8 +42,8 @@ func maskReferralDisplayName(user *model.User) string {
 	if raw == "" {
 		return "星镜拍好友"
 	}
-	// Never leak phone-prefixed or email-like usernames.
-	if strings.Contains(raw, "@") || strings.HasPrefix(raw, "sms_") || strings.HasPrefix(raw, "wxo_") || strings.HasPrefix(raw, "apl_") {
+	// Never leak phone-prefixed, masked phone, or email-like usernames.
+	if strings.Contains(raw, "@") || strings.Contains(raw, "****") || strings.HasPrefix(raw, "sms_") || strings.HasPrefix(raw, "wxo_") || strings.HasPrefix(raw, "apl_") {
 		return fmt.Sprintf("好友%04d", user.Id%10000)
 	}
 	runeCount := utf8.RuneCountInString(raw)

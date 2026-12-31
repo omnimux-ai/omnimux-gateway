@@ -21,8 +21,10 @@ var (
 )
 
 type WeChatOpenIdentity struct {
-	UnionID string
-	OpenID  string
+	UnionID   string
+	OpenID    string
+	Nickname  string
+	AvatarURL string
 }
 
 type weChatOpenTokenResponse struct {
@@ -31,6 +33,104 @@ type weChatOpenTokenResponse struct {
 	UnionID     string `json:"unionid"`
 	ErrCode     int    `json:"errcode"`
 	ErrMsg      string `json:"errmsg"`
+}
+
+type weChatOpenUserInfoResponse struct {
+	Nickname   string `json:"nickname"`
+	HeadImgURL string `json:"headimgurl"`
+	ErrCode    int    `json:"errcode"`
+	ErrMsg     string `json:"errmsg"`
+}
+
+const (
+	weChatOpenMaxNicknameRunes = 20
+	weChatOpenMaxAvatarBytes   = 512
+)
+
+func sanitizeWeChatNickname(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	collapsed := strings.Join(strings.Fields(b.String()), " ")
+	runes := []rune(collapsed)
+	if len(runes) > weChatOpenMaxNicknameRunes {
+		return string(runes[:weChatOpenMaxNicknameRunes])
+	}
+	return collapsed
+}
+
+func sanitizeWeChatAvatarURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > weChatOpenMaxAvatarBytes {
+		return ""
+	}
+	for _, r := range trimmed {
+		if r <= 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" || parsed.User != nil {
+		return ""
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http":
+		parsed.Scheme = "https"
+	case "https":
+		parsed.Scheme = "https"
+	default:
+		return ""
+	}
+	out := parsed.String()
+	if len(out) > weChatOpenMaxAvatarBytes {
+		return ""
+	}
+	return out
+}
+
+func fetchWeChatOpenUserInfo(ctx context.Context, apiBase, accessToken, openID string) (nickname string, avatarURL string) {
+	endpoint, err := url.Parse(apiBase + "/sns/userinfo")
+	if err != nil {
+		return "", ""
+	}
+	q := endpoint.Query()
+	q.Set("access_token", accessToken)
+	q.Set("openid", openID)
+	q.Set("lang", "zh_CN")
+	endpoint.RawQuery = q.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return "", ""
+	}
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", ""
+	}
+	var info weChatOpenUserInfoResponse
+	if err := common.DecodeJson(io.LimitReader(resp.Body, 1<<20), &info); err != nil {
+		return "", ""
+	}
+	if info.ErrCode != 0 {
+		return "", ""
+	}
+	return sanitizeWeChatNickname(info.Nickname), sanitizeWeChatAvatarURL(info.HeadImgURL)
 }
 
 // BuildWeChatOpenQRAuthURL constructs the standard WeChat Open Platform QR authorization URL.
@@ -106,8 +206,15 @@ func ExchangeWeChatOpenCode(ctx context.Context, appID, appSecret, code string) 
 	if unionID == "" {
 		return nil, ErrWeChatOpenMissingUnionID
 	}
+	openID := strings.TrimSpace(parsed.OpenID)
+	var nickname, avatarURL string
+	if accessToken := strings.TrimSpace(parsed.AccessToken); accessToken != "" && openID != "" {
+		nickname, avatarURL = fetchWeChatOpenUserInfo(ctx, apiBase, accessToken, openID)
+	}
 	return &WeChatOpenIdentity{
-		UnionID: unionID,
-		OpenID:  strings.TrimSpace(parsed.OpenID),
+		UnionID:   unionID,
+		OpenID:    openID,
+		Nickname:  nickname,
+		AvatarURL: avatarURL,
 	}, nil
 }

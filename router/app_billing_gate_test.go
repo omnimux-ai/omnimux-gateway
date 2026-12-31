@@ -80,6 +80,7 @@ var appRouteBillingCatalog = map[string]appRouteBillingRule{
 	"POST /api/influencer/v1/link-imports":                    {kind: appBillingExempt, reason: "rate-limited link import telemetry without direct charge"},
 	"POST /api/influencer/v1/recreations/analyze":             {kind: appBillingExempt, reason: "rate-limited planner analysis without quota charge"},
 	"POST /api/influencer/v1/profile/analyze-screenshot":      {kind: appBillingExempt, reason: "rate-limited screenshot analysis without quota charge"},
+	"PUT /api/influencer/v1/profile":                          {kind: appBillingExempt, reason: "non-billed user display name update"},
 	"PUT /api/influencer/v1/profile/preferences":              {kind: appBillingExempt, reason: "non-billed user preference update"},
 	"PUT /api/influencer/v1/explore/favorites/:templateId":    {kind: appBillingExempt, reason: "non-billed favorite write"},
 	"DELETE /api/influencer/v1/explore/favorites/:templateId": {kind: appBillingExempt, reason: "non-billed favorite delete"},

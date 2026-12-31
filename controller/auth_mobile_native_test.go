@@ -1176,3 +1176,372 @@ func TestGoogleAuthJWKSValidationLinkingAndMFA(t *testing.T) {
 	assert.Contains(t, mfaRes.Body.String(), `"require_verification":true`)
 	assert.NotContains(t, mfaRes.Body.String(), `"access_token"`)
 }
+
+func putMobileJSON(router *gin.Engine, path string, body any, headers map[string]string) *httptest.ResponseRecorder {
+	raw, _ := common.Marshal(body)
+	req := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
+}
+
+func TestProfileDisplayNameSyncAndUpdate(t *testing.T) {
+	db := setupDesktopEmbedSSOTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.UserAuthIdentity{}, &model.UserOAuthBinding{}, &model.TwoFA{}, &model.PasskeyCredential{}))
+	prevReg := common.RegisterEnabled
+	common.RegisterEnabled = true
+	t.Cleanup(func() { common.RegisterEnabled = prevReg })
+
+	t.Run("sms default masked display name and safe backfill", func(t *testing.T) {
+		stub := &stubSMSProvider{}
+		t.Cleanup(service.SetSMSProviderOverride(stub))
+		service.ResetSMSRateLimitState()
+		t.Cleanup(service.ResetSMSRateLimitState)
+		t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+			SMSAuthEnabled:   true,
+			SMSProvider:      "volcengine",
+			SMSOTPTTLSeconds: 300,
+		}))
+
+		router := newMobileNativeAuthRouter()
+		verifyPhone := func(phone string) (userID int, displayName string) {
+			t.Helper()
+			service.ResetSMSRateLimitState()
+			sendW := postMobileJSON(router, "/api/user/auth/sms/send", map[string]string{
+				"phone": phone, "client_type": "mobile_app",
+			}, nil)
+			require.Equal(t, http.StatusOK, sendW.Code)
+			var sendResp struct {
+				Data struct {
+					ChallengeToken string `json:"challenge_token"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(sendW.Body.Bytes(), &sendResp))
+			loginW := postMobileJSON(router, "/api/user/auth/sms/verify", map[string]string{
+				"phone": phone, "challenge_token": sendResp.Data.ChallengeToken, "code": stub.lastCode, "client_type": "mobile_app",
+			}, nil)
+			require.Equal(t, http.StatusOK, loginW.Code)
+			var loginResp struct {
+				Success bool `json:"success"`
+				Data    struct {
+					User struct {
+						ID          int    `json:"id"`
+						DisplayName string `json:"display_name"`
+					} `json:"user"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(loginW.Body.Bytes(), &loginResp))
+			require.True(t, loginResp.Success)
+			return loginResp.Data.User.ID, loginResp.Data.User.DisplayName
+		}
+
+		userID, name := verifyPhone("13900001111")
+		assert.Equal(t, "139****1111", name)
+
+		// Legacy placeholder "User 1111" is backfilled on next login.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", userID).Update("display_name", "User 1111").Error)
+		_, name = verifyPhone("13900001111")
+		assert.Equal(t, "139****1111", name)
+
+		// User-customized name is preserved.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", userID).Update("display_name", "小美造型").Error)
+		_, name = verifyPhone("13900001111")
+		assert.Equal(t, "小美造型", name)
+
+		// Referral masking must not leak masked phone digits.
+		assert.Equal(t, "好友0042", maskReferralDisplayName(&model.User{Id: 42, DisplayName: "139****1111"}))
+	})
+
+	t.Run("wechat nickname and avatar sync with fail-open userinfo", func(t *testing.T) {
+		currentAvatar := "http://thirdwx.qlogo.cn/mmopen/avatar-v1/132"
+		currentNickname := "林小星\n摄影日记123456789012345678"
+		userInfoFail := false
+
+		wxSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/sns/oauth2/access_token" {
+				code := r.URL.Query().Get("code")
+				switch code {
+				case "code-user-1":
+					_, _ = w.Write([]byte(`{"access_token":"wx-at-1","openid":"oid-1","unionid":"uid-sync-1"}`))
+				case "code-user-fail":
+					_, _ = w.Write([]byte(`{"access_token":"wx-at-2","openid":"oid-2","unionid":"uid-sync-2"}`))
+				case "code-web-1":
+					_, _ = w.Write([]byte(`{"access_token":"wx-at-web","openid":"oid-web","unionid":"uid-sync-1"}`))
+				default:
+					_, _ = w.Write([]byte(`{"errcode":40029,"errmsg":"invalid code"}`))
+				}
+				return
+			}
+			if r.URL.Path == "/sns/userinfo" {
+				if userInfoFail {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				body, _ := common.Marshal(map[string]any{
+					"openid":     r.URL.Query().Get("openid"),
+					"nickname":   currentNickname,
+					"headimgurl": currentAvatar,
+				})
+				_, _ = w.Write(body)
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer wxSrv.Close()
+
+		t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+			WeChatOpenEnabled:      true,
+			WeChatOpenWebAppID:     "wx-web-id",
+			WeChatOpenWebAppSecret: "wx-web-secret",
+			WeChatOpenAppID:        "wx-app-id",
+			WeChatOpenAppSecret:    "wx-app-secret",
+			WeChatOpenWebRedirect:  "https://example.com/api/oauth/wechat-open",
+			WeChatOpenAPIBaseURL:   wxSrv.URL,
+		}))
+
+		router := newMobileNativeAuthRouter()
+		loginApp := func(code string) (int, string, string) {
+			t.Helper()
+			w := postMobileJSON(router, "/api/user/auth/wechat-open/app", map[string]string{"code": code}, nil)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp struct {
+				Success bool `json:"success"`
+				Data    struct {
+					User struct {
+						ID          int    `json:"id"`
+						DisplayName string `json:"display_name"`
+						AvatarURL   string `json:"avatar_url"`
+					} `json:"user"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(w.Body.Bytes(), &resp))
+			require.True(t, resp.Success)
+			return resp.Data.User.ID, resp.Data.User.DisplayName, resp.Data.User.AvatarURL
+		}
+
+		// New account receives sanitized truncated nickname and https-upgraded avatar URL.
+		id1, name1, avatar1 := loginApp("code-user-1")
+		assert.Equal(t, "林小星 摄影日记123456789012", name1)
+		assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/avatar-v1/132", avatar1)
+
+		// Existing placeholder "WeChat User" is backfilled with nickname and refreshed avatar.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("display_name", "WeChat User").Error)
+		currentNickname = "晚风女主"
+		currentAvatar = "https://thirdwx.qlogo.cn/mmopen/avatar-v2/132"
+		_, name2, avatar2 := loginApp("code-user-1")
+		assert.Equal(t, "晚风女主", name2)
+		assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/avatar-v2/132", avatar2)
+
+		// Custom display_name is preserved while avatar_url refreshes.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", id1).Update("display_name", "自定义昵称").Error)
+		currentNickname = "另一个微信名"
+		currentAvatar = "https://thirdwx.qlogo.cn/mmopen/avatar-v3/132"
+		_, name3, avatar3 := loginApp("code-user-1")
+		assert.Equal(t, "自定义昵称", name3)
+		assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/avatar-v3/132", avatar3)
+
+		// Web QR callback shares the same backfill and avatar refresh rules.
+		currentAvatar = "https://thirdwx.qlogo.cn/mmopen/avatar-v4/132"
+		startW := postMobileJSON(router, "/api/user/auth/wechat-open/web/start", map[string]string{}, nil)
+		require.Equal(t, http.StatusOK, startW.Code)
+		var startResp struct {
+			Data struct {
+				State string `json:"state"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(startW.Body.Bytes(), &startResp))
+		cbReq := httptest.NewRequest(http.MethodGet, "/api/oauth/wechat-open?code=code-web-1&state="+url.QueryEscape(startResp.Data.State), nil)
+		for _, ck := range startW.Result().Cookies() {
+			cbReq.AddCookie(ck)
+		}
+		cbW := httptest.NewRecorder()
+		router.ServeHTTP(cbW, cbReq)
+		require.Equal(t, http.StatusOK, cbW.Code, cbW.Body.String())
+		var cbResp struct {
+			Data struct {
+				User struct {
+					ID          int    `json:"id"`
+					DisplayName string `json:"display_name"`
+					AvatarURL   string `json:"avatar_url"`
+				} `json:"user"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(cbW.Body.Bytes(), &cbResp))
+		assert.Equal(t, id1, cbResp.Data.User.ID)
+		assert.Equal(t, "自定义昵称", cbResp.Data.User.DisplayName)
+		assert.Equal(t, "https://thirdwx.qlogo.cn/mmopen/avatar-v4/132", cbResp.Data.User.AvatarURL)
+
+		// /sns/userinfo failure still allows login with fallback "WeChat User".
+		userInfoFail = true
+		_, failName, failAvatar := loginApp("code-user-fail")
+		assert.Equal(t, "WeChat User", failName)
+		assert.Empty(t, failAvatar)
+	})
+
+	t.Run("apple login display name and safe backfill", func(t *testing.T) {
+		rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		const kid = "test-apple-name-kid"
+		jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			n := base64.RawURLEncoding.EncodeToString(rsaKey.PublicKey.N.Bytes())
+			e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(rsaKey.PublicKey.E)).Bytes())
+			body, _ := common.Marshal(map[string]any{
+				"keys": []map[string]string{
+					{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256", "n": n, "e": e},
+				},
+			})
+			_, _ = w.Write(body)
+		}))
+		defer jwksSrv.Close()
+
+		service.ResetAppleJWKSCache()
+		t.Cleanup(service.ResetAppleJWKSCache)
+		t.Cleanup(system_setting.SetMobileAuthConfigOverride(&system_setting.MobileAuthConfig{
+			AppleAuthEnabled:      true,
+			AppleAllowedAudiences: []string{"app.xingjingpai"},
+			AppleJWKSURL:          jwksSrv.URL,
+		}))
+
+		sign := func(sub, nonceHash string, exp time.Time) string {
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+				"iss": "https://appleid.apple.com", "aud": "app.xingjingpai", "sub": sub,
+				"nonce": nonceHash, "exp": exp.Unix(), "iat": time.Now().Unix(),
+			})
+			tok.Header["kid"] = kid
+			signed, sErr := tok.SignedString(rsaKey)
+			require.NoError(t, sErr)
+			return signed
+		}
+
+		router := newMobileNativeAuthRouter()
+		rawNonce := "apple-name-nonce"
+		sum := sha256.Sum256([]byte(rawNonce))
+		hash := hex.EncodeToString(sum[:])
+
+		w1 := postMobileJSON(router, "/api/user/auth/apple", map[string]string{
+			"identity_token": sign("apple-sub-name-1", hash, time.Now().Add(time.Hour)),
+			"raw_nonce":      rawNonce,
+			"client_type":    "mobile_app",
+			"display_name":   "林音",
+		}, nil)
+		require.Equal(t, http.StatusOK, w1.Code, w1.Body.String())
+		var r1 struct {
+			Data struct {
+				User struct {
+					ID          int    `json:"id"`
+					DisplayName string `json:"display_name"`
+				} `json:"user"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w1.Body.Bytes(), &r1))
+		assert.Equal(t, "林音", r1.Data.User.DisplayName)
+
+		// Backfill legacy "Apple User".
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", r1.Data.User.ID).Update("display_name", "Apple User").Error)
+		w2 := postMobileJSON(router, "/api/user/auth/apple", map[string]string{
+			"identity_token": sign("apple-sub-name-1", hash, time.Now().Add(2*time.Hour)),
+			"raw_nonce":      rawNonce,
+			"client_type":    "mobile_app",
+			"display_name":   "林音新",
+		}, nil)
+		require.Equal(t, http.StatusOK, w2.Code)
+		var r2 struct {
+			Data struct {
+				User struct {
+					DisplayName string `json:"display_name"`
+				} `json:"user"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w2.Body.Bytes(), &r2))
+		assert.Equal(t, "林音新", r2.Data.User.DisplayName)
+
+		// Custom name is preserved even when display_name is supplied again.
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", r1.Data.User.ID).Update("display_name", "我的自定义").Error)
+		w3 := postMobileJSON(router, "/api/user/auth/apple", map[string]string{
+			"identity_token": sign("apple-sub-name-1", hash, time.Now().Add(3*time.Hour)),
+			"raw_nonce":      rawNonce,
+			"client_type":    "mobile_app",
+			"display_name":   "覆盖尝试",
+		}, nil)
+		require.Equal(t, http.StatusOK, w3.Code)
+		var r3 struct {
+			Data struct {
+				User struct {
+					DisplayName string `json:"display_name"`
+				} `json:"user"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w3.Body.Bytes(), &r3))
+		assert.Equal(t, "我的自定义", r3.Data.User.DisplayName)
+	})
+
+	t.Run("PUT /api/influencer/v1/profile validates scope fields and value", func(t *testing.T) {
+		user := createDesktopEmbedTestUser(t, db, "apl_profile1", common.RoleCommonUser)
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", user.Id).Updates(map[string]any{
+			"display_name": "Apple User",
+			"quota":        500000,
+		}).Error)
+		writeToken, _ := createDesktopEmbedTestPAT(t, user.Id, "profile:read", "influencer_creation:write")
+		readOnlyToken, _ := createDesktopEmbedTestPAT(t, user.Id, "profile:read")
+
+		engine := gin.New()
+		engine.Use(middleware.RequestId(), middleware.AccessTokenAudit())
+		v1 := engine.Group("/api/influencer/v1", middleware.UserAuth())
+		RegisterInfluencerCLIRoutes(v1)
+
+		// Valid update changes display_name only.
+		okW := putMobileJSON(engine, "/api/influencer/v1/profile", map[string]any{"display_name": "  星镜女神  "}, map[string]string{
+			"Authorization": "Bearer " + writeToken,
+		})
+		require.Equal(t, http.StatusOK, okW.Code, okW.Body.String())
+		var okResp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				ID          int    `json:"id"`
+				Username    string `json:"username"`
+				DisplayName string `json:"display_name"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(okW.Body.Bytes(), &okResp))
+		require.True(t, okResp.Success)
+		assert.Equal(t, user.Id, okResp.Data.ID)
+		assert.Equal(t, "apl_profile1", okResp.Data.Username)
+		assert.Equal(t, "星镜女神", okResp.Data.DisplayName)
+
+		var persisted model.User
+		require.NoError(t, db.First(&persisted, user.Id).Error)
+		assert.Equal(t, "apl_profile1", persisted.Username)
+		assert.Equal(t, "星镜女神", persisted.DisplayName)
+		assert.Equal(t, 500000, persisted.Quota)
+
+		// Rejects invalid values and unexpected fields.
+		for _, tc := range []struct {
+			name string
+			body map[string]any
+		}{
+			{"empty", map[string]any{"display_name": ""}},
+			{"whitespace only", map[string]any{"display_name": "   "}},
+			{"control char", map[string]any{"display_name": "ab\ncd"}},
+			{"over 20 runes", map[string]any{"display_name": "一二三四五六七八九十一二三四五六七八九十一"}},
+			{"extra username field", map[string]any{"display_name": "合法", "username": "hacked"}},
+			{"extra role field", map[string]any{"display_name": "合法", "role": 100}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := putMobileJSON(engine, "/api/influencer/v1/profile", tc.body, map[string]string{
+					"Authorization": "Bearer " + writeToken,
+				})
+				assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			})
+		}
+
+		// Rejects token without influencer_creation:write.
+		denyW := putMobileJSON(engine, "/api/influencer/v1/profile", map[string]any{"display_name": "无权修改"}, map[string]string{
+			"Authorization": "Bearer " + readOnlyToken,
+		})
+		assert.Equal(t, http.StatusForbidden, denyW.Code, denyW.Body.String())
+	})
+}

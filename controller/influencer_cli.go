@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -71,6 +72,7 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/referral/me", read, GetInfluencerReferralMe)
 	group.POST("/referral/bind", write, middleware.UserCriticalRateLimit("app_referral_bind"), PostInfluencerReferralBind)
 	// fork: influencer-rec-m4 — preferences, favorites, and idempotent feed events.
+	group.PUT("/profile", write, middleware.UserCriticalRateLimit("influencer_profile_update"), PutInfluencerProfile)
 	group.GET("/profile/preferences", read, GetInfluencerProfilePreferences)
 	group.PUT("/profile/preferences", write, PutInfluencerProfilePreferences)
 	group.POST("/profile/analyze-screenshot", write, middleware.UserCriticalRateLimit("influencer_screenshot_analyze"), PostInfluencerAnalyzeScreenshot)
@@ -101,6 +103,50 @@ func decodeInfluencerCLIRequest(c *gin.Context, request any, fields ...string) b
 		return false
 	}
 	return true
+}
+
+// PutInfluencerProfile handles PUT /api/influencer/v1/profile.
+// It updates only users.display_name so mobile clients holding influencer_creation:write
+// can edit their visible name without broadening token scopes to /api/user/self.
+func PutInfluencerProfile(c *gin.Context) {
+	var req struct {
+		DisplayName string `json:"display_name"`
+	}
+	if !decodeInfluencerCLIRequest(c, &req, "display_name") {
+		return
+	}
+	for _, r := range req.DisplayName {
+		if r < 0x20 || r == 0x7f {
+			influencerError(c, http.StatusBadRequest, "invalid_display_name", "display_name must not contain control characters")
+			return
+		}
+	}
+	trimmed := strings.TrimSpace(req.DisplayName)
+	runeCount := utf8.RuneCountInString(trimmed)
+	if runeCount < 1 || runeCount > model.UserNameMaxLength {
+		influencerError(c, http.StatusBadRequest, "invalid_display_name", "display_name must be 1 to 20 characters")
+		return
+	}
+	userID := c.GetInt("id")
+	if err := model.UpdateUserDisplayName(userID, trimmed); err != nil {
+		influencerError(c, http.StatusInternalServerError, "profile_update_failed", "failed to update display_name")
+		return
+	}
+	user, err := model.GetSelfUserById(userID)
+	if err != nil {
+		influencerError(c, http.StatusInternalServerError, "profile_read_failed", "failed to reload profile")
+		return
+	}
+	setting := user.GetSetting()
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"id":           user.Id,
+			"username":     user.Username,
+			"display_name": user.DisplayName,
+			"avatar_url":   setting.AvatarURL,
+		},
+	})
 }
 
 func influencerCLIHash(c *gin.Context, requestID string, intent any) (string, bool) {
