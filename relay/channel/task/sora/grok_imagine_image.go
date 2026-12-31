@@ -499,7 +499,7 @@ func isGPTImage26ImageName(name string) bool {
 	return modelcontracts.IsGPTImage26FamilyModel(name)
 }
 
-// IsGPTImage26Model reports whether the request targets gpt-image-2.6.
+// IsGPTImage26Model reports whether the request targets the GPT Image 2.6 family.
 func IsGPTImage26Model(info *relaycommon.RelayInfo) bool {
 	if info == nil {
 		return false
@@ -979,6 +979,17 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 	if err != nil {
 		return nil, err
 	}
+	intent := &modelcontracts.GPTImage26RouteIntent{
+		Version:       params.Version,
+		Resolution:    params.Resolution,
+		HasReferences: len(params.ImageURLs) > 0,
+	}
+	if !spec.Allows(intent) {
+		if len(params.ImageURLs) > 0 && spec.Edits == "none" {
+			return nil, fmt.Errorf("upstream mapping does not support reference image edits")
+		}
+		return nil, fmt.Errorf("upstream mapping does not accept requested variant or resolution")
+	}
 	if spec.IsNativeExt() {
 		payload := map[string]any{
 			"model":      spec.Template,
@@ -1006,9 +1017,6 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		resolved, dedicatedLowTier, openaiJSONEdits, err := resolveGPTImage26VariantModel(modelName, params.Version, params.Resolution)
 		if err != nil {
 			return nil, err
-		}
-		if len(params.ImageURLs) > 0 && spec.Edits == "none" {
-			return nil, fmt.Errorf("upstream mapping does not support reference image edits")
 		}
 		payload := map[string]any{
 			"model":           resolved,

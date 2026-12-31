@@ -300,4 +300,13 @@ func TestImageCapabilityFilterMatchesGPTImage26MappingDirectives(t *testing.T) {
 	}})
 	assert.False(t, ok)
 	assert.Equal(t, dto.FilterImageCapability, kind)
+
+	nullMapping := "null"
+	nullChan := &Channel{Id: 4, Type: constant.ChannelTypeOpenAI, ModelMapping: &nullMapping}
+	ok, kind = ChannelSatisfiesFilters(nullChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
+		Kind:         dto.FilterImageCapability,
+		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k"},
+	}})
+	assert.False(t, ok)
+	assert.Equal(t, dto.FilterImageCapability, kind)
 }

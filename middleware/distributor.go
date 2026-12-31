@@ -519,20 +519,40 @@ func prepareGPTImage26CapabilityFilter(c *gin.Context, modelName string) *types.
 	}
 
 	resolution := "1k"
-	if rawRes, ok := raw["resolution"].(string); ok {
-		if res := strings.ToLower(strings.TrimSpace(rawRes)); res != "" {
-			resolution = res
+	if value, exists := raw["resolution"]; exists && value != nil {
+		if rawRes, ok := value.(string); ok {
+			if res := strings.ToLower(strings.TrimSpace(rawRes)); res != "" {
+				if res != "1k" && res != "2k" && res != "4k" {
+					return types.NewErrorWithStatusCode(
+						fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k"),
+						types.ErrorCodeInvalidRequest,
+						http.StatusBadRequest,
+						types.ErrOptionWithSkipRetry(),
+					)
+				}
+				resolution = res
+			}
 		}
 	}
 
-	hasRefs := strings.HasSuffix(c.Request.URL.Path, "/images/edits")
+	hasRefs := strings.HasSuffix(c.Request.URL.Path, "/images/edits") || strings.Contains(c.Request.URL.Path, "/images/edits")
 	if !hasRefs {
 		mapsToCheck := []map[string]any{raw}
-		for _, nestedKey := range []string{"parameters", "metadata"} {
-			if sub, ok := raw[nestedKey].(map[string]any); ok {
-				mapsToCheck = append(mapsToCheck, sub)
+		var walk func(m map[string]any, depth int)
+		walk = func(m map[string]any, depth int) {
+			if depth >= 4 {
+				return
+			}
+			for _, nestedKey := range []string{"metadata", "parameters"} {
+				nested, ok := m[nestedKey].(map[string]any)
+				if !ok || nested == nil {
+					continue
+				}
+				mapsToCheck = append(mapsToCheck, nested)
+				walk(nested, depth+1)
 			}
 		}
+		walk(raw, 0)
 		refKeys := []string{"image_urls", "images", "image", "image_url", "input_reference", "input_image", "input_images"}
 		for _, m := range mapsToCheck {
 			for _, key := range refKeys {

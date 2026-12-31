@@ -1337,6 +1337,35 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxNoEdit, infoNoEdit))
 		_, err = adaptor.BuildRequestBody(ctxNoEdit, infoNoEdit)
 		require.Error(t, err)
+
+		// Native ext with edits=none rejects references but keeps native payload for text-only.
+		ctxExtNoEditRef := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-flare","prompt":"edit","image_urls":["https://cdn.example/a.png"]}`)
+		infoExtNoEditRef := newImageRelayInfo("gpt-image-2.6-flare", "https://provider.example")
+		infoExtNoEditRef.UpstreamModelName = "gpt-image-2.6-ext#edits=none"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxExtNoEditRef, infoExtNoEditRef))
+		_, err = adaptor.BuildRequestBody(ctxExtNoEditRef, infoExtNoEditRef)
+		require.Error(t, err)
+
+		ctxExtNoEditText := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-flare","prompt":"a cup"}`)
+		infoExtNoEditText := newImageRelayInfo("gpt-image-2.6-flare", "https://provider.example")
+		infoExtNoEditText.UpstreamModelName = "gpt-image-2.6-ext#edits=none"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxExtNoEditText, infoExtNoEditText))
+		rExtText, err := adaptor.BuildRequestBody(ctxExtNoEditText, infoExtNoEditText)
+		require.NoError(t, err)
+		bExtText, err := io.ReadAll(rExtText)
+		require.NoError(t, err)
+		var pExtText map[string]any
+		require.NoError(t, common.Unmarshal(bExtText, &pExtText))
+		assert.Equal(t, "gpt-image-2.6-ext", pExtText["model"])
+		assert.Equal(t, "flare", pExtText["version"])
+
+		// res=2k defense-in-depth rejects 1k in BuildRequestBody.
+		ctxResMismatch := newJSONImageContext(t, "/v1/images/generations", `{"model":"gpt-image-2.6-sunburst","prompt":"a cup","resolution":"1k"}`)
+		infoResMismatch := newImageRelayInfo("gpt-image-2.6-sunburst", "https://provider.example")
+		infoResMismatch.UpstreamModelName = "gpt-image-2.6-sunburst-A#res=2k&size=pixel"
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(ctxResMismatch, infoResMismatch))
+		_, err = adaptor.BuildRequestBody(ctxResMismatch, infoResMismatch)
+		require.Error(t, err)
 	})
 }
 

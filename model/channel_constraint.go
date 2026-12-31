@@ -162,7 +162,7 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 			return true
 		}
 		var mapping map[string]string
-		if err := common.UnmarshalJsonStr(rawMapping, &mapping); err != nil {
+		if err := common.UnmarshalJsonStr(rawMapping, &mapping); err != nil || mapping == nil {
 			return false
 		}
 		return modelcontracts.GPTImage26ChannelMatchesIntent(mapping[modelName], filter.ImageRequest)
