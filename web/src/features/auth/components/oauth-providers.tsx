@@ -70,12 +70,29 @@ export function OAuthProviders({
     handleOIDCLogin,
     handleLinuxDOLogin,
     handleTelegramLogin,
+    handleWeChatOpenWebLogin,
     handleCustomOAuthLogin,
   } = useOAuthLogin(status, redirectTo)
 
   const providerButtons: ProviderButton[] = []
+  const wechatOpenWebEnabled = Boolean(
+    status?.wechat_open_web_enabled ?? status?.data?.wechat_open_web_enabled
+  )
 
-  if (status?.wechat_login && onWeChatLogin) {
+  if (wechatOpenWebEnabled) {
+    providerButtons.push({
+      key: 'wechat-open',
+      label: t('Continue with WeChat'),
+      shortLabel: t('WeChat'),
+      onClick: handleWeChatOpenWebLogin,
+      icon: (
+        <IconWeChat
+          className='h-4 w-4 shrink-0 text-emerald-500'
+          aria-hidden='true'
+        />
+      ),
+    })
+  } else if (status?.wechat_login && onWeChatLogin) {
     providerButtons.push({
       key: 'wechat',
       label: t('Continue with WeChat'),

@@ -61,6 +61,32 @@ export interface BindEmailPayload {
   old_code?: string
 }
 
+export interface SmsSendPayload {
+  phone: string
+  intent?: 'login' | 'bind'
+  client_type?: 'web' | 'mobile_app'
+  turnstile_token?: string
+}
+
+export interface SmsSendResponseData {
+  challenge_token: string
+  expires_in: number
+  cooldown: number
+}
+
+export interface SmsVerifyPayload {
+  phone: string
+  challenge_token: string
+  code: string
+  client_type?: 'web' | 'mobile_app'
+}
+
+export interface WeChatOpenWebStartData {
+  state: string
+  authorization_url: string
+  expires_at: number
+}
+
 // ============================================================================
 // API Responses
 // ============================================================================
@@ -135,6 +161,9 @@ export interface SystemStatus {
     password_login_enabled?: boolean
     password_login_encryption_enabled?: boolean
     password_register_enabled?: boolean
+    sms_auth_enabled?: boolean
+    sms_turnstile_required?: boolean
+    wechat_open_web_enabled?: boolean
     custom_oauth_providers?: CustomOAuthProviderInfo[]
     [key: string]: unknown
   }
@@ -183,6 +212,9 @@ export interface SystemStatus {
   password_login_enabled?: boolean
   password_login_encryption_enabled?: boolean
   password_register_enabled?: boolean
+  sms_auth_enabled?: boolean
+  sms_turnstile_required?: boolean
+  wechat_open_web_enabled?: boolean
   custom_oauth_providers?: CustomOAuthProviderInfo[]
   log_export_enabled?: boolean
   log_max_range_days?: number

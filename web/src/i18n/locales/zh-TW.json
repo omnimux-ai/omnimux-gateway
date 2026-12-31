@@ -10198,6 +10198,18 @@
     "Cozy desk": "桌面好物",
     "Studio seating": "棚拍座椅",
     "New Chinese props": "新中式道具",
-    "Official presets": "官方預設"
+    "Official presets": "官方預設",
+    "Enter 11-digit phone number": "請輸入 11 位手機號",
+    "Enter 6-digit verification code": "輸入 6 位驗證碼",
+    "Failed to start WeChat login": "發起微信登入失敗",
+    "Get code": "取得驗證碼",
+    "Phone number": "手機號",
+    "Please enter a 6-digit verification code": "請輸入 6 位驗證碼",
+    "Please enter a valid 11-digit phone number": "請輸入有效的 11 位手機號",
+    "Please request a verification code first": "請先取得驗證碼",
+    "Sign in or sign up": "登入或註冊",
+    "Sign in with SMS": "使用手機驗證碼登入",
+    "Sign in with password": "使用帳號密碼登入",
+    "Verification code sent": "驗證碼已傳送"
   }
 }

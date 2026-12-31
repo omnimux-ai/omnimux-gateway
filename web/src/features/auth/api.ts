@@ -40,6 +40,10 @@ import type {
   TwoFAPayload,
   RegisterPayload,
   ApiResponse,
+  SmsSendPayload,
+  SmsSendResponseData,
+  SmsVerifyPayload,
+  WeChatOpenWebStartData,
 } from './types'
 
 // ============================================================================
@@ -226,6 +230,85 @@ export async function createOAuthFlow(
 // WeChat login by authorization code
 export async function wechatLoginByCode(code: string): Promise<ApiResponse> {
   const res = await api.get('/api/oauth/wechat', { params: { code } })
+  return res.data
+}
+
+// Start WeChat Open Platform QR web login flow
+export async function startWeChatOpenWebAuth(): Promise<WeChatOpenWebStartData> {
+  const res = await api.post<ApiResponse<WeChatOpenWebStartData>>(
+    '/api/user/auth/wechat-open/web/start',
+    undefined,
+    {
+      skipAuthRefresh: true,
+      skipBusinessError: true,
+      skipErrorHandler: true,
+    }
+  )
+  const payload = res.data?.data
+  if (
+    res.data?.success &&
+    payload &&
+    typeof payload.state === 'string' &&
+    payload.state.length > 0 &&
+    typeof payload.authorization_url === 'string' &&
+    payload.authorization_url.length > 0
+  ) {
+    let parsed: URL | null = null
+    try {
+      parsed = new URL(payload.authorization_url)
+    } catch {
+      parsed = null
+    }
+    if (parsed && parsed.origin === 'https://open.weixin.qq.com') {
+      return payload
+    }
+  }
+  throw new AuthOperationError(
+    getServerErrorMessageKey(res.data) ||
+      getServerMessage(res.data) ||
+      'Failed to start WeChat login'
+  )
+}
+
+// Send SMS OTP verification code for web authentication
+export async function sendSmsAuthCode(
+  payload: SmsSendPayload
+): Promise<ApiResponse<SmsSendResponseData>> {
+  const res = await api.post<ApiResponse<SmsSendResponseData>>(
+    '/api/user/auth/sms/send',
+    {
+      phone: payload.phone,
+      intent: payload.intent ?? 'login',
+      client_type: payload.client_type ?? 'web',
+      turnstile_token: payload.turnstile_token ?? '',
+    },
+    {
+      skipAuthRefresh: true,
+      skipBusinessError: true,
+      skipErrorHandler: true,
+    }
+  )
+  return res.data
+}
+
+// Verify SMS OTP code and sign in or create account
+export async function verifySmsAuthLogin(
+  payload: SmsVerifyPayload
+): Promise<LoginResponse> {
+  const res = await api.post<LoginResponse>(
+    '/api/user/auth/sms/verify',
+    {
+      phone: payload.phone,
+      challenge_token: payload.challenge_token,
+      code: payload.code,
+      client_type: payload.client_type ?? 'web',
+    },
+    {
+      skipAuthRefresh: true,
+      skipBusinessError: true,
+      skipErrorHandler: true,
+    }
+  )
   return res.data
 }
 

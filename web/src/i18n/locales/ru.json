@@ -10198,6 +10198,18 @@
     "Cozy desk": "Уютный стол",
     "Studio seating": "Студийные кресла",
     "New Chinese props": "Нео-китайский реквизит",
-    "Official presets": "Официальные пресеты"
+    "Official presets": "Официальные пресеты",
+    "Enter 11-digit phone number": "Введите 11-значный номер телефона",
+    "Enter 6-digit verification code": "Введите 6-значный код подтверждения",
+    "Failed to start WeChat login": "Не удалось начать вход через WeChat",
+    "Get code": "Получить код",
+    "Phone number": "Номер телефона",
+    "Please enter a 6-digit verification code": "Введите 6-значный код подтверждения",
+    "Please enter a valid 11-digit phone number": "Введите корректный 11-значный номер телефона",
+    "Please request a verification code first": "Сначала запросите код подтверждения",
+    "Sign in or sign up": "Войти или зарегистрироваться",
+    "Sign in with SMS": "Войти по СМС",
+    "Sign in with password": "Войти с паролем",
+    "Verification code sent": "Код подтверждения отправлен"
   }
 }

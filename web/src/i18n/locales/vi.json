@@ -10198,6 +10198,18 @@
     "Cozy desk": "Góc bàn ấm cúng",
     "Studio seating": "Ghế chụp ảnh",
     "New Chinese props": "Đạo cụ tân Trung Hoa",
-    "Official presets": "Mẫu chính thức"
+    "Official presets": "Mẫu chính thức",
+    "Enter 11-digit phone number": "Nhập số điện thoại 11 chữ số",
+    "Enter 6-digit verification code": "Nhập mã xác minh 6 chữ số",
+    "Failed to start WeChat login": "Không thể bắt đầu đăng nhập WeChat",
+    "Get code": "Lấy mã",
+    "Phone number": "Số điện thoại",
+    "Please enter a 6-digit verification code": "Vui lòng nhập mã xác minh 6 chữ số",
+    "Please enter a valid 11-digit phone number": "Vui lòng nhập số điện thoại 11 chữ số hợp lệ",
+    "Please request a verification code first": "Vui lòng yêu cầu mã xác minh trước",
+    "Sign in or sign up": "Đăng nhập hoặc đăng ký",
+    "Sign in with SMS": "Đăng nhập bằng SMS",
+    "Sign in with password": "Đăng nhập bằng mật khẩu",
+    "Verification code sent": "Đã gửi mã xác minh"
   }
 }

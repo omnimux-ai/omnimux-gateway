@@ -25,7 +25,12 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
 
-import { createOAuthAuthorization, createOAuthFlow, logout } from '../api'
+import {
+  createOAuthAuthorization,
+  createOAuthFlow,
+  logout,
+  startWeChatOpenWebAuth,
+} from '../api'
 import {
   buildGitHubOAuthUrl,
   buildDiscordOAuthUrl,
@@ -227,6 +232,27 @@ export function useOAuthLogin(
     }
   }
 
+  const handleWeChatOpenWebLogin = async () => {
+    const enabled = Boolean(
+      status?.wechat_open_web_enabled ?? status?.data?.wechat_open_web_enabled
+    )
+    if (!enabled) return
+
+    setIsLoading(true)
+    try {
+      await resetSession()
+      const data = await startWeChatOpenWebAuth()
+      rememberOAuthLoginRedirect(data.state, redirectTo)
+      window.open(data.authorization_url, '_self')
+    } catch (error) {
+      handleServerError(
+        AuthOperationError.from(error, t('Failed to start WeChat login'))
+      )
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return {
     isLoading,
     githubButtonText,
@@ -236,6 +262,7 @@ export function useOAuthLogin(
     handleOIDCLogin,
     handleLinuxDOLogin,
     handleTelegramLogin,
+    handleWeChatOpenWebLogin,
     handleCustomOAuthLogin,
   }
 }

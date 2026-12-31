@@ -114,6 +114,15 @@ func activeSMSProvider(cfg system_setting.MobileAuthConfig) (SMSProvider, error)
 	}
 }
 
+// IsSMSAuthReady reports whether SMS OTP authentication is enabled and backed by a configured provider.
+func IsSMSAuthReady(cfg system_setting.MobileAuthConfig) bool {
+	if !cfg.SMSAuthEnabled {
+		return false
+	}
+	_, err := activeSMSProvider(cfg)
+	return err == nil
+}
+
 // VolcengineSMSProvider sends OTP codes via Volcengine SMS OpenAPI (HMAC-SHA256 V4 signature).
 type VolcengineSMSProvider struct {
 	AccessKey  string

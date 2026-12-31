@@ -41,6 +41,7 @@ import { Label } from '@/components/ui/label'
 import { login, register, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
+import { SmsAuthForm } from '@/features/auth/components/sms-auth-form'
 import {
   AUTH_INPUT_CLASS,
   AUTH_PASSWORD_INPUT_CLASS,
@@ -49,6 +50,7 @@ import {
   registerFormSchema,
 } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
+import { resolveWebAuthCapabilities } from '@/features/auth/lib/auth-mode'
 import {
   getAffiliateCode,
   saveAffiliateCode,
@@ -91,6 +93,7 @@ export interface SignUpFormProps extends Omit<
 export function SignUpForm(props: SignUpFormProps) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+  const [isSmsBusy, setIsSmsBusy] = useState(false)
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
@@ -118,7 +121,9 @@ export function SignUpForm(props: SignUpFormProps) {
     status?.oauth_register_enabled ??
     status?.data?.oauth_register_enabled ??
     true
-  const hasWeChatLogin = Boolean(status?.wechat_login)
+  const { passwordRegisterEnabled, smsAuthEnabled, wechatOpenWebEnabled } =
+    resolveWebAuthCapabilities(status)
+  const hasWeChatLogin = Boolean(status?.wechat_login) && !wechatOpenWebEnabled
   const turnstileReady =
     !props.isTurnstileEnabled || Boolean(props.turnstileToken)
 
@@ -266,6 +271,109 @@ export function SignUpForm(props: SignUpFormProps) {
     }
   }
 
+  const wechatDialog = hasWeChatLogin ? (
+    <Dialog
+      open={isWeChatDialogOpen}
+      onOpenChange={handleWeChatDialogChange}
+      title={t('WeChat sign in')}
+      description={t(
+        'Scan the QR code to follow the official account and reply with “验证码” to receive your verification code.'
+      )}
+      contentClassName='max-w-sm'
+      headerClassName='text-left'
+      contentHeight='auto'
+      bodyClassName='space-y-4'
+      footer={
+        <>
+          <Button
+            type='button'
+            variant='outline'
+            onClick={() => handleWeChatDialogChange(false)}
+            disabled={isWeChatSubmitting}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            type='button'
+            onClick={handleWeChatLogin}
+            disabled={
+              isWeChatSubmitting ||
+              !wechatCode.trim() ||
+              (requiresLegalConsent && !agreedToLegal)
+            }
+            className='gap-2'
+          >
+            {isWeChatSubmitting ? (
+              <Loader2 className='h-4 w-4 animate-spin' />
+            ) : null}
+            {t('Confirm')}
+          </Button>
+        </>
+      }
+    >
+      {wechatQrCodeUrl ? (
+        <div className='flex justify-center'>
+          <img
+            src={wechatQrCodeUrl}
+            alt={t('WeChat login QR code')}
+            className='h-40 w-40 rounded-md border object-contain'
+          />
+        </div>
+      ) : (
+        <p className='text-muted-foreground text-sm'>
+          {t('QR code is not configured. Please contact support.')}
+        </p>
+      )}
+      <div className='grid gap-2'>
+        <Label htmlFor='wechat-code'>{t('Verification code')}</Label>
+        <Input
+          id='wechat-code'
+          placeholder={t('Enter the verification code')}
+          value={wechatCode}
+          onChange={(event) => setWeChatCode(event.target.value)}
+          autoComplete='one-time-code'
+        />
+      </div>
+    </Dialog>
+  ) : null
+
+  if (!passwordRegisterEnabled) {
+    return (
+      <>
+        <div className={cn('grid gap-4', props.className)}>
+          {smsAuthEnabled ? (
+            <SmsAuthForm
+              redirectTo={props.redirectTo}
+              agreedToLegal={agreedToLegal}
+              onAgreedToLegalChange={setAgreedToLegal}
+              requiresLegalConsent={requiresLegalConsent}
+              onBusyChange={setIsSmsBusy}
+            />
+          ) : (
+            <LegalConsent
+              status={status}
+              checked={agreedToLegal}
+              onCheckedChange={setAgreedToLegal}
+            />
+          )}
+          {oauthRegisterEnabled && (
+            <OAuthProviders
+              status={status}
+              redirectTo={props.redirectTo}
+              disabled={isSmsBusy || (requiresLegalConsent && !agreedToLegal)}
+              onWeChatLogin={
+                hasWeChatLogin ? handleOpenWeChatDialog : undefined
+              }
+              isWeChatLoading={isWeChatSubmitting}
+              showDivider={smsAuthEnabled}
+            />
+          )}
+        </div>
+        {wechatDialog}
+      </>
+    )
+  }
+
   return (
     <Form {...form}>
       <form
@@ -367,71 +475,7 @@ export function SignUpForm(props: SignUpFormProps) {
         )}
       </form>
 
-      {hasWeChatLogin && (
-        <Dialog
-          open={isWeChatDialogOpen}
-          onOpenChange={handleWeChatDialogChange}
-          title={t('WeChat sign in')}
-          description={t(
-            'Scan the QR code to follow the official account and reply with “验证码” to receive your verification code.'
-          )}
-          contentClassName='max-w-sm'
-          headerClassName='text-left'
-          contentHeight='auto'
-          bodyClassName='space-y-4'
-          footer={
-            <>
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => handleWeChatDialogChange(false)}
-                disabled={isWeChatSubmitting}
-              >
-                {t('Cancel')}
-              </Button>
-              <Button
-                type='button'
-                onClick={handleWeChatLogin}
-                disabled={
-                  isWeChatSubmitting ||
-                  !wechatCode.trim() ||
-                  (requiresLegalConsent && !agreedToLegal)
-                }
-                className='gap-2'
-              >
-                {isWeChatSubmitting ? (
-                  <Loader2 className='h-4 w-4 animate-spin' />
-                ) : null}
-                {t('Confirm')}
-              </Button>
-            </>
-          }
-        >
-          {wechatQrCodeUrl ? (
-            <div className='flex justify-center'>
-              <img
-                src={wechatQrCodeUrl}
-                alt={t('WeChat login QR code')}
-                className='h-40 w-40 rounded-md border object-contain'
-              />
-            </div>
-          ) : (
-            <p className='text-muted-foreground text-sm'>
-              {t('QR code is not configured. Please contact support.')}
-            </p>
-          )}
-          <div className='grid gap-2'>
-            <Label htmlFor='wechat-code'>{t('Verification code')}</Label>
-            <Input
-              id='wechat-code'
-              placeholder={t('Enter the verification code')}
-              value={wechatCode}
-              onChange={(event) => setWeChatCode(event.target.value)}
-              autoComplete='one-time-code'
-            />
-          </div>
-        </Dialog>
-      )}
+      {wechatDialog}
     </Form>
   )
 }

@@ -26,6 +26,7 @@ import { login, register } from '@/features/auth/api'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
+import { resolveWebAuthCapabilities } from '@/features/auth/lib/auth-mode'
 import {
   isCliLoginRedirect,
   isOAuthConsentRedirect,
@@ -161,6 +162,10 @@ export function SignUp() {
 
   const showCliContext = isCliLoginRedirect(redirectTo)
   const showOAuthContext = isOAuthConsentRedirect(redirectTo)
+  const { passwordRegisterEnabled, smsAuthEnabled, isUnifiedPasswordlessMode } =
+    resolveWebAuthCapabilities(status)
+  const showUnifiedHeading =
+    isUnifiedPasswordlessMode || (!passwordRegisterEnabled && smsAuthEnabled)
 
   return (
     <AuthLayout>
@@ -184,7 +189,9 @@ export function SignUp() {
                 </div>
               )}
               <h1 className='text-2xl font-semibold tracking-tight'>
-                {t('Create account')}
+                {showUnifiedHeading
+                  ? t('Sign in or sign up')
+                  : t('Create account')}
               </h1>
             </div>
 
@@ -206,17 +213,19 @@ export function SignUp() {
               redirectTo={redirectTo}
             />
 
-            <div className='text-muted-foreground flex min-h-11 items-center justify-center gap-1 text-sm'>
-              <span>{t('Already have an account?')}</span>
-              <Link
-                to='/sign-in'
-                search={{ redirect: redirectTo }}
-                replace={showCliContext}
-                className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
-              >
-                {t('Sign in')}
-              </Link>
-            </div>
+            {!isUnifiedPasswordlessMode ? (
+              <div className='text-muted-foreground flex min-h-11 items-center justify-center gap-1 text-sm'>
+                <span>{t('Already have an account?')}</span>
+                <Link
+                  to='/sign-in'
+                  search={{ redirect: redirectTo }}
+                  replace={showCliContext}
+                  className='text-foreground inline-flex min-h-11 items-center px-1.5 font-semibold underline underline-offset-4'
+                >
+                  {t('Sign in')}
+                </Link>
+              </div>
+            ) : null}
           </>
         ) : (
           <VerificationStep

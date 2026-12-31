@@ -10198,6 +10198,18 @@
     "Cozy desk": "Cozy desk",
     "Studio seating": "Studio seating",
     "New Chinese props": "New Chinese props",
-    "Official presets": "Official presets"
+    "Official presets": "Official presets",
+    "Enter 11-digit phone number": "Enter 11-digit phone number",
+    "Enter 6-digit verification code": "Enter 6-digit verification code",
+    "Failed to start WeChat login": "Failed to start WeChat login",
+    "Get code": "Get code",
+    "Phone number": "Phone number",
+    "Please enter a 6-digit verification code": "Please enter a 6-digit verification code",
+    "Please enter a valid 11-digit phone number": "Please enter a valid 11-digit phone number",
+    "Please request a verification code first": "Please request a verification code first",
+    "Sign in or sign up": "Sign in or sign up",
+    "Sign in with SMS": "Sign in with SMS",
+    "Sign in with password": "Sign in with password",
+    "Verification code sent": "Verification code sent"
   }
 }
