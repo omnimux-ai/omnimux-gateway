@@ -386,9 +386,8 @@ func buildSlotSpecs(items []TemplateView) []SlotSpec {
 		perKey := facetCounts[item.Slot]
 		facetKeys := make([]string, 0, len(item.Facets))
 		for key := range item.Facets {
-			// style_kind is an internal compatibility discriminator retained for
-			// legacy App query filters, never a public facet control.
-			if key == "style_kind" {
+			// Keep catalog controls out of the facet groups shown to users.
+			if key == "style_kind" || key == appCostumeBrowseWeightFacet {
 				continue
 			}
 			facetKeys = append(facetKeys, key)
@@ -599,7 +598,7 @@ func matchesFacets(itemFacets, wanted map[string]string) bool {
 		if trimmed == "" || strings.EqualFold(trimmed, "all") {
 			continue
 		}
-		if !strings.EqualFold(itemFacets[key], trimmed) {
+		if key == appCostumeBrowseWeightFacet || !strings.EqualFold(itemFacets[key], trimmed) {
 			return false
 		}
 	}
@@ -618,8 +617,8 @@ func matchesSearchQuery(item TemplateView, query string) bool {
 			return true
 		}
 	}
-	for _, val := range item.Facets {
-		if strings.Contains(strings.ToLower(val), query) {
+	for key, val := range item.Facets {
+		if key != appCostumeBrowseWeightFacet && strings.Contains(strings.ToLower(val), query) {
 			return true
 		}
 	}

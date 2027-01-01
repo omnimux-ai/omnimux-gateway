@@ -47,6 +47,10 @@ func readAssetDirectory(c *gin.Context, surface string) (*referencetemplates.Ass
 	return catalog, view
 }
 
+// List representations can change while the published catalog version stays
+// fixed. Rotate this namespace when ordering or exposed facets change.
+const assetBrowseCacheNamespace = "browse-weight-v1\x00"
+
 func assetNotModified(c *gin.Context, version string) bool {
 	sum := sha256.Sum256([]byte("market-v1\x00" + version + "\x00" + c.Request.URL.RequestURI()))
 	tag := fmt.Sprintf(`W/"%x"`, sum[:16])
@@ -60,7 +64,7 @@ func assetNotModified(c *gin.Context, version string) bool {
 }
 
 func GetAssetCatalog(c *gin.Context) {
-	if _, view := readAssetDirectory(c, c.DefaultQuery("surface", "web")); view != nil && !assetNotModified(c, view.Version) {
+	if _, view := readAssetDirectory(c, c.DefaultQuery("surface", "web")); view != nil && !assetNotModified(c, assetBrowseCacheNamespace+view.Version) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": view})
 	}
 }
@@ -121,14 +125,6 @@ func GetAssetItems(c *gin.Context) {
 	if view == nil {
 		return
 	}
-	cacheVersion := view.Version
-	if seed != "" {
-		// Older gateways served catalog order even for URIs carrying a seed.
-		cacheVersion = "shuffle-v1\x00" + cacheVersion
-	}
-	if assetNotModified(c, cacheVersion) {
-		return
-	}
 	facets := map[string]string{}
 	for k, values := range query {
 		if key, ok := strings.CutPrefix(k, "facet."); ok && key != "" && len(values) > 0 {
@@ -143,7 +139,9 @@ func GetAssetItems(c *gin.Context) {
 		MediaType: c.Query("media_type"), Market: c.Query("market"), Collection: c.Query("collection"),
 		ShuffleSeed: seed,
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": view.Search(filter)})
+	if !assetNotModified(c, assetBrowseCacheNamespace+view.Version) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": view.Search(filter)})
+	}
 }
 
 func ResolveAssets(c *gin.Context) {

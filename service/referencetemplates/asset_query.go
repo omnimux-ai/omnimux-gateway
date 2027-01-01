@@ -20,6 +20,8 @@ type SurfaceIndex struct {
 	MediaTypes  []string     `json:"media_types"`
 	Items       []*Asset     `json:"-"`
 	groups      map[string][]*Asset
+
+	hasWeightedCostumes bool
 }
 
 type PresetView struct {
@@ -65,6 +67,9 @@ func (c *AssetCatalog) buildViews() {
 				continue
 			}
 			idx.Items = append(idx.Items, a)
+			if surface == "app" && isWeightedCostume(a) {
+				idx.hasWeightedCostumes = true
+			}
 			if !slices.Contains(idx.Markets, a.Market) {
 				idx.Markets = append(idx.Markets, a.Market)
 			}
@@ -136,6 +141,49 @@ func (c *AssetCatalog) buildViews() {
 	}
 }
 
+const (
+	appCostumeBrowseWeightFacet = "app_browse_weight"
+	appCostumeBrowseWeight      = 3
+)
+
+func isWeightedCostume(asset *Asset) bool {
+	return asset.Facets[appCostumeBrowseWeightFacet] == "3" && slices.Contains(asset.Usages, string(SlotCostume))
+}
+
+func (idx *SurfaceIndex) usesWeightedCostumeBrowse(q AssetFilter) bool {
+	return idx.hasWeightedCostumes && q.Usage == string(SlotCostume) && q.ShuffleSeed != "" &&
+		q.Collection == "" && strings.TrimSpace(q.Q) == ""
+}
+
+func mergeWeightedCostumeBrowse(rows []*Asset, rng *rand.Rand) {
+	ordinary := make([]*Asset, 0, len(rows))
+	var promoted []*Asset
+	for _, asset := range rows {
+		if isWeightedCostume(asset) {
+			promoted = append(promoted, asset)
+		} else {
+			ordinary = append(ordinary, asset)
+		}
+	}
+
+	// Each shuffled group is uniform. Multiplying its remaining size by
+	// its weight gives each of its remaining items the intended odds.
+	next := 0
+	for len(promoted) > 0 && len(ordinary) > 0 {
+		promotedWeight := len(promoted) * appCostumeBrowseWeight
+		if rng.IntN(promotedWeight+len(ordinary)) < promotedWeight {
+			rows[next] = promoted[0]
+			promoted = promoted[1:]
+		} else {
+			rows[next] = ordinary[0]
+			ordinary = ordinary[1:]
+		}
+		next++
+	}
+	next += copy(rows[next:], promoted)
+	copy(rows[next:], ordinary)
+}
+
 func (idx *SurfaceIndex) Search(q AssetFilter) AssetPage {
 	out := AssetPage{Version: idx.Version, Slots: idx.Slots, SlotCounts: idx.SlotCounts, Page: max(1, q.Page), PageSize: q.PageSize, Items: []*Asset{}}
 	if out.PageSize <= 0 {
@@ -151,9 +199,13 @@ func (idx *SurfaceIndex) Search(q AssetFilter) AssetPage {
 		// session keeps the same relative order across facets and page sizes.
 		seed := sha256.Sum256([]byte(idx.Version + "\x00" + q.ShuffleSeed))
 		rows = slices.Clone(rows)
-		rand.New(rand.NewChaCha8(seed)).Shuffle(len(rows), func(i, j int) {
+		rng := rand.New(rand.NewChaCha8(seed))
+		rng.Shuffle(len(rows), func(i, j int) {
 			rows[i], rows[j] = rows[j], rows[i]
 		})
+		if idx.usesWeightedCostumeBrowse(q) {
+			mergeWeightedCostumeBrowse(rows, rng)
+		}
 	}
 	start := len(rows)
 	if out.Page-1 <= len(rows)/out.PageSize {
