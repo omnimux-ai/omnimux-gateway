@@ -39,8 +39,8 @@ const SECRET_FILE_PATTERNS = [
   /(?:^|\/)(?:id_rsa(?:\.[^/]+)?|credentials\.json|service-account[^/]*\.json|\.secrets\.local\.json)$/i,
 ]
 
-const PRIVATE_REPO_INFRA_RE =
-  /omnimux-ops|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i
+export const PRIVATE_REPO_INFRA_RE =
+  /omnimux[-_](?:infra|operations|ops)|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i
 
 const HOME_PATH_RE =
   /(?<![\w./\\-])(?:file:\/\/)?(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)([A-Za-z0-9_][\w.@%+\-]*)(?=[\\/'\"\s)]|$)/g
@@ -99,7 +99,9 @@ export function inspectPublicBoundaryPath(relPath) {
 }
 
 export function inspectPublicBoundaryText(relPath, content) {
-  if (SELF_EXEMPT_FILES.has(relPath)) return []
+  if (SELF_EXEMPT_FILES.has(relPath)) {
+    return PRIVATE_REPO_INFRA_RE.test(content) ? [`${relPath}: private ops/infra reference`] : []
+  }
   const findings = []
   const lines = String(content || '').split('\n')
 
@@ -109,14 +111,14 @@ export function inspectPublicBoundaryText(relPath, content) {
 
     const infraMatch = line.match(PRIVATE_REPO_INFRA_RE)
     if (infraMatch) {
-      findings.push(`${loc}: private ops/infra reference (${infraMatch[0]})`)
+      findings.push(`${loc}: private ops/infra reference`)
     }
 
     HOME_PATH_RE.lastIndex = 0
     for (const match of line.matchAll(HOME_PATH_RE)) {
       const user = match[1].toLowerCase()
       if (!SYNTHETIC_HOME_USERS.has(user)) {
-        findings.push(`${loc}: operator home path (${match[0]})`)
+        findings.push(`${loc}: operator home path`)
       }
     }
 
@@ -126,12 +128,12 @@ export function inspectPublicBoundaryText(relPath, content) {
 
     const kcMatch = line.match(KEYCHAIN_SERVICE_RE)
     if (kcMatch) {
-      findings.push(`${loc}: production Keychain service name (${kcMatch[0]})`)
+      findings.push(`${loc}: production Keychain service name`)
     }
 
     const costMatch = line.match(COMMERCIAL_COST_RE)
     if (costMatch && !(relPath === '.gitignore' && costMatch[0] === '.agent-reports/')) {
-      findings.push(`${loc}: commercial margin / upstream cost / internal report path (${costMatch[0]})`)
+      findings.push(`${loc}: commercial margin / upstream cost / internal report path`)
     }
   }
 
@@ -148,28 +150,40 @@ export function checkRepoPublicBoundary({ root = process.cwd(), staged = false }
   const files = filesRaw.split('\0').filter(Boolean)
 
   for (const relPath of files) {
-    if (SELF_EXEMPT_FILES.has(relPath)) continue
     findings.push(...inspectPublicBoundaryPath(relPath))
     let raw
     if (staged) {
       try {
         raw = execFileSync('git', ['--no-optional-locks', 'cat-file', 'blob', `:${relPath}`], {
           cwd: repoRoot,
-          maxBuffer: 32 * 1024 * 1024,
-          env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+          maxBuffer: 128 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'ignore'],
         })
       } catch {
+        // Child process errors may include the buffered contents of the staged file.
+        findings.push('Cannot inspect staged content. Check index entries and the 128 MiB scan limit.')
         continue
       }
     } else {
       const fullPath = resolve(repoRoot, relPath)
       if (!existsSync(fullPath)) continue
       const st = lstatSync(fullPath)
-      if (st.isSymbolicLink() || !st.isFile() || st.size > 4 * 1024 * 1024) continue
+      if (st.isSymbolicLink() || !st.isFile()) continue
       raw = readFileSync(fullPath)
     }
 
-    if (raw.subarray(0, 4096).includes(0)) continue
+    if (raw.includes(0)) {
+      // Debug paths can follow arbitrary bytes, including another printable string.
+      const bytes = raw.toString('latin1')
+      if (/(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\x00-\x1f]+[\\/]/i.test(bytes)) {
+        findings.push(`${relPath}: embedded home path in binary`)
+      }
+      if (PRIVATE_REPO_INFRA_RE.test(bytes)) {
+        findings.push(`${relPath}: private ops/infra reference in binary`)
+      }
+      // Preserve text checks for files with a NUL only after the original detection window.
+      if (raw.subarray(0, 4096).includes(0)) continue
+    }
     findings.push(...inspectPublicBoundaryText(relPath, raw.toString('utf8')))
   }
 

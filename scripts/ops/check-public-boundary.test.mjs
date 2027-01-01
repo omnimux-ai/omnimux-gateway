@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -32,7 +32,7 @@ test('staged mode scans staged index entries', () => {
   try {
     execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' })
     const bad = join(dir, 'sample.txt')
-    writeFileSync(bad, 'Backup: /Volumes/nas/cold/backups/agent/\n')
+    writeFileSync(bad, ['', 'Volumes', 'nas', 'cold', 'backups', 'agent', ''].join('/'))
     execFileSync('git', ['add', 'sample.txt'], { cwd: dir, stdio: 'ignore' })
     const res = checkRepoPublicBoundary({ root: dir, staged: true })
     assert.equal(res.ok, false)
@@ -88,6 +88,67 @@ test('staged mode blocks forbidden filenames even when contents are empty', () =
     assert.equal(res.ok, false)
     assert.ok(res.findings.some((f) => f.includes('AGENTS.local.md')))
     assert.ok(res.findings.some((f) => f.includes('.env')))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('scans large binary paths and guard sources in the index and working tree without echoing matches', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gw-artifacts-'))
+  try {
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' })
+    const home = ['', 'Users', 'operator42', 'project', 'main.go'].join('/')
+    const repo = ['omnimux', 'ops'].join('-')
+    const guard = 'scripts/ops/check-pr-body.mjs'
+    mkdirSync(join(dir, 'scripts/ops'), { recursive: true })
+    writeFileSync(join(dir, guard), repo)
+    writeFileSync(join(dir, 'app'), Buffer.concat([Buffer.alloc(5 * 1024 * 1024), Buffer.from(home)]))
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    for (const staged of [false, true]) {
+      const { findings } = checkRepoPublicBoundary({ root: dir, staged })
+      assert.ok(findings.some(f => f.startsWith('app:')))
+      assert.ok(findings.some(f => f.startsWith(guard)))
+      assert.ok(findings.every(f => !f.includes(home) && !f.includes(repo)))
+    }
+    writeFileSync(join(dir, guard), '')
+    const windowsHome = ['C:', 'Users', 'Sample Operator', 'main.go'].join('\\')
+    writeFileSync(join(dir, 'app'), '\0' + windowsHome)
+    const windows = checkRepoPublicBoundary({ root: dir })
+    assert.ok(windows.findings.some(f => f.includes('embedded home path') && !f.includes(windowsHome)))
+    const margin = '30% approved ' + 'margin'
+    const service = ['omnimux', 'production', 'sample_service'].join('/')
+    writeFileSync(join(dir, 'app'), ' '.repeat(5 * 1024 * 1024) + margin + '\n' + service + '\0')
+    const late = checkRepoPublicBoundary({ root: dir })
+    assert.ok(late.findings.some(f => f.includes('commercial margin')))
+    assert.ok(late.findings.some(f => f.includes('Keychain')))
+    assert.ok(late.findings.every(f => !f.includes(margin) && !f.includes(service)))
+    writeFileSync(join(dir, 'app'), Buffer.from([0, 1, 2]))
+    assert.equal(checkRepoPublicBoundary({ root: dir }).ok, true)
+    assert.equal(checkRepoPublicBoundary({ root: dir, staged: true }).ok, false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('release, container and desktop Go builds strip local paths', () => {
+  for (const file of ['Dockerfile', 'Dockerfile.dev', 'electron/build.sh', '.github/workflows/release.yml',
+    '.github/workflows/electron-build.yml', 'services/inspiration/Makefile']) {
+    const source = readFileSync(new URL('../../' + file, import.meta.url), 'utf8')
+    const commands = source.split('\n').filter(line => !line.trimStart().startsWith('#') && /\bgo\s+build\s/.test(line))
+    assert.ok(commands.length, file)
+    for (const command of commands) assert.match(command, /\bgo\s+build\s+.*?-trimpath(?:\s|$)/, file)
+  }
+})
+
+test('unreadable staged content blocks publication without child process diagnostics', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gw-index-'))
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+    git('init', '--object-format=sha1')
+    git('update-index', '--add', '--cacheinfo', '100644,' + '1'.repeat(40) + ',sample')
+    const result = checkRepoPublicBoundary({ root: dir, staged: true })
+    assert.equal(result.ok, false)
+    assert.deepEqual(result.findings, ['Cannot inspect staged content. Check index entries and the 128 MiB scan limit.'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

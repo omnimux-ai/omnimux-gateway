@@ -29,7 +29,7 @@ COPY --from=builder /build/web/dist ./web/dist
 # fork: the compiler cache is a BuildKit mount, never part of the final image.
 RUN --mount=type=cache,id=omnimux-go-build-linux-amd64-v1,target=/root/.cache/go-build,sharing=locked \
     printf 'OMNIMUX_GO_CACHE_BEFORE files=%s kib=%s\n' "$(find /root/.cache/go-build -type f | grep -E '/[0-9a-f]{2}/[0-9a-f]{64}-[ad]$' | wc -l)" "$(du -sk /root/.cache/go-build | cut -f1)" \
-    && if go build -x -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api 2>/tmp/omnimux-go-build.trace; then \
+    && if go build -trimpath -x -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api 2>/tmp/omnimux-go-build.trace; then \
         awk 'index($0, "/pkg/tool/linux_amd64/compile ") {compile++} index($0, "/pkg/tool/linux_amd64/link ") {link++} END {printf "OMNIMUX_GO_TOOL_ACTIONS compile=%d link=%d\n", compile, link}' /tmp/omnimux-go-build.trace; \
     else build_status=$?; tail -n 80 /tmp/omnimux-go-build.trace; exit "$build_status"; fi \
     && rm /tmp/omnimux-go-build.trace \
