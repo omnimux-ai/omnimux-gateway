@@ -668,6 +668,11 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			} else if IsImageEditRequest(info) {
 				normalizeImageEditBody(bodyMap)
 			}
+			if geminiImageNeedsPixelSize(info) {
+				if err := rewriteGeminiImagePixelSize(bodyMap); err != nil {
+					return nil, err
+				}
+			}
 			if newBody, err := common.Marshal(bodyMap); err == nil {
 				return bytes.NewReader(newBody), nil
 			}
