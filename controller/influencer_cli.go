@@ -60,6 +60,8 @@ func RegisterInfluencerCLIRoutes(group *gin.RouterGroup) {
 	group.GET("/recreations/:task_id", read, GetInfluencerRecreateAnalysis)
 	group.GET("/tasks", read, GetInfluencerCLITasks)
 	group.GET("/tasks/:task_id", read, GetInfluencerCLITask)
+	group.GET("/tasks/:task_id/caption", read, GetInfluencerWorkCaption)
+	group.POST("/tasks/:task_id/caption", write, middleware.UserCriticalRateLimit("influencer_work_caption"), PostInfluencerWorkCaption)
 	group.GET("/tasks/:task_id/artifacts", read, GetInfluencerCLIArtifacts)
 	group.GET("/requests/:request_id", read, GetInfluencerCLIRequest)
 	group.POST("/files/status", read, middleware.GlobalWebRateLimit(nil), PostInfluencerCLIFilesStatus)
@@ -313,6 +315,28 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		writeInfluencerFundingError(c, apiErr)
 		return false
 	}
+	requestSurface := c.GetString("influencer_request_surface")
+	videoURL, _ := meta["video_url"].(string)
+	var templateID string
+	if action == ActionInfluencerMotion && requestSurface == influencerExploreSurfaceApp {
+		// Persist a verified catalog match or a confirmed absence at acceptance.
+		task.PrivateData.WorkCaptionSource = &model.InfluencerWorkCaptionSource{}
+		if videoURL != "" {
+			lookupCtx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+			match, lookupErr := findInfluencerExploreAppCaptionVideoMatch(lookupCtx, videoURL)
+			cancel()
+			if lookupErr != nil {
+				// A later eligibility check can retry the exact lookup after an outage.
+				task.PrivateData.WorkCaptionSource = nil
+				common.SysError("failed to look up creation reference template")
+			} else if match != nil && !match.Ambiguous {
+				templateID = match.Item.ID
+				task.PrivateData.WorkCaptionSource = &model.InfluencerWorkCaptionSource{
+					TemplateID: templateID, VideoRef: match.VideoRef,
+				}
+			}
+		}
+	}
 	task, replay, err := model.CommitInfluencerGenerationRequest(c.Request.Context(), task, requestID, payloadHash, c.GetInt("access_token_id"), influencerCLIWriteScope)
 	if err != nil {
 		writeInfluencerCLIRequestError(c, err)
@@ -327,15 +351,13 @@ func acceptInfluencerCLIRequest(c *gin.Context, requestID, payloadHash, group, p
 		if action == ActionInfluencerMotion {
 			recordInfluencerMotionVideoReferences(c.Request.Context(), task.UserId, meta)
 			recTraceID, _ := meta["rec_trace_id"].(string)
-			videoURL, _ := meta["video_url"].(string)
-			templateID := ""
-			if videoURL != "" {
-				if matched, ok, lErr := lookupInfluencerExploreVideoReference(c.Request.Context(), videoURL); lErr == nil && ok {
+			if templateID == "" && videoURL != "" {
+				if matched, ok, lookupErr := lookupInfluencerExploreVideoReference(c.Request.Context(), videoURL); lookupErr == nil && ok {
 					templateID = matched.ID
 				}
 			}
 			if recTraceID != "" || templateID != "" {
-				recordInfluencerRemakeSubmitAttribution(c.Request.Context(), task.UserId, recTraceID, templateID, task.TaskID, c.GetString("influencer_request_surface"))
+				recordInfluencerRemakeSubmitAttribution(c.Request.Context(), task.UserId, recTraceID, templateID, task.TaskID, requestSurface)
 			}
 			sourceImportID, _ := meta["source_import_id"].(string)
 			if sourceImportID == "" && templateID == "" && !isTelemetryOptOutHeader(c.GetHeader("X-Telemetry-Opt-Out")) {

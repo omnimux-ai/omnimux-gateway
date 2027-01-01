@@ -125,7 +125,9 @@ func (m Properties) Value() (driver.Value, error) {
 }
 
 type TaskPrivateData struct {
-	GenerationQueue *GenerationQueueRequest `json:"generation_queue,omitempty"`
+	WorkCaption       *InfluencerWorkCaption       `json:"work_caption,omitempty"`
+	WorkCaptionSource *InfluencerWorkCaptionSource `json:"work_caption_source,omitempty"`
+	GenerationQueue   *GenerationQueueRequest      `json:"generation_queue,omitempty"`
 	// ObjectSwapPreparation survives queue handoff; a recorded understanding
 	// request must never be repeated merely because its worker was interrupted.
 	ObjectSwapPreparation *GenerationObjectSwapPreparation `json:"object_swap_preparation,omitempty"`
@@ -526,7 +528,7 @@ func (p *TaskPrivateData) Scan(val any) error {
 }
 
 func (p TaskPrivateData) Value() (driver.Value, error) {
-	if p.GenerationQueue == nil && p.ObjectSwapPreparation == nil && p.MotionPreparation == nil && p.RecreatePreparation == nil && p.GenerationRouting == nil && p.ImageInputs == nil && p.GenerationAcceptedResult == nil && !p.GenerationReservationUnlogged && p.GenerationConsumptionLogState == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" && len(p.ResultURLs) == 0 &&
+	if p.WorkCaption == nil && p.WorkCaptionSource == nil && p.GenerationQueue == nil && p.ObjectSwapPreparation == nil && p.MotionPreparation == nil && p.RecreatePreparation == nil && p.GenerationRouting == nil && p.ImageInputs == nil && p.GenerationAcceptedResult == nil && !p.GenerationReservationUnlogged && p.GenerationConsumptionLogState == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" && len(p.ResultURLs) == 0 &&
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 && p.SubscriptionWalletConsumed == 0 &&
 		p.SubscriptionAllowanceEpoch == 0 && p.SubscriptionAllowanceAllocated == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&

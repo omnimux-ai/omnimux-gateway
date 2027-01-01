@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/modelcontracts"
+	"github.com/QuantumNous/new-api/pkg/storage"
 	"github.com/QuantumNous/new-api/relay"
 	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -442,6 +443,80 @@ func TestInfluencerVideoPrivateControlPlaneAndFallback(t *testing.T) {
 	var motionBody map[string]any
 	require.NoError(t, common.Unmarshal(motionTask.PrivateData.GenerationQueue.Body, &motionBody))
 	assert.Equal(t, service.InfluencerVideoModelSeedance26, motionBody["model"])
+
+	t.Run("app work pins the unique official caption source", func(t *testing.T) {
+		const surface = influencerExploreSurfaceApp
+		const original = "跟着跳一遍。"
+		const publicRef = "https://8.8.8.8/already-published-video.mp4"
+		const relativeRef = "/api/influencer/explore/media/app/a987654321abcdef.mp4"
+		const firstID = "approved-template-one"
+		const secondID = "approved-template-two"
+		driver := storage.GetStorageDriver()
+		key := influencerExploreManifestKey(surface)
+		defer func() {
+			require.NoError(t, driver.Delete(t.Context(), key))
+			invalidateInfluencerExploreCache(surface)
+		}()
+		require.NoError(t, model.DB.AutoMigrate(&model.InfluencerExploreOriginalCaption{}))
+		saveCatalog := func(items ...InfluencerExploreItem) {
+			t.Helper()
+			raw, err := common.Marshal(InfluencerExploreSnapshot{Version: 1, Surface: surface, Presets: items})
+			require.NoError(t, err)
+			_, err = driver.Upload(t.Context(), key, raw, "application/json")
+			require.NoError(t, err)
+			invalidateInfluencerExploreCache(surface)
+		}
+		submit := func(requestID, reference string) model.Task {
+			t.Helper()
+			w, response := influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{
+				"request_id": requestID, "surface": "app", "mode": "motion", "resolution": "720p",
+				"image_urls": []string{subjectURL}, "video_url": reference,
+			})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var task model.Task
+			require.NoError(t, model.DB.Where("task_id = ?", response["data"].(map[string]any)["task_id"]).First(&task).Error)
+			return task
+		}
+		first := InfluencerExploreItem{ID: firstID, VideoURL: publicRef}
+		second := InfluencerExploreItem{ID: secondID, VideoURL: relativeRef}
+		saveCatalog(first, second)
+		task := submit("caption-lock-https", publicRef)
+		require.Equal(t, &model.InfluencerWorkCaptionSource{TemplateID: firstID, VideoRef: publicRef}, task.PrivateData.WorkCaptionSource)
+
+		storageRef := driver.GetPublicURL(influencerExploreMediaKey(surface, "a987654321abcdef.mp4"))
+		taskRelative := submit("caption-lock-relative", storageRef)
+		require.Equal(t, &model.InfluencerWorkCaptionSource{TemplateID: secondID, VideoRef: relativeRef}, taskRelative.PrivateData.WorkCaptionSource)
+
+		assetTask := submit("caption-lock-own-upload", "https://8.8.8.8/my-video.mp4")
+		require.Equal(t, &model.InfluencerWorkCaptionSource{}, assetTask.PrivateData.WorkCaptionSource)
+
+		alias := InfluencerExploreItem{ID: "another-template", VideoURL: publicRef}
+		saveCatalog(first, alias)
+		ambiguousTask := submit("caption-lock-ambiguous", publicRef)
+		require.Equal(t, &model.InfluencerWorkCaptionSource{}, ambiguousTask.PrivateData.WorkCaptionSource)
+
+		require.NoError(t, driver.Delete(t.Context(), key))
+		invalidateInfluencerExploreCache(surface)
+		unresolvedTask := submit("caption-lock-outage", publicRef)
+		require.Nil(t, unresolvedTask.PrivateData.WorkCaptionSource)
+
+		inserted, err := model.InsertInfluencerExploreOriginalCaption(t.Context(), model.InfluencerExploreOriginalCaption{
+			Surface: surface, TemplateID: firstID, VideoRef: publicRef, SourcePlatform: "douyin", SourcePostID: "7000000000000000001", Caption: original,
+		})
+		require.NoError(t, err)
+		require.True(t, inserted)
+		saveCatalog(first)
+		unresolvedTask.Status = model.TaskStatusSuccess
+		pendingOriginal, err := loadInfluencerWorkCaptionOriginal(t.Context(), &unresolvedTask)
+		require.NoError(t, err)
+		assert.Equal(t, original, pendingOriginal, "an outage may be retried after the catalog recovers")
+
+		saveCatalog(alias)
+		task.Status = model.TaskStatusSuccess
+		pinnedOriginal, err := loadInfluencerWorkCaptionOriginal(t.Context(), &task)
+		require.NoError(t, err)
+		assert.Equal(t, original, pinnedOriginal, "changing the catalog cannot change the accepted work source")
+	})
 
 	// Recreate 480p prefers inf-seedance-2-5-480p-recreate (even without reference_videos slot).
 	rec, resp = influencerCLIAPIRequest(t, engine, http.MethodPost, "/videos", gin.H{

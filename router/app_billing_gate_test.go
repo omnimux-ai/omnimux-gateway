@@ -76,6 +76,8 @@ var appRouteBillingCatalog = map[string]appRouteBillingRule{
 	"POST /api/influencer/v1/referral/bind":           {kind: appBillingExempt, reason: "non-billed referral code binding"},
 
 	// Free / rate-limited analysis, preferences, favorites, and telemetry writes.
+	"GET /api/influencer/v1/tasks/:task_id/caption":           {kind: appBillingExempt, reason: "owned work caption availability lookup"},
+	"POST /api/influencer/v1/tasks/:task_id/caption":          {kind: appBillingExempt, reason: "rate-limited work caption rewrite without quota charge"},
 	"POST /api/influencer/v1/videos/inspect":                  {kind: appBillingExempt, reason: "free local media metadata inspection"},
 	"POST /api/influencer/v1/link-imports":                    {kind: appBillingExempt, reason: "rate-limited link import telemetry without direct charge"},
 	"POST /api/influencer/v1/recreations/analyze":             {kind: appBillingExempt, reason: "rate-limited planner analysis without quota charge"},

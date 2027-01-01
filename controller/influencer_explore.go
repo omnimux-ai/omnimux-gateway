@@ -744,55 +744,74 @@ func isInfluencerExploreVideoReference(ctx context.Context, raw string) (bool, e
 	return ok, err
 }
 
+type influencerExploreVideoMatch struct {
+	Item      InfluencerExploreItem
+	Surface   string
+	VideoRef  string
+	Ambiguous bool
+}
+
 func lookupInfluencerExploreVideoReference(ctx context.Context, raw string) (InfluencerExploreItem, bool, error) {
+	match, err := findInfluencerExploreVideoMatch(ctx, raw)
+	if err != nil || match == nil {
+		return InfluencerExploreItem{}, false, err
+	}
+	return match.Item, true, nil
+}
+
+func findInfluencerExploreVideoMatch(ctx context.Context, raw string) (*influencerExploreVideoMatch, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.RawQuery != "" || parsed.RawPath != "" || parsed.User != nil || parsed.Fragment != "" {
-		return InfluencerExploreItem{}, false, nil
+		return nil, nil
 	}
 	if matches := influencerExploreCatalogVideoPath.FindStringSubmatch(parsed.Path); len(matches) == 3 {
 		surface, filename := matches[1], matches[2]
 		driver := storage.GetStorageDriver()
 		if driver == nil || !driver.IsR2() {
-			return InfluencerExploreItem{}, false, nil
+			return nil, nil
 		}
 		key := influencerExploreMediaKey(surface, filename)
 		if driver.GetPublicURL(key) != raw {
-			return InfluencerExploreItem{}, false, nil
+			return nil, nil
 		}
 		snapshot, _, err := loadInfluencerExploreSnapshot(ctx, driver, surface)
 		if err != nil {
-			return InfluencerExploreItem{}, false, err
+			return nil, err
 		}
 		relativeRef := influencerExploreMediaPrefix + surface + "/" + filename
-		for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
-			for _, item := range shelf {
-				if item.VideoURL == raw || item.VideoURL == relativeRef {
-					return item, true, nil
-				}
-			}
-		}
-		return InfluencerExploreItem{}, false, nil
+		return matchInfluencerExploreVideoInSnapshot(snapshot, raw, relativeRef), nil
 	}
 	if parsed.Host == "files.omnimux.ai" && influencerBuiltinVideoPath.MatchString(parsed.Path) {
 		var snapshot InfluencerExploreSnapshot
 		if driver := storage.GetStorageDriver(); driver != nil && driver.IsR2() {
 			loaded, _, err := loadInfluencerExploreSnapshot(ctx, driver, influencerExploreSurfaceWeb)
 			if err != nil {
-				return InfluencerExploreItem{}, false, err
+				return nil, err
 			}
 			snapshot = loaded
 		} else {
 			snapshot = builtinWebExploreSnapshot()
 		}
-		for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
-			for _, item := range shelf {
-				if item.VideoURL == raw {
-					return item, true, nil
-				}
+		return matchInfluencerExploreVideoInSnapshot(snapshot, raw, raw), nil
+	}
+	return nil, nil
+}
+
+func matchInfluencerExploreVideoInSnapshot(snapshot InfluencerExploreSnapshot, raw, videoRef string) *influencerExploreVideoMatch {
+	var match *influencerExploreVideoMatch
+	for _, shelf := range [][]InfluencerExploreItem{snapshot.Presets, snapshot.Community} {
+		for _, item := range shelf {
+			if item.VideoURL != raw && item.VideoURL != videoRef {
+				continue
 			}
+			if match != nil {
+				match.Ambiguous = true
+				return match
+			}
+			match = &influencerExploreVideoMatch{Item: item, Surface: snapshot.Surface, VideoRef: videoRef}
 		}
 	}
-	return InfluencerExploreItem{}, false, nil
+	return match
 }
 
 func influencerExploreTrustedDurationSec(item InfluencerExploreItem) int {

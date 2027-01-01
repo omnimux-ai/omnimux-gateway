@@ -879,6 +879,8 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 		platformName   = "direct"
 		rawTitle       = ""
 		rawDescription = ""
+		sourceCaption  = ""
+		sourcePostID   = ""
 		mediaURL       = in.extractedURL
 		coverFallback  = ""
 		decodeKey      uint64
@@ -908,6 +910,17 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 		platformName = strings.ToLower(strings.TrimSpace(resolved.Platform))
 		rawTitle = strings.TrimSpace(resolved.Title)
 		rawDescription = strings.TrimSpace(resolved.Description)
+		if in.surface == influencerExploreSurfaceApp && isInfluencerExploreCaptionPlatform(platformName) {
+			sourceCaption = buildInfluencerExploreSourceCaption(rawTitle, rawDescription)
+			if sourceCaption != "" {
+				target, urlErr := research.ParseTargetURL(resolved.URL)
+				if urlErr != nil || target.IsShort || target.Platform != platformName ||
+					target.VideoID == "" || target.VideoID != strings.TrimSpace(resolved.ID) {
+					return explorePublishOutcome{status: http.StatusBadGateway, errCode: "resolve_failed", errMessage: "无法确认原帖来源，请稍后重试", platform: platformName}
+				}
+				sourcePostID = target.VideoID
+			}
+		}
 		coverFallback = strings.TrimSpace(resolved.CoverUpstreamURL)
 		if resolvedURLKey := normalizePublishSourceURLKey(resolved.URL, false); resolvedURLKey != "" {
 			sourceURLKeys = append(sourceURLKeys, resolvedURLKey)
@@ -1231,6 +1244,27 @@ func executeExplorePublishPipeline(ctx context.Context, in explorePublishPipelin
 		surfaceMu.Unlock()
 		common.SysError("publish-link upload cover failed: " + err.Error())
 		return explorePublishOutcome{status: http.StatusInternalServerError, errCode: "storage_failed", errMessage: "模板封面上传失败，请稍后重试", platform: platformName}
+	}
+
+	// A retry may encounter an original already saved for this exact post and media.
+	if sourceCaption != "" {
+		status, err := writeInfluencerExploreOriginalCaption(ctx, model.InfluencerExploreOriginalCaption{
+			Surface:        in.surface,
+			TemplateID:     newItem.ID,
+			VideoRef:       influencerExploreMediaPrefix + in.surface + "/" + videoFilename,
+			SourcePlatform: platformName,
+			SourcePostID:   sourcePostID,
+			Caption:        sourceCaption,
+		}, influencerExploreCaptionWriteOptions{keepFirstPostText: true})
+		if err != nil {
+			surfaceMu.Unlock()
+			common.SysError("publish-link failed to store original caption")
+			return explorePublishOutcome{status: http.StatusServiceUnavailable, errCode: "storage_failed", errMessage: "保存原文失败，请稍后重试", platform: platformName}
+		}
+		if status == "conflict" {
+			surfaceMu.Unlock()
+			return explorePublishOutcome{status: http.StatusConflict, errCode: "caption_conflict", errMessage: "该模板已有关联的原文，请核对后再发布", platform: platformName}
+		}
 	}
 
 	// Persist dedupe index before manifest so index entries stay fail-closed and self-heal
