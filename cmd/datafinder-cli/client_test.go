@@ -308,6 +308,18 @@ func TestScopeAndDateGuardsRejectBeforeRequest(t *testing.T) {
 			wantCode: errCodeInvalidArgument,
 		},
 		{
+			name:     "plain http remote host",
+			env:      withEnv(testEnv(server.server.URL), envAPIHost, "http://example.com"),
+			args:     []string{"dashboards"},
+			wantCode: errCodeInvalidConfig,
+		},
+		{
+			name:     "api host with path",
+			env:      withEnv(testEnv(server.server.URL), envAPIHost, "https://example.com/datafinder"),
+			args:     []string{"dashboards"},
+			wantCode: errCodeInvalidConfig,
+		},
+		{
 			name:     "31 day window is accepted",
 			env:      testEnv(server.server.URL),
 			args:     []string{"event", "--name", "app_launch", "--start", "2026-01-01", "--end", "2026-01-31"},

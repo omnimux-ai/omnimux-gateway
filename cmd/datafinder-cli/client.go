@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -175,6 +176,10 @@ func parseAPIHost(raw string) (string, error) {
 	}
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
 		return "", newCLIError(errCodeInvalidConfig, "%s must be an origin without path, query, or credentials", envAPIHost)
+	}
+	host := parsed.Hostname()
+	if parsed.Scheme == "http" && host != "localhost" && !(net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()) {
+		return "", newCLIError(errCodeInvalidConfig, "%s must use https except for loopback hosts", envAPIHost)
 	}
 	return parsed.Scheme + "://" + parsed.Host, nil
 }

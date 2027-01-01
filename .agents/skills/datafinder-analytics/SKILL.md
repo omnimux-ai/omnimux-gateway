@@ -45,7 +45,7 @@ description: >-
    go run ./cmd/datafinder-cli report --id <report_id> [--count 30]
    ```
    看板输出为 `{"dashboards":[{"id":"<字符串ID>","name":"..."}]}`；用返回的字符串 `id` 继续查报表。看板/报表 ID 是 16–20 位大整数，始终按完整数字字符串传递，不要转成浮点数。
-3. **需要临时分析时**（`event` / `funnel` / `retention` 都调用只读 `POST /openapi/v1/analysis`）：
+3. **需要临时分析时**（`event` / `funnel` / `retention` 都调用只读 `POST /datafinder/openapi/v1/analysis`，`/datafinder` 为官方 context-path）：
    ```bash
    go run ./cmd/datafinder-cli event --name <event_name> --indicator pv \
      --start 2026-01-01 --end 2026-01-07 [--granularity day|hour] [--group <prop>] [--group-type event_param|common_param|profile]
@@ -56,7 +56,7 @@ description: >-
    ```
    - `--indicator pv` 对应事件总次数（`events`），`uv` 对应总人数（`event_users`）。
    - `--group-type` 默认 `event_param`；公共属性（如 `os_name`、`app_version`）用 `common_param`；用户属性用 `profile`。
-   - 漏斗 `--steps` 需要 2..10 个事件；`funnel` / `retention` 的 `--group` 走公共属性分组。
+   - 漏斗 `--steps` 需要 2..10 个事件；`funnel` 的 `--group <prop>` 写入 `profile_groups_v2` 且 `property_type` 固定为 `profile`；`retention` 没有 `--group` 参数。
 
 ## 先预检再发真实请求
 
