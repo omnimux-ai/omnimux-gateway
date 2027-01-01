@@ -12,6 +12,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PRIVATE_REPO_INFRA_RE } from './check-public-boundary.mjs'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
 
 export const REQUIRED_HEADINGS = [
@@ -41,8 +42,6 @@ const HOST_USER_PREFIX = ['', 'Users', ''].join('/')
 const EXTRA_PR_SUPPLIER_TERMS = ['tikhub', 'geelark', 'zernio', 'tokens-flow', 'muse2api', 'social-data-tikhub']
 const ALL_PR_SUPPLIER_TERMS = [...new Set([...SUPPLIER_TERMS, ...EXTRA_PR_SUPPLIER_TERMS])]
 const SUPPLIER_MATCHER = new RegExp(`\\b(?:${ALL_PR_SUPPLIER_TERMS.join('|')})\\b`, 'i')
-const PRIVATE_OPS_INFRA_RE =
-  /omnimux-ops|railway-verify=[0-9a-f]{32,}|\/Volumes\/[^/\s]+\/[^/\s]+\/backups\//i
 const APPLE_SIGNING_RE =
   /Developer ID Application:\s*[^\n"']*?\([A-Z0-9]{10}\)|CSC_NAME\s*[:=]\s*['"][^$'"]+\([A-Z0-9]{10}\)/
 const KEYCHAIN_SERVICE_RE =
@@ -75,9 +74,8 @@ export function checkPublicBoundary(body) {
   if (supplierHit) {
     failures.push(`public-boundary violation: contains supplier term "${supplierHit[0]}"`)
   }
-  const infraHit = text.match(PRIVATE_OPS_INFRA_RE)
-  if (infraHit) {
-    failures.push(`public-boundary violation: contains private ops/infra reference "${infraHit[0]}"`)
+  if (PRIVATE_REPO_INFRA_RE.test(text)) {
+    failures.push(`public-boundary violation: contains private ops/infra reference`)
   }
   if (APPLE_SIGNING_RE.test(text)) {
     failures.push('public-boundary violation: contains hardcoded Apple signing identity / Team ID')

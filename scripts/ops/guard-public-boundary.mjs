@@ -190,8 +190,9 @@ function inspectPathInsideRepo(relPath) {
 }
 
 function inspectContentInsideRepo(relPath, content) {
-  if (!content || SELF_EXEMPT_FILES.has(relPath)) return []
+  if (!content) return []
   const findings = [...inspectPublicBoundaryText(relPath, content)]
+  if (SELF_EXEMPT_FILES.has(relPath)) return findings
   const lines = String(content).split('\n')
   const isTestLike = /(?:^|\/)(?:\.gitleaks\.toml|.*(?:_test\.go|\.test\.[jt]sx?|\.test\.mjs))$/i.test(relPath)
 
