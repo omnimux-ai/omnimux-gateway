@@ -324,7 +324,6 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/model_contract/:model": accessTokenAnyRule,
 	// fork: guest browsing — taxonomy and the preset list are anonymous reads
 	// (exempt table in the router test); only writes keep a rule.
-	"POST /api/influencer/presets":                                                                 accessTokenScopeRule("influencer_admin:write"),
 	"DELETE /api/influencer/presets/:id":                                                           accessTokenScopeRule("influencer_admin:write"),
 	"PUT /api/influencer/admin/explore/:surface":                                                   accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/publish-link":                                     accessTokenScopeRule("influencer_admin:write"),
@@ -507,6 +506,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 var (
 	permissionRouteRulesMu sync.RWMutex
 	permissionRouteRules   = map[string]accessTokenRouteRule{}
+	// permissionRoutePermissions keeps the Casbin permission guarding each
+	// declared route, for the restricted-admin gate in AdminAuth.
+	permissionRoutePermissions = map[string]authz.Permission{}
 )
 
 // DeclareAccessTokenPermissionRoute records that the Casbin permission guarding
@@ -524,6 +526,15 @@ func DeclareAccessTokenPermissionRoute(method, fullPath string, permission authz
 		panic(fmt.Sprintf("access token route %s is declared with %s and %s", key, existing.scope, rule.scope))
 	}
 	permissionRouteRules[key] = rule
+	permissionRoutePermissions[key] = permission
+}
+
+// RoutePermission returns the Casbin permission declared for "METHOD /full/path".
+func RoutePermission(method, fullPath string) (authz.Permission, bool) {
+	permissionRouteRulesMu.RLock()
+	defer permissionRouteRulesMu.RUnlock()
+	permission, ok := permissionRoutePermissions[method+" "+fullPath]
+	return permission, ok
 }
 
 // AccessTokenRouteRule returns the rule for "METHOD /full/path".

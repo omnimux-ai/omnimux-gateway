@@ -67,7 +67,9 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.HEAD("/reference-templates/:id/asset", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
 		apiRouter.GET("/reference-templates/:id/asset/:variant", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
 		apiRouter.HEAD("/reference-templates/:id/asset/:variant", middleware.GlobalWebRateLimit(nil), controller.GetReferenceTemplateAsset)
-		apiRouter.POST("/influencer/presets", middleware.AdminAuth(), middleware.CriticalRateLimit(), controller.PublishInfluencerPreset)
+		// fork: publishing a preset is an explicit influencer_preset:publish grant
+		// instead of the administrator baseline.
+		handlePermissionRoute(apiRouter.Group("", middleware.AdminAuth()), http.MethodPost, "/influencer/presets", authz.InfluencerPresetPublish, middleware.CriticalRateLimit(), controller.PublishInfluencerPreset)
 		apiRouter.DELETE("/influencer/presets/:id", middleware.AdminAuth(), middleware.CriticalRateLimit(), controller.DeleteInfluencerPreset)
 		// fork: influencer-explore-catalog — surface-isolated motion presets & community trends JSON catalog.
 		apiRouter.GET("/influencer/explore", middleware.GlobalWebRateLimit(nil), controller.GetInfluencerExplore)

@@ -23,6 +23,7 @@ func SetUserPermissions(userID int, permissions PermissionsMap) error {
 		return fmt.Errorf("authz enforcer is not initialized")
 	}
 
+	restricted := matrixRevokesAdminConsole(permissions)
 	for resource, actions := range permissions {
 		if !isKnownResource(resource) {
 			continue
@@ -30,7 +31,7 @@ func SetUserPermissions(userID int, permissions PermissionsMap) error {
 		if _, err := e.RemoveFilteredPolicy(0, UserSubject(userID), resource); err != nil {
 			return err
 		}
-		for _, policy := range userOverridePolicies(e, resource, actions) {
+		for _, policy := range userOverridePolicies(e, resource, actions, restricted) {
 			if _, err := e.AddPolicy(UserSubject(userID), policy.Resource, policy.Action, policy.Effect); err != nil {
 				return err
 			}
@@ -45,6 +46,7 @@ func SetUserPermissionsInTx(tx *gorm.DB, userID int, permissions PermissionsMap)
 		return fmt.Errorf("authz enforcer is not initialized")
 	}
 
+	restricted := matrixRevokesAdminConsole(permissions)
 	for resource, actions := range permissions {
 		if !isKnownResource(resource) {
 			continue
@@ -52,7 +54,7 @@ func SetUserPermissionsInTx(tx *gorm.DB, userID int, permissions PermissionsMap)
 		if err := tx.Where("ptype = ? AND v0 = ? AND v1 = ?", "p", UserSubject(userID), resource).Delete(&model.CasbinRule{}).Error; err != nil {
 			return err
 		}
-		policies := userOverridePolicies(e, resource, actions)
+		policies := userOverridePolicies(e, resource, actions, restricted)
 		if len(policies) == 0 {
 			continue
 		}
@@ -133,9 +135,22 @@ func ExplicitUserOverrides(userID int) PermissionsMap {
 	return result
 }
 
+// matrixRevokesAdminConsole reports whether a submitted permission matrix turns
+// full administrator console access off.
+func matrixRevokesAdminConsole(permissions PermissionsMap) bool {
+	actions, ok := permissions[ResourceAdminConsole]
+	if !ok {
+		return false
+	}
+	allowed, ok := actions[ActionFullAccess]
+	return ok && !allowed
+}
+
 // userOverridePolicies returns the override entries that differ from the managed
-// role baseline; entries matching the baseline are omitted.
-func userOverridePolicies(e *casbin.SyncedEnforcer, resource string, actions map[string]bool) []overridePolicy {
+// role baseline; entries matching the baseline are omitted. While a matrix
+// revokes full console access, every other resource is compared against the
+// empty restricted baseline so each granted permission is stored explicitly.
+func userOverridePolicies(e *casbin.SyncedEnforcer, resource string, actions map[string]bool, restricted bool) []overridePolicy {
 	overrides := make([]overridePolicy, 0, len(actions))
 	for _, action := range catalogActions(resource) {
 		desired, ok := actions[action.Action]
@@ -143,7 +158,11 @@ func userOverridePolicies(e *casbin.SyncedEnforcer, resource string, actions map
 			continue
 		}
 		permission := Permission{Resource: resource, Action: action.Action}
-		if desired == roleBaselineAllows(e, managedRoleKey, permission) {
+		baseline := roleBaselineAllows(e, managedRoleKey, permission)
+		if restricted && resource != ResourceAdminConsole {
+			baseline = false
+		}
+		if desired == baseline {
 			continue
 		}
 		effect := EffectDeny
