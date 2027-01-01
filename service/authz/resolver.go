@@ -26,12 +26,35 @@ func Can(userID int, systemRole int, permission Permission) bool {
 	if effect, ok := explicitSubjectEffect(e, UserSubject(userID), permission); ok {
 		return effect == EffectAllow
 	}
+	// fork: an administrator whose full console access is explicitly turned off
+	// loses the administrator baseline; only permissions explicitly granted to
+	// the account remain.
+	if adminConsoleRevoked(e, UserSubject(userID)) {
+		return false
+	}
 	for _, role := range roles {
 		if roleBaselineAllows(e, role, permission) {
 			return true
 		}
 	}
 	return false
+}
+
+// adminConsoleRevoked reports whether a per-user override explicitly turns off
+// full administrator console access.
+func adminConsoleRevoked(e *casbin.SyncedEnforcer, subject string) bool {
+	effect, ok := explicitSubjectEffect(e, subject, AdminConsoleFullAccess)
+	return ok && effect == EffectDeny
+}
+
+// FullAdminConsole reports whether the subject keeps the administrator console
+// baseline. A policy store that is not initialized keeps the administrator
+// baseline, matching the behavior before the policy engine is loaded.
+func FullAdminConsole(userID int, systemRole int) bool {
+	if !Ready() {
+		return true
+	}
+	return Can(userID, systemRole, AdminConsoleFullAccess)
 }
 
 // Capabilities returns the full resource/action matrix the subject is allowed.

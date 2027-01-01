@@ -66,6 +66,11 @@ func currentEnforcer() *casbin.SyncedEnforcer {
 	return enforcer
 }
 
+// Ready reports whether the authorization policy enforcer has been initialized.
+func Ready() bool {
+	return currentEnforcer() != nil
+}
+
 func ReloadPolicy() error {
 	enforcerMu.Lock()
 	defer enforcerMu.Unlock()

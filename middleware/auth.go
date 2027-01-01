@@ -92,11 +92,31 @@ func authHelper(c *gin.Context, minRole int) {
 	var auditWriter *auditResponseWriter
 	if minRole >= common.RoleAdminUser {
 		auditWriter = beginAdminAudit(c)
+		if !authorizeAdminConsoleRoute(c, user) {
+			finishAdminAudit(c, auditWriter)
+			return
+		}
 	}
 
 	c.Next()
 
 	finishAdminAudit(c, auditWriter)
+}
+
+// authorizeAdminConsoleRoute rejects an administrator whose full console access
+// is turned off on every admin route that does not declare a permission the
+// administrator still holds. Root accounts and deployments without an
+// initialized policy store keep the previous administrator behavior.
+func authorizeAdminConsoleRoute(c *gin.Context, user *model.UserBase) bool {
+	if authz.FullAdminConsole(user.Id, user.Role) {
+		return true
+	}
+	permission, ok := RoutePermission(c.Request.Method, c.FullPath())
+	if ok && authz.Can(user.Id, user.Role, permission) {
+		return true
+	}
+	abortWithWebMessage(c, http.StatusForbidden, "AUTH_INSUFFICIENT_PRIVILEGE", common.NewMessage("Unauthorized, insufficient privileges"))
+	return false
 }
 
 func TryUserAuth() func(c *gin.Context) {

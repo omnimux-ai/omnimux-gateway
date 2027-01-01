@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/task/sora"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
@@ -465,7 +466,8 @@ func getTaskForArtifactRequest(c *gin.Context, taskID string) (*model.Task, bool
 		}
 		return task, true, nil
 	}
-	if c.GetInt("token_id") == 0 && c.GetInt("role") >= common.RoleAdminUser && !middleware.IsDesktopEmbedSession(c) {
+	if c.GetInt("token_id") == 0 && c.GetInt("role") >= common.RoleAdminUser && !middleware.IsDesktopEmbedSession(c) &&
+		authz.FullAdminConsole(c.GetInt("id"), c.GetInt("role")) {
 		if !c.GetBool("use_access_token") {
 			return model.GetByOnlyTaskId(taskID)
 		}

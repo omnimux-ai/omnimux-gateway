@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,10 +28,10 @@ type InspirationPublishRequest = InspirationShareRequest
 // never the context role, so trusting the context alone reports every API-key
 // caller as an ordinary user — including the administrator who owns the key.
 func inspirationRequesterIsAdmin(c *gin.Context, userId int) bool {
-	if c.GetInt("role") >= common.RoleAdminUser {
-		return true
+	if c.GetInt("role") >= common.RoleAdminUser || model.IsAdmin(userId) {
+		return authz.FullAdminConsole(userId, common.RoleAdminUser)
 	}
-	return model.IsAdmin(userId)
+	return false
 }
 
 // InspirationPublish handles POST /api/inspiration/v1/publish

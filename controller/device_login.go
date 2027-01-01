@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -384,7 +385,7 @@ func ApproveDeviceLogin(c *gin.Context) {
 		return
 	}
 	requiresAdmin := slices.Equal(grant.Scopes, deviceLoginAdminScopes())
-	if requiresAdmin && c.GetInt("role") < common.RoleAdminUser {
+	if requiresAdmin && (c.GetInt("role") < common.RoleAdminUser || !authz.FullAdminConsole(c.GetInt("id"), c.GetInt("role"))) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_INSUFFICIENT_PRIVILEGE", "message": "admin privileges required"})
 		return
 	}
