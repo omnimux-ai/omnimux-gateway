@@ -1600,6 +1600,9 @@ func validateNanoBanana3ImageRequest(c *gin.Context, info *relaycommon.RelayInfo
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
+	if geminiImageNeedsPixelSize(info) && (params.Mode == nanoBanana3ModeUpscale || params.Mode == nanoBanana3ModeLayerDecomposition) {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-3 %s is not supported by this image channel", params.Mode), "invalid_request", http.StatusBadRequest)
+	}
 	if info != nil && info.TaskRelayInfo != nil {
 		if isImageEditRequestPath(c) {
 			info.Action = constant.TaskActionImageEdit
@@ -1725,6 +1728,11 @@ func buildNanoBanana3UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, m
 	}
 	if params.OutputFormat != "" {
 		payload["output_format"] = params.OutputFormat
+	}
+	if geminiImageNeedsPixelSize(info) {
+		if err := rewriteGeminiImagePixelSize(payload); err != nil {
+			return nil, err
+		}
 	}
 	return common.Marshal(payload)
 }
@@ -2184,6 +2192,9 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	}
 	if strings.TrimSpace(info.OriginModelName) == "" {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("model is required"), "invalid_request", http.StatusBadRequest)
+	}
+	if taskErr := validateGeminiPixelSizeImageRequest(c, info); taskErr != nil {
+		return taskErr
 	}
 	if IsNanoBanana3Model(info) {
 		return validateNanoBanana3ImageRequest(c, info, req)
