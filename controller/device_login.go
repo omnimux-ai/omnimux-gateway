@@ -385,9 +385,16 @@ func ApproveDeviceLogin(c *gin.Context) {
 		return
 	}
 	requiresAdmin := slices.Equal(grant.Scopes, deviceLoginAdminScopes())
-	if requiresAdmin && (c.GetInt("role") < common.RoleAdminUser || !authz.FullAdminConsole(c.GetInt("id"), c.GetInt("role"))) {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_INSUFFICIENT_PRIVILEGE", "message": "admin privileges required"})
-		return
+	if requiresAdmin {
+		// fork: the admin-scope grant carries influencer_admin:write for the app
+		// template publish flow, so a restricted administrator holding the
+		// template publish permission may approve it too. Route permissions still
+		// bound what the issued token can reach.
+		role, userID := c.GetInt("role"), c.GetInt("id")
+		if role < common.RoleAdminUser || (!authz.FullAdminConsole(userID, role) && !authz.Can(userID, role, authz.InfluencerPresetPublish)) {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_INSUFFICIENT_PRIVILEGE", "message": "admin privileges required"})
+			return
+		}
 	}
 	operation, err := deviceLoginOperation(deviceFlow, grant)
 	if err != nil {
@@ -598,7 +605,10 @@ func normalizeDeviceUserCode(raw string) string {
 }
 
 func deviceLoginVerificationURI(c *gin.Context) string {
-	base := strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/")
+	base := strings.TrimRight(strings.TrimSpace(system_setting.ConsoleAddress), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/")
+	}
 	if base == "" {
 		scheme := "https"
 		if c.Request.TLS == nil {

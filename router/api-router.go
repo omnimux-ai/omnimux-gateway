@@ -81,6 +81,10 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/influencer/v1/explore/search", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreSearch)
 		apiRouter.GET("/influencer/v1/explore/search/hot", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), controller.GetInfluencerExploreSearchHot)
 		apiRouter.POST("/influencer/v1/explore/search/queries", middleware.GlobalWebRateLimit(nil), middleware.DisableCache(), middleware.TryUserAuth(), anonymousRequestBodyLimit, controller.PostInfluencerExploreSearchQuery)
+		// fork: the app template publish flow is the restricted administrator's
+		// admin capability, matching the influencer_preset:publish grant.
+		middleware.DeclareRoutePermission(http.MethodPost, "/api/influencer/admin/explore/:surface/publish-link", authz.InfluencerPresetPublish)
+		middleware.DeclareRoutePermission(http.MethodGet, "/api/influencer/admin/explore/:surface/publish-link/jobs", authz.InfluencerPresetPublish)
 		influencerExploreAdmin := apiRouter.Group("/influencer/admin/explore")
 		influencerExploreAdmin.Use(middleware.AdminAuth(), middleware.InfluencerExploreAdminRateLimit())
 		{
