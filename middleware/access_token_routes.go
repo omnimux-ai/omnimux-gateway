@@ -324,13 +324,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/model_contract/:model": accessTokenAnyRule,
 	// fork: guest browsing — taxonomy and the preset list are anonymous reads
 	// (exempt table in the router test); only writes keep a rule. Publishing a
-	// preset accepts its explicit permission scope and the legacy management one.
+	// preset and the app template publish flow accept the explicit
+	// influencer_preset:publish scope and the legacy management one.
 	"POST /api/influencer/presets":                                                                 accessTokenAnyScopeRule("influencer_preset:publish", "influencer_admin:write"),
 	"DELETE /api/influencer/presets/:id":                                                           accessTokenScopeRule("influencer_admin:write"),
 	"PUT /api/influencer/admin/explore/:surface":                                                   accessTokenScopeRule("influencer_admin:write"),
 	"PUT /api/influencer/admin/explore/:surface/captions":                                          accessTokenScopeRule("influencer_admin:write"),
-	"POST /api/influencer/admin/explore/:surface/publish-link":                                     accessTokenScopeRule("influencer_admin:write"),
-	"GET /api/influencer/admin/explore/:surface/publish-link/jobs":                                 accessTokenScopeRule("influencer_admin:write"),
+	"POST /api/influencer/admin/explore/:surface/publish-link":                                     accessTokenAnyScopeRule("influencer_preset:publish", "influencer_admin:write"),
+	"GET /api/influencer/admin/explore/:surface/publish-link/jobs":                                 accessTokenAnyScopeRule("influencer_preset:publish", "influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/assets":                                           accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/assets/presign":                                   accessTokenScopeRule("influencer_admin:write"),
 	"GET /api/influencer/admin/explore/:surface/editorial":                                         accessTokenScopeRule("influencer_admin:write"),

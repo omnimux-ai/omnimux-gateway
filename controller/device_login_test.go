@@ -1567,3 +1567,28 @@ func TestDeviceLoginInfluencerAdminScopeProfile(t *testing.T) {
 		assert.Contains(t, tokenRec.Body.String(), `"code":"invalid_grant"`)
 	})
 }
+
+func TestDeviceLoginVerificationURIPrefersConsoleAddress(t *testing.T) {
+	setupDeviceLoginTestDB(t)
+	previousConsole, previousServer := system_setting.ConsoleAddress, system_setting.ServerAddress
+	t.Cleanup(func() {
+		system_setting.ConsoleAddress, system_setting.ServerAddress = previousConsole, previousServer
+	})
+	system_setting.ServerAddress = "https://api.example.test"
+	verificationComplete := func() string {
+		rec := deviceLoginJSON(t, http.MethodPost, "/device/code", map[string]string{"client_name": "starmiro"}, nil)
+		var body struct {
+			Data struct {
+				VerificationURIComplete string `json:"verification_uri_complete"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+		return body.Data.VerificationURIComplete
+	}
+
+	system_setting.ConsoleAddress = ""
+	assert.True(t, strings.HasPrefix(verificationComplete(), "https://api.example.test/cli/login?user_code="), "empty ConsoleAddress keeps ServerAddress")
+
+	system_setting.ConsoleAddress = "https://console.example.test/"
+	assert.True(t, strings.HasPrefix(verificationComplete(), "https://console.example.test/cli/login?user_code="), "the browser authorization page lives on the console origin")
+}

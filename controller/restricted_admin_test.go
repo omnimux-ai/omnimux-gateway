@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -99,4 +100,85 @@ func TestRestrictedAdminLosesRoleBasedPrivileges(t *testing.T) {
 		authz.ResourceInfluencerPreset: {authz.ActionPublish: false},
 	}))
 	assert.False(t, publishFlag())
+}
+
+func TestRestrictedAdminTemplatePublishDeviceGrant(t *testing.T) {
+	previousInterval := deviceLoginInterval
+	deviceLoginInterval = 0
+	t.Cleanup(func() { deviceLoginInterval = previousInterval })
+	previousMaster := common.IsMasterNode
+	common.IsMasterNode = true
+	t.Cleanup(func() { common.IsMasterNode = previousMaster })
+
+	approveAdminGrant := func(t *testing.T, publishGranted bool) (*httptest.ResponseRecorder, string) {
+		t.Helper()
+		user, identity := setupSecurityEnrollmentTest(t)
+		require.NoError(t, model.DB.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+		require.NoError(t, authz.Init(model.DB))
+		require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Update("role", common.RoleAdminUser).Error)
+		require.NoError(t, authz.SetUserPermissions(user.Id, authz.PermissionsMap{
+			authz.ResourceAdminConsole:     {authz.ActionFullAccess: false},
+			authz.ResourceInfluencerPreset: {authz.ActionPublish: publishGranted},
+		}))
+		t.Cleanup(func() { _ = authz.ClearUserPermissions(user.Id) })
+
+		codeRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/code", map[string]string{
+			"client_name":   "starmiro",
+			"scope_profile": "influencer_admin",
+		}, nil)
+		require.Equal(t, http.StatusOK, codeRec.Code)
+		var codeBody struct {
+			Data struct {
+				DeviceCode string `json:"device_code"`
+				UserCode   string `json:"user_code"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(codeRec.Body.Bytes(), &codeBody))
+
+		operation := deviceLoginTestOperation(t, codeBody.Data.UserCode)
+		proof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+			Method:  service.VerificationMethodSession,
+			Scope:   operation.Scope,
+			Context: operation.Context,
+		})
+		require.NoError(t, err)
+
+		approveRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/approve", map[string]string{
+			"user_code": codeBody.Data.UserCode,
+		}, func(c *gin.Context) {
+			c.Set("id", user.Id)
+			c.Set("role", common.RoleAdminUser)
+			c.Set("session_id", identity.SessionID)
+			c.Set("auth_version", identity.UserAuthVersion)
+			c.Set("session_version", identity.SessionVersion)
+			c.Request.Header.Set("X-Security-Proof", proof.ProofToken)
+		})
+		return approveRec, codeBody.Data.DeviceCode
+	}
+
+	approved, deviceCode := approveAdminGrant(t, true)
+	require.Equal(t, http.StatusOK, approved.Code, approved.Body.String())
+	assert.Contains(t, approved.Body.String(), `"approved":true`)
+
+	tokenRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/token", map[string]string{
+		"device_code": deviceCode,
+		"grant_type":  deviceLoginGrantType,
+	}, nil)
+	require.Equal(t, http.StatusOK, tokenRec.Code)
+	var tokenBody struct {
+		Success bool `json:"success"`
+		Data    struct {
+			AccessToken string `json:"access_token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(tokenRec.Body.Bytes(), &tokenBody))
+	require.True(t, tokenBody.Success, tokenRec.Body.String())
+	issued, err := model.FindUserAccessTokenByHash(model.AccessTokenFingerprint(tokenBody.Data.AccessToken))
+	require.NoError(t, err)
+	require.NotNil(t, issued)
+	assert.Contains(t, issued.GetScopes(), "influencer_admin:write")
+
+	denied, _ := approveAdminGrant(t, false)
+	assert.Equal(t, http.StatusForbidden, denied.Code)
+	assert.Contains(t, denied.Body.String(), "AUTH_INSUFFICIENT_PRIVILEGE")
 }
