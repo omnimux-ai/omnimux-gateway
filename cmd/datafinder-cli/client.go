@@ -210,8 +210,14 @@ func newDataFinderClient(getenv func(string) string, sc scope) (*dataFinderClien
 		projectID: sc.projectID,
 		appID:     sc.appID,
 		baseURL:   baseURL,
-		http:      &http.Client{Timeout: requestTimeout},
-		now:       time.Now,
+		http: &http.Client{
+			Timeout: requestTimeout,
+			// Never replay the signed Authorization header across redirects.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		now: time.Now,
 	}, nil
 }
 

@@ -232,23 +232,18 @@ func buildRetentionContent(firstEvent, returnEvent string, days int) dslContent 
 	}
 }
 
-func isEventName(value string) bool {
-	return identifierPattern.MatchString(value)
-}
-
-func isPropertyName(value string) bool {
+func isIdentifier(value string) bool {
 	return identifierPattern.MatchString(value)
 }
 
 func parseFunnelSteps(raw string) ([]string, error) {
-	parts := strings.Split(raw, ",")
-	steps := make([]string, 0, len(parts))
-	for _, part := range parts {
+	steps := make([]string, 0, 4)
+	for part := range strings.SplitSeq(raw, ",") {
 		step := strings.TrimSpace(part)
 		if step == "" {
 			return nil, newCLIError(errCodeInvalidArgument, "--steps must not contain empty event names")
 		}
-		if !isEventName(step) {
+		if !isIdentifier(step) {
 			return nil, newCLIError(errCodeInvalidArgument, "invalid event name %q in --steps", step)
 		}
 		steps = append(steps, step)

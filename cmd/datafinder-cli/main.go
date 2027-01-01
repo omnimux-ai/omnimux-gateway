@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -162,7 +163,7 @@ func runMeta(args []string, getenv func(string) string, stdout io.Writer) error 
 	if err != nil || help {
 		return err
 	}
-	if *kind != "events" && *kind != "user_profiles" && *kind != "params" {
+	if !slices.Contains([]string{"events", "user_profiles", "params"}, *kind) {
 		return newCLIError(errCodeInvalidArgument, "--kind must be one of events, user_profiles, params")
 	}
 	if *limit < 1 || *limit > 1000 {
@@ -351,7 +352,7 @@ func runEvent(args []string, getenv func(string) string, stdout io.Writer) error
 	if err != nil || help {
 		return err
 	}
-	if !isEventName(*name) {
+	if !isIdentifier(*name) {
 		return newCLIError(errCodeInvalidArgument, "--name must be a valid event name")
 	}
 	if *indicator != "pv" && *indicator != "uv" {
@@ -363,7 +364,7 @@ func runEvent(args []string, getenv func(string) string, stdout io.Writer) error
 	if *groupType != "event_param" && *groupType != "common_param" && *groupType != "profile" {
 		return newCLIError(errCodeInvalidArgument, "--group-type must be event_param, common_param, or profile")
 	}
-	if *group != "" && !isPropertyName(*group) {
+	if *group != "" && !isIdentifier(*group) {
 		return newCLIError(errCodeInvalidArgument, "--group must be a valid property name")
 	}
 	window, err := parseDateWindow(*start, *end)
@@ -401,7 +402,7 @@ func runFunnel(args []string, getenv func(string) string, stdout io.Writer) erro
 	if *windowDays < 1 || *windowDays > 365 {
 		return newCLIError(errCodeInvalidArgument, "--window-days must be between 1 and 365")
 	}
-	if *group != "" && !isPropertyName(*group) {
+	if *group != "" && !isIdentifier(*group) {
 		return newCLIError(errCodeInvalidArgument, "--group must be a valid property name")
 	}
 	window, err := parseDateWindow(*start, *end)
@@ -432,7 +433,7 @@ func runRetention(args []string, getenv func(string) string, stdout io.Writer) e
 	if err != nil || help {
 		return err
 	}
-	if !isEventName(*first) || !isEventName(*returnEvent) {
+	if !isIdentifier(*first) || !isIdentifier(*returnEvent) {
 		return newCLIError(errCodeInvalidArgument, "--first and --return must be valid event names")
 	}
 	if *days < 1 || *days > 365 {

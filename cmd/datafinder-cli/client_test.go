@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -356,7 +356,21 @@ func withEnv(env map[string]string, key, value string) map[string]string {
 	return cloned
 }
 
-var authorizationPatternForTest = regexp.MustCompile(`^ak-v1/test-ak-placeholder/[0-9]+/300/[0-9a-f]{64}$`)
+// requireValidAuthorization recomputes the signature from the bytes the server
+// actually received, proving the signed plan and the sent request match.
+func requireValidAuthorization(t *testing.T, req recordedRequest) {
+	t.Helper()
+	parts := strings.Split(req.auth, "/")
+	require.Len(t, parts, 5, "auth=%s", req.auth)
+	assert.Equal(t, "ak-v1", parts[0])
+	assert.Equal(t, testAK, parts[1])
+	assert.Equal(t, "300", parts[3])
+	assert.Len(t, parts[4], 64)
+	timestamp, err := strconv.ParseInt(parts[2], 10, 64)
+	require.NoError(t, err)
+	assert.Equal(t, req.auth, signDataFinderRequest(testAK, testSK, timestamp, req.method, req.path, req.query, req.body))
+	assert.NotContains(t, req.auth, testSK)
+}
 
 func TestReadOnlySubcommandContracts(t *testing.T) {
 	t.Parallel()
@@ -379,8 +393,7 @@ func TestReadOnlySubcommandContracts(t *testing.T) {
 				assert.Equal(t, "/datafinder/openapi/v1/metadata/"+testAppID+"/list/"+kind, req.path)
 				assert.Empty(t, req.query)
 				assert.Equal(t, "{}", req.body)
-				assert.Regexp(t, authorizationPatternForTest, req.auth)
-				assert.NotContains(t, req.auth, testSK)
+				requireValidAuthorization(t, req)
 
 				var output metaOutput
 				require.NoError(t, common.Unmarshal([]byte(stdout), &output))
@@ -409,7 +422,7 @@ func TestReadOnlySubcommandContracts(t *testing.T) {
 		assert.Equal(t, "/datafinder/openapi/v1/"+testAppID+"/dashboards/all", req.path)
 		assert.Empty(t, req.query)
 		assert.Empty(t, req.body)
-		assert.Regexp(t, authorizationPatternForTest, req.auth)
+		requireValidAuthorization(t, req)
 
 		var output dashboardsOutput
 		require.NoError(t, common.Unmarshal([]byte(stdout), &output))
@@ -432,7 +445,7 @@ func TestReadOnlySubcommandContracts(t *testing.T) {
 		assert.Equal(t, "/datafinder/openapi/v1/"+testAppID+"/reports/"+testReportID, req.path)
 		assert.Equal(t, "count=5", req.query)
 		assert.Empty(t, req.body)
-		assert.Regexp(t, authorizationPatternForTest, req.auth)
+		requireValidAuthorization(t, req)
 
 		var output reportOutput
 		require.NoError(t, common.Unmarshal([]byte(stdout), &output))
@@ -470,7 +483,7 @@ func TestReadOnlySubcommandContracts(t *testing.T) {
 		assert.Equal(t, http.MethodPost, req.method)
 		assert.Equal(t, "/datafinder/openapi/v1/analysis", req.path)
 		assert.Empty(t, req.query)
-		assert.Regexp(t, authorizationPatternForTest, req.auth)
+		requireValidAuthorization(t, req)
 
 		var dsl analysisDSL
 		require.NoError(t, common.Unmarshal([]byte(req.body), &dsl))
@@ -525,7 +538,7 @@ func TestReadOnlySubcommandContracts(t *testing.T) {
 		req := requests[0]
 		assert.Equal(t, http.MethodPost, req.method)
 		assert.Equal(t, "/datafinder/openapi/v1/analysis", req.path)
-		assert.Regexp(t, authorizationPatternForTest, req.auth)
+		requireValidAuthorization(t, req)
 
 		var dsl analysisDSL
 		require.NoError(t, common.Unmarshal([]byte(req.body), &dsl))
@@ -568,7 +581,7 @@ func TestReadOnlySubcommandContracts(t *testing.T) {
 		req := requests[0]
 		assert.Equal(t, http.MethodPost, req.method)
 		assert.Equal(t, "/datafinder/openapi/v1/analysis", req.path)
-		assert.Regexp(t, authorizationPatternForTest, req.auth)
+		requireValidAuthorization(t, req)
 
 		var dsl analysisDSL
 		require.NoError(t, common.Unmarshal([]byte(req.body), &dsl))
@@ -743,6 +756,22 @@ func TestAPIErrorsRedactCredentials(t *testing.T) {
 		assert.Equal(t, errCodeAPIError, cliErr.Code)
 		assert.Contains(t, cliErr.Message, "code 400")
 		assert.NotContains(t, stderr, testAK)
+	})
+
+	t.Run("redirects are not followed", func(t *testing.T) {
+		t.Parallel()
+		var hits atomic.Int64
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+			hits.Add(1)
+			writer.Header().Set("Location", "/datafinder/openapi/v1/910002/reports/8234567890123456789")
+			writer.WriteHeader(http.StatusFound)
+			_, _ = io.WriteString(writer, `{"code":302,"message":"redirect refused"}`)
+		}))
+		t.Cleanup(server.Close)
+		code, _, stderr := runCLI(t, testEnv(server.URL), "dashboards")
+		require.NotEqual(t, 0, code)
+		assert.Equal(t, errCodeAPIError, parseErrorCode(t, stderr).Code)
+		assert.Equal(t, int64(1), hits.Load(), "redirect must not be followed")
 	})
 
 	t.Run("invalid json response", func(t *testing.T) {
