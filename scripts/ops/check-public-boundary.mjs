@@ -128,12 +128,12 @@ export function inspectPublicBoundaryText(relPath, content) {
 
     const kcMatch = line.match(KEYCHAIN_SERVICE_RE)
     if (kcMatch) {
-      findings.push(`${loc}: production Keychain service name (${kcMatch[0]})`)
+      findings.push(`${loc}: production Keychain service name`)
     }
 
     const costMatch = line.match(COMMERCIAL_COST_RE)
     if (costMatch && !(relPath === '.gitignore' && costMatch[0] === '.agent-reports/')) {
-      findings.push(`${loc}: commercial margin / upstream cost / internal report path (${costMatch[0]})`)
+      findings.push(`${loc}: commercial margin / upstream cost / internal report path`)
     }
   }
 
@@ -175,7 +175,7 @@ export function checkRepoPublicBoundary({ root = process.cwd(), staged = false }
     if (raw.includes(0)) {
       // Debug paths can follow arbitrary bytes, including another printable string.
       const bytes = raw.toString('latin1')
-      if (/(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s\x00]+[\\/]/i.test(bytes)) {
+      if (/(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\x00-\x1f]+[\\/]/i.test(bytes)) {
         findings.push(`${relPath}: embedded home path in binary`)
       }
       if (PRIVATE_REPO_INFRA_RE.test(bytes)) {

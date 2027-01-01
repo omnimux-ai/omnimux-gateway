@@ -82,11 +82,11 @@ export function checkPublicBoundary(body) {
   }
   const kcHit = text.match(KEYCHAIN_SERVICE_RE)
   if (kcHit) {
-    failures.push(`public-boundary violation: contains production Keychain service name "${kcHit[0]}"`)
+    failures.push(`public-boundary violation: contains production Keychain service name`)
   }
   const costHit = text.match(COMMERCIAL_COST_RE)
   if (costHit) {
-    failures.push(`public-boundary violation: contains internal ops/cost/channel term "${costHit[0]}"`)
+    failures.push(`public-boundary violation: contains internal ops/cost/channel term`)
   }
   return failures
 }
