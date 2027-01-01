@@ -436,6 +436,7 @@ func migrateDB() error {
 		&AppReferralIdentityClaim{},
 		// fork: influencer-rec-m4 — cross-DB recommendation features, profiles, favorites, events, attributions, editorial campaigns.
 		&InfluencerTemplateFeature{},
+		&InfluencerExploreOriginalCaption{},
 		&InfluencerUserProfile{},
 		&InfluencerUserFavorite{},
 		&InfluencerFeedEvent{},

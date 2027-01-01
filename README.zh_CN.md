@@ -205,6 +205,12 @@ cd .. && make model-contract-check
 
 默认使用原有参考模板包。启用托管模式时，先将 `asset-catalog/v1/releases/<sha256>.json` 写入已配置的对象存储，首次发布须另建独立撤销清单 `asset-catalog/v1/revocations.json`，初值为 `{"schema":1,"revoked":[],"sources":[]}`，再原子更新 `asset-catalog/v1/active.json`。指针包含当前哈希 `version`、从新到旧的历史哈希 `history` 和累计撤销的 ID 列表 `revoked`。设置 `ASSET_CATALOG_ENABLED=true`，其他可信 HTTPS 媒体来源通过 `ASSET_CATALOG_MEDIA_ORIGINS` 以逗号分隔。共用模板 CDN 时，公共媒体使用 `/reference-templates/` 或 `/asset-catalog/` 前缀。其他公共路径使用单独核准的媒体来源。首次加载需要有效快照，之后每分钟检查一次，普通更新失败继续使用上一个有效版本。新增撤销记录的关联快照无法核验时，暂停托管目录读取，直至能够核验撤销范围。指针和撤销清单各限 1 MiB，快照单份限 64 MiB。冷启动测试应计入历史快照的加载成本。历史引用依赖保留的快照和不可变媒体。撤销时，先在独立清单中写入 ID，并将当前与历史快照哈希写入非空数组 `sources`，再更新指针。后续发布继续追加哈希。即使旧指针缺失部分历史，仍能据此拒绝旧别名和媒体地址。仅存在于撤销清单中的快照不会开放访问。回滚须保留独立清单与全部撤销记录，已撤销的 CDN 文件须单独停止分发。原有 `/api/reference-templates` 继续返回兼容的 Web 模板。
 
+### 作品描述接口
+
+App 打开已完成视频时，可用已登录账号请求 **GET** `/api/influencer/v1/tasks/:task_id/caption`。响应只包含 `data.can_generate`。抖音和小红书的官方模板须有可核验的原帖文字，或该作品已保存来自此类原文的稿件。缺少原文、个人上传或关联不明确的作品不可生成。查询无需调用模型。
+
+用户主动生成时，向同一路径发 **POST**，传入 `request_id` 和可选的 `previous_revision`，得到 `data.caption` 与 `data.revision`。不传版本时恢复首稿，无稿时生成。换稿使用新的请求编号及当前显示的版本。重放请求不会重复调用模型。版本过期或已有生成处理时返回 HTTP 409。作品不符合条件时返回 HTTP 422。现有任务响应和公开模板目录均不包含原文。启用改写需完成服务端配置。
+
 <a id="仓库结构"></a>
 
 ## 仓库结构
