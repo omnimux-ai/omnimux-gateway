@@ -19,11 +19,10 @@ workflows.sort.each do |file|
     job.fetch('steps', []).each_with_index do |step, index|
       next unless step['uses'].to_s.match?(%r{\Adocker/build-push-action@}i)
 
-      # A narrower Actions environment overrides the broader configuration.
-      value = [step, job, workflow].find { |scope| scope.fetch('env', {}).key?(setting) }
-      next if value && value.fetch('env').fetch(setting).to_s == 'false'
+      # A preceding step can change the inherited environment through GITHUB_ENV.
+      next if step.fetch('env', {})[setting] == 'false'
 
-      warn "#{file}: Docker build at step #{index + 1} must set #{setting} to false"
+      warn "#{file}: Docker build at step #{index + 1} must set #{setting} to the string 'false' in step env"
       violations += 1
     end
   end
