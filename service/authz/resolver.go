@@ -47,6 +47,16 @@ func adminConsoleRevoked(e *casbin.SyncedEnforcer, subject string) bool {
 	return ok && effect == EffectDeny
 }
 
+// FullAdminConsole reports whether the subject keeps the administrator console
+// baseline. A policy store that is not initialized keeps the administrator
+// baseline, matching the behavior before the policy engine is loaded.
+func FullAdminConsole(userID int, systemRole int) bool {
+	if !Ready() {
+		return true
+	}
+	return Can(userID, systemRole, AdminConsoleFullAccess)
+}
+
 // Capabilities returns the full resource/action matrix the subject is allowed.
 func Capabilities(userID int, systemRole int) PermissionsMap {
 	result := make(PermissionsMap, len(registry))

@@ -159,7 +159,7 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 		},
 		ResourceAudit:            {ActionRead: false},
 		ResourceAdminConsole:     {ActionFullAccess: true},
-		ResourceInfluencerPreset: {ActionPublish: false},
+		ResourceInfluencerPreset: {ActionPublish: true},
 	}, ExplicitUserPermissions(42))
 	assert.Equal(t, PermissionsMap{
 		ResourceChannel: {
@@ -193,7 +193,7 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 		},
 		ResourceAudit:            {ActionRead: false},
 		ResourceAdminConsole:     {ActionFullAccess: true},
-		ResourceInfluencerPreset: {ActionPublish: false},
+		ResourceInfluencerPreset: {ActionPublish: true},
 	}, ExplicitUserPermissions(42))
 	assert.Empty(t, ExplicitUserOverrides(42))
 }

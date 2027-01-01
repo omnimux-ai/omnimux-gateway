@@ -8,9 +8,9 @@ const (
 
 var InfluencerPresetPublish = Permission{Resource: ResourceInfluencerPreset, Action: ActionPublish}
 
-// fork: influencer preset publishing is an explicit grant. An administrator
-// keeps the ordinary admin baseline unless the permission is granted, and the
-// grant alone never restores the rest of the admin console.
+// fork: influencer preset publishing follows the administrator baseline, so an
+// unrestricted administrator keeps publishing; turning full console access off
+// leaves the permission only when the account is granted it explicitly.
 func init() {
 	RegisterResource(ResourceDefinition{
 		Resource: ResourceInfluencerPreset,
@@ -20,6 +20,7 @@ func init() {
 				Action:         ActionPublish,
 				LabelKey:       "Publish presets",
 				DescriptionKey: "Publish finished characters into the inspiration preset library.",
+				DefaultRoles:   []string{BuiltInRoleAdmin},
 			},
 		},
 	})

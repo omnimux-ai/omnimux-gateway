@@ -52,13 +52,14 @@ func TestAdminAuthRestrictedAdminConsole(t *testing.T) {
 	require.NoError(t, authz.Init(model.DB))
 
 	admin, token := createRestrictedAdminTestSession(t, "restricted-admin")
-	DeclareAccessTokenPermissionRoute(http.MethodPost, "/api/influencer/presets", authz.InfluencerPresetPublish)
+	DeclareRoutePermission(http.MethodPost, "/api/influencer/presets", authz.InfluencerPresetPublish)
 	DeclareAccessTokenPermissionRoute(http.MethodGet, "/api/channel/", authz.ChannelRead)
 
 	rule, ok := AccessTokenRouteRule("POST /api/influencer/presets")
 	require.True(t, ok)
 	assert.Equal(t, "scope", rule.Kind())
 	assert.Equal(t, "influencer_preset:publish", rule.Scope())
+	assert.ElementsMatch(t, []string{"influencer_preset:publish", "influencer_admin:write"}, rule.Scopes())
 
 	okHandler := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
 	router := gin.New()
@@ -74,11 +75,21 @@ func TestAdminAuthRestrictedAdminConsole(t *testing.T) {
 		return recorder
 	}
 
-	// The administrator baseline reaches the console but never grants preset
-	// publishing on its own.
+	// The administrator baseline keeps the console and preset publishing.
 	assert.Equal(t, http.StatusOK, call(http.MethodGet, "/api/option/", token).Code)
 	assert.Equal(t, http.StatusOK, call(http.MethodGet, "/api/channel/", token).Code)
-	assert.Equal(t, http.StatusForbidden, call(http.MethodPost, "/api/influencer/presets", token).Code)
+	assert.Equal(t, http.StatusOK, call(http.MethodPost, "/api/influencer/presets", token).Code)
+
+	// Publishing tokens accept the explicit permission scope and the legacy
+	// administrator scope.
+	explicitPAT, _ := createMiddlewareScopedToken(t, admin.Id, 0, "influencer_preset:publish")
+	legacyPAT, _ := createMiddlewareScopedToken(t, admin.Id, 0, "influencer_admin:write")
+	unrelatedPAT, _ := createMiddlewareScopedToken(t, admin.Id, 0, "profile:read")
+	assert.Equal(t, http.StatusOK, call(http.MethodPost, "/api/influencer/presets", explicitPAT).Code)
+	assert.Equal(t, http.StatusOK, call(http.MethodPost, "/api/influencer/presets", legacyPAT).Code)
+	unrelated := call(http.MethodPost, "/api/influencer/presets", unrelatedPAT)
+	assert.Equal(t, http.StatusForbidden, unrelated.Code)
+	assert.Contains(t, unrelated.Body.String(), `"code":"ACCESS_TOKEN_SCOPE_DENIED"`)
 
 	// Turning full console access off leaves the account only its granted
 	// preset publishing permission.
@@ -92,6 +103,14 @@ func TestAdminAuthRestrictedAdminConsole(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 		assert.Contains(t, response.Body.String(), `"code":"AUTH_INSUFFICIENT_PRIVILEGE"`)
 	}
+
+	// Without the explicit grant the restricted administrator cannot publish.
+	ungranted, ungrantedToken := createRestrictedAdminTestSession(t, "restricted-without-publish")
+	require.NoError(t, authz.SetUserPermissions(ungranted.Id, authz.PermissionsMap{
+		authz.ResourceAdminConsole:     {authz.ActionFullAccess: false},
+		authz.ResourceInfluencerPreset: {authz.ActionPublish: false},
+	}))
+	assert.Equal(t, http.StatusForbidden, call(http.MethodPost, "/api/influencer/presets", ungrantedToken).Code)
 
 	// Another administrator keeps full console access.
 	_, otherToken := createRestrictedAdminTestSession(t, "other-admin")

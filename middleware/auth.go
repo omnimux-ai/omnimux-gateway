@@ -108,10 +108,7 @@ func authHelper(c *gin.Context, minRole int) {
 // administrator still holds. Root accounts and deployments without an
 // initialized policy store keep the previous administrator behavior.
 func authorizeAdminConsoleRoute(c *gin.Context, user *model.UserBase) bool {
-	if !authz.Ready() || user.Role >= common.RoleRootUser {
-		return true
-	}
-	if authz.Can(user.Id, user.Role, authz.AdminConsoleFullAccess) {
+	if authz.FullAdminConsole(user.Id, user.Role) {
 		return true
 	}
 	permission, ok := RoutePermission(c.Request.Method, c.FullPath())

@@ -323,7 +323,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// fork: exact private business routes; aliases share the same grant.
 	"GET /api/model_contract/:model": accessTokenAnyRule,
 	// fork: guest browsing — taxonomy and the preset list are anonymous reads
-	// (exempt table in the router test); only writes keep a rule.
+	// (exempt table in the router test); only writes keep a rule. Publishing a
+	// preset accepts its explicit permission scope and the legacy management one.
+	"POST /api/influencer/presets":                                                                 accessTokenAnyScopeRule("influencer_preset:publish", "influencer_admin:write"),
 	"DELETE /api/influencer/presets/:id":                                                           accessTokenScopeRule("influencer_admin:write"),
 	"PUT /api/influencer/admin/explore/:surface":                                                   accessTokenScopeRule("influencer_admin:write"),
 	"POST /api/influencer/admin/explore/:surface/publish-link":                                     accessTokenScopeRule("influencer_admin:write"),
@@ -527,6 +529,14 @@ func DeclareAccessTokenPermissionRoute(method, fullPath string, permission authz
 	}
 	permissionRouteRules[key] = rule
 	permissionRoutePermissions[key] = permission
+}
+
+// DeclareRoutePermission records the Casbin permission guarding a route without
+// changing its access token rule.
+func DeclareRoutePermission(method, fullPath string, permission authz.Permission) {
+	permissionRouteRulesMu.Lock()
+	defer permissionRouteRulesMu.Unlock()
+	permissionRoutePermissions[method+" "+fullPath] = permission
 }
 
 // RoutePermission returns the Casbin permission declared for "METHOD /full/path".
