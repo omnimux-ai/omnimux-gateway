@@ -110,8 +110,10 @@ test('scans large binary paths and guard sources in the index and working tree w
       assert.ok(findings.some(f => f.startsWith(guard)))
       assert.ok(findings.every(f => !f.includes(home) && !f.includes(repo)))
     }
-    writeFileSync(join(dir, 'app'), Buffer.from([0, 1, 2]))
     writeFileSync(join(dir, guard), '')
+    writeFileSync(join(dir, 'app'), ' '.repeat(4096) + '30% approved ' + 'margin\0')
+    assert.equal(checkRepoPublicBoundary({ root: dir }).ok, false)
+    writeFileSync(join(dir, 'app'), Buffer.from([0, 1, 2]))
     assert.equal(checkRepoPublicBoundary({ root: dir }).ok, true)
     assert.equal(checkRepoPublicBoundary({ root: dir, staged: true }).ok, false)
   } finally {
@@ -126,5 +128,19 @@ test('release, container and desktop Go builds strip local paths', () => {
     const commands = source.split('\n').filter(line => !line.trimStart().startsWith('#') && /\bgo\s+build\s/.test(line))
     assert.ok(commands.length, file)
     for (const command of commands) assert.match(command, /\bgo\s+build\s+.*?-trimpath(?:\s|$)/, file)
+  }
+})
+
+test('unreadable staged content blocks publication without child process diagnostics', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gw-index-'))
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+    git('init', '--object-format=sha1')
+    git('update-index', '--add', '--cacheinfo', '100644,' + '1'.repeat(40) + ',sample')
+    const result = checkRepoPublicBoundary({ root: dir, staged: true })
+    assert.equal(result.ok, false)
+    assert.deepEqual(result.findings, ['Cannot inspect staged content. Check index entries and the 128 MiB scan limit.'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

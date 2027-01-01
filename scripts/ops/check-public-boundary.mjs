@@ -153,10 +153,17 @@ export function checkRepoPublicBoundary({ root = process.cwd(), staged = false }
     findings.push(...inspectPublicBoundaryPath(relPath))
     let raw
     if (staged) {
-      raw = execFileSync('git', ['--no-optional-locks', 'cat-file', 'blob', `:${relPath}`], {
-        cwd: repoRoot,
-        maxBuffer: 128 * 1024 * 1024,
-      })
+      try {
+        raw = execFileSync('git', ['--no-optional-locks', 'cat-file', 'blob', `:${relPath}`], {
+          cwd: repoRoot,
+          maxBuffer: 128 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+      } catch {
+        // Child process errors may include the buffered contents of the staged file.
+        findings.push('Cannot inspect staged content. Check index entries and the 128 MiB scan limit.')
+        continue
+      }
     } else {
       const fullPath = resolve(repoRoot, relPath)
       if (!existsSync(fullPath)) continue
@@ -174,7 +181,8 @@ export function checkRepoPublicBoundary({ root = process.cwd(), staged = false }
       if (PRIVATE_REPO_INFRA_RE.test(bytes)) {
         findings.push(`${relPath}: private ops/infra reference in binary`)
       }
-      continue
+      // Preserve text checks for files with a NUL only after the original detection window.
+      if (raw.subarray(0, 4096).includes(0)) continue
     }
     findings.push(...inspectPublicBoundaryText(relPath, raw.toString('utf8')))
   }
