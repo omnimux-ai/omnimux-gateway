@@ -1044,6 +1044,178 @@ func TestAssetCatalogHTTPAndLegacyReferences(t *testing.T) {
 	assert.Equal(t, 400, request("/resolve", "", strings.Repeat(" ", 1<<16)+string(body)).Code)
 }
 
+func TestAssetCatalogHTTPWeightedAppCostumeBrowse(t *testing.T) {
+	testStorage := storage.NewLocalStorageDriver(t.TempDir())
+	storage.SetGlobalDriver(testStorage)
+	t.Cleanup(storage.ResetGlobalDriver)
+	t.Setenv("ASSET_CATALOG_ENABLED", "true")
+	t.Setenv("ASSET_CATALOG_MEDIA_ORIGINS", "https://media.example")
+	referencetemplates.ResetCache()
+	t.Cleanup(referencetemplates.ResetCache)
+
+	publishJSON := func(path string, obj any) string {
+		t.Helper()
+		data, err := common.Marshal(obj)
+		require.NoError(t, err)
+		digest := fmt.Sprintf("%x", sha256.Sum256(data))
+		_, err = testStorage.Upload(t.Context(), "asset-catalog/v1/"+strings.ReplaceAll(path, "$hash", digest), data, "application/json")
+		require.NoError(t, err)
+		return digest
+	}
+	costume := func(id, subcategory, weight string) referencetemplates.Asset {
+		return referencetemplates.Asset{
+			TemplateView: referencetemplates.TemplateView{
+				ID: id, Title: "Coat " + id, Slot: referencetemplates.SlotCostume, Safety: "sfw",
+				Origin: "approved-import", DefaultVariant: "front",
+				Facets: map[string]string{"app_browse_weight": weight, "gender": "female"},
+				Variants: []referencetemplates.VariantView{{
+					Key: "front", URL: "https://media.example/asset-catalog/v1/media/" + id + ".png",
+					Width: 600, Height: 800, Format: "png", SHA256: strings.Repeat("a", 64),
+				}},
+			},
+			Revision: "rev1", Market: referencetemplates.MarketCN, Category: "costume", SubCategory: subcategory,
+			MediaType: "image", Usages: []string{"preview", "costume"}, Surfaces: []string{"app", "web"},
+		}
+	}
+	nonCN := costume("coat-non-cn", "modern", "3")
+	nonCN.Market = referencetemplates.MarketNonCN
+	snapshot := referencetemplates.AssetCatalog{
+		Schema: 1,
+		Categories: []referencetemplates.Category{{ID: "costume", ZH: "服饰", EN: "Costume", SubCategories: []referencetemplates.Category{
+			{ID: "modern", ZH: "现代日常", EN: "Modern"},
+			{ID: "formal", ZH: "正装礼服", EN: "Formal"},
+		}}},
+		Items: []referencetemplates.Asset{
+			costume("coat-standard-a", "modern", ""), costume("coat-standard-b", "modern", "9"),
+			costume("coat-weighted-a", "modern", "3"), costume("coat-weighted-b", "modern", "3"),
+			costume("coat-formal", "formal", "3"), nonCN,
+		},
+		Collections: []referencetemplates.Collection{{
+			ID: "staff", Title: "Staff choices", Surfaces: []string{"app"},
+			Items: []referencetemplates.CollectionItem{
+				{AssetID: "coat-standard-b", Usage: "costume"},
+				{AssetID: "coat-weighted-b", Usage: "costume"},
+			},
+		}},
+	}
+	version := publishJSON("releases/$hash.json", snapshot)
+	publishJSON("revocations.json", map[string]any{"schema": 1, "revoked": []string{}, "sources": []string{}})
+	publishJSON("active.json", map[string]any{"version": version, "history": []string{}})
+
+	engine := gin.New()
+	engine.GET("/api/assets/v1/items", GetAssetItems)
+	engine.GET("/api/assets/v1/catalog", GetAssetCatalog)
+	engine.GET("/api/reference-templates", GetReferenceTemplates)
+	request := func(uri, tag string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, uri, nil)
+		req.Header.Set("If-None-Match", tag)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+	read := func(uri string) ([]string, referencetemplates.AssetPage) {
+		t.Helper()
+		res := request(uri, "")
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		var body struct {
+			Data referencetemplates.AssetPage
+		}
+		require.NoError(t, common.Unmarshal(res.Body.Bytes(), &body))
+		require.Equal(t, version, body.Data.Version)
+		ids := make([]string, 0, len(body.Data.Items))
+		for _, asset := range body.Data.Items {
+			ids = append(ids, asset.ID)
+		}
+		return ids, body.Data
+	}
+	const endpoint = "/api/assets/v1/items?usage=costume&media_type=image"
+	app := endpoint + "&surface=app&market=cn"
+	web := endpoint + "&surface=web&market=cn"
+	for _, target := range []string{app, web} {
+		_, listing := read(target)
+		for _, slot := range listing.Slots {
+			assert.False(t, slices.ContainsFunc(slot.Facets, func(group referencetemplates.FacetGroup) bool {
+				return group.Key == "app_browse_weight"
+			}))
+		}
+		_, search := read(target + "&q=3")
+		assert.Empty(t, search.Items)
+		_, facet := read(target + "&facet.app_browse_weight=3")
+		assert.Empty(t, facet.Items)
+	}
+	modern := app + "&subcategory=modern"
+	seed := "&shuffle_seed=browse-case-1&version=" + version
+	original, _ := read(modern)
+	require.Equal(t, []string{"coat-standard-a", "coat-standard-b", "coat-weighted-a", "coat-weighted-b"}, original)
+	weighted, _ := read(modern + seed)
+	all, _ := read(app + seed)
+	assert.Equal(t, weighted, slices.DeleteFunc(all, func(id string) bool { return id == "coat-formal" }))
+	first, firstPage := read(modern + seed + "&page_size=2")
+	second, secondPage := read(modern + seed + "&page_size=2&page=2")
+	assert.True(t, firstPage.HasMore)
+	assert.False(t, secondPage.HasMore)
+	assert.Equal(t, 4, secondPage.Total)
+	assert.Equal(t, weighted, append(first, second...))
+	assert.ElementsMatch(t, original, weighted)
+	search, _ := read(modern + seed + "&q=coat")
+	assert.Equal(t, original, search)
+	curated, _ := read(app + seed + "&collection=staff")
+	assert.Equal(t, []string{"coat-standard-b", "coat-weighted-b"}, curated)
+
+	oldAssetTag := func(uri, cacheVersion string) string {
+		sum := sha256.Sum256([]byte("market-v1\x00" + cacheVersion + "\x00" + uri))
+		return fmt.Sprintf(`W/"%x"`, sum[:16])
+	}
+	cacheCases := []struct {
+		uri     string
+		version string
+	}{
+		{modern + seed, "shuffle-v1\x00" + version},
+		{web + "&subcategory=modern" + seed, "shuffle-v1\x00" + version},
+		{strings.Replace(modern, "usage=costume", "usage=preview", 1) + seed, "shuffle-v1\x00" + version},
+		{web + "&q=3", version},
+		{web + "&facet.app_browse_weight=3", version},
+		{"/api/assets/v1/catalog?surface=web", version},
+		{"/api/assets/v1/catalog?surface=app&market=cn", version},
+	}
+	for _, tc := range cacheCases {
+		fresh := request(tc.uri, oldAssetTag(tc.uri, tc.version))
+		assert.Equal(t, http.StatusOK, fresh.Code, tc.uri)
+		require.NotEmpty(t, fresh.Header().Get("ETag"))
+		assert.Equal(t, http.StatusNotModified, request(tc.uri, fresh.Header().Get("ETag")).Code, tc.uri)
+	}
+	const legacyURI = "/api/reference-templates?slot=costume&q=3"
+	legacyList := request(legacyURI, "")
+	require.Equal(t, http.StatusOK, legacyList.Code)
+	var legacy struct {
+		Data referencetemplates.CatalogView
+	}
+	require.NoError(t, common.Unmarshal(legacyList.Body.Bytes(), &legacy))
+	assert.Empty(t, legacy.Data.Items)
+	assert.Equal(t, version, legacy.Data.ETag)
+	oldLegacyDigest := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", version, "costume", "", "", "3", legacy.Data.Page, legacy.Data.PageSize))
+	assert.Equal(t, http.StatusOK, request(legacyURI, fmt.Sprintf(`"%s-%x"`, version, oldLegacyDigest[:4])).Code)
+	assert.Equal(t, http.StatusNotModified, request(legacyURI, legacyList.Header().Get("ETag")).Code)
+
+	// Two equally sized groups distinguish a 3:1 preference from uniform
+	// shuffle and fixed pinning. The chosen seeds are stable across runs.
+	const samples = 128
+	var weightedFirst int
+	leaders := make(map[string]bool)
+	for i := range samples {
+		ids, _ := read(fmt.Sprintf("%s&shuffle_seed=case-%d&page_size=1", modern, i))
+		require.Len(t, ids, 1)
+		leaders[ids[0]] = true
+		if strings.HasPrefix(ids[0], "coat-weighted-") {
+			weightedFirst++
+		}
+	}
+	t.Logf("weighted first result in %d of %d seeded requests", weightedFirst, samples)
+	assert.GreaterOrEqual(t, weightedFirst, 84)
+	assert.LessOrEqual(t, weightedFirst, 108)
+	assert.Len(t, leaders, 4)
+}
+
 func TestQueuedVideoAssetPreflight(t *testing.T) {
 	t.Setenv("ASSET_CATALOG_ENABLED", "true")
 	storage.SetGlobalDriver(storage.NewLocalStorageDriver(t.TempDir()))

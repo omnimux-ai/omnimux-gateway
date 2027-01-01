@@ -199,7 +199,7 @@ cd .. && make model-contract-check
 
 通过 `GET /api/assets/v1/catalog`、`items`、`items/:id` 和 `collections` 查看目录、检索、详情和精选。桌面端可用 `snapshot?surface=desktop` 缓存完整的可见目录。翻页带上首屏的 `version`，收到 HTTP 409 后从第一页重新查询。保存素材的 `asset_id`、`revision`、`variant` 和用途 `usage`，使用前调用 `POST /api/assets/v1/resolve`。公开目录的 `surface` 只控制展示范围，不授予私有数据访问权限。
 
-随机浏览时，打开素材库生成一次 `shuffle_seed`，传给 `GET /api/assets/v1/items`。值由 1–64 个英文字母、数字、下划线或连字符组成，重复传参或格式错误返回 HTTP 400。翻页时沿用相同的种子、版本、筛选条件和每页条数。省略种子、搜索词 `q` 非空或指定精选集合 `collection` 时保持原顺序。
+随机浏览时，打开素材库生成一次 `shuffle_seed`，传给 `GET /api/assets/v1/items`。值由 1–64 个英文字母、数字、下划线或连字符组成，重复传参或格式错误返回 HTTP 400。翻页时沿用相同的种子、版本、筛选条件和每页条数。省略种子、搜索词 `q` 非空或指定精选集合 `collection` 时保持原顺序。 App 服饰浏览（`surface=app&usage=costume`）携带种子且没有搜索词或精选集合时，目录可给指定服饰增加权重。`facets.app_browse_weight` 为字符串 `"3"` 的服饰每次抽取的权重是普通款的三倍，更有机会在随机结果中靠前出现。每件服饰最多出现一次，仍须满足筛选条件。 该权重只参与排序，不作为分类筛选或关键词匹配的依据。
 
 目录通过 `markets` 返回可见的语言分组。列表可传 `market=cn` 或 `market=non-cn`。App 视图（`surface=app`）只返回明确入选中文组且获准在 App 展示的素材，精选、套装和变体解析都遵守该范围。未标记的历史包按 `non-cn` 处理，App 视图为空。翻译标题和设备位置不会改变选品。
 

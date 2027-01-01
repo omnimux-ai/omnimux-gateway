@@ -67,7 +67,7 @@ func GetReferenceTemplates(c *gin.Context) {
 	}
 
 	hasher := sha256.New()
-	_, _ = fmt.Fprintf(hasher, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", view.ETag, slot, variant, modality, queryText, view.Page, view.PageSize)
+	_, _ = fmt.Fprintf(hasher, "%s%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", assetBrowseCacheNamespace, view.ETag, slot, variant, modality, queryText, view.Page, view.PageSize)
 	facetKeys := make([]string, 0, len(facets))
 	for k := range facets {
 		facetKeys = append(facetKeys, k)
