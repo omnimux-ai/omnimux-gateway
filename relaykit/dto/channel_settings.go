@@ -106,7 +106,10 @@ const (
 type ChannelOtherSettings struct {
 	// ImageTaskContract opts a channel into a verified image-task wire contract.
 	// It never grants a mode merely because an upstream model has the same name.
-	ImageTaskContract                     *ImageTaskContract    `json:"image_task_contract,omitempty"`
+	ImageTaskContract *ImageTaskContract `json:"image_task_contract,omitempty"`
+	// ImageCapabilities declares verified operations and wire format per public
+	// image model. Routing fails closed for undeclared capabilities.
+	ImageCapabilities map[string]ImageModelCapability `json:"image_capabilities,omitempty"`
 	AzureResponsesVersion                 string                `json:"azure_responses_version,omitempty"`
 	VertexKeyType                         VertexKeyType         `json:"vertex_key_type,omitempty"`   // "json" or "api_key"
 	VertexProjectID                       string                `json:"vertex_project_id,omitempty"` // 仅当 vertex_key_type=api_key 时使用；JSON 模式下从 service account 解析

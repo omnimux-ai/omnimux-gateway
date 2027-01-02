@@ -434,18 +434,32 @@ func TestGetModelRequestResolvesCNWireAlias(t *testing.T) {
 	}
 }
 
-func TestPrepareGPTImage26CapabilityFilterAndMultipartReject(t *testing.T) {
-	t.Run("nested depth-2 metadata.parameters references set HasReferences", func(t *testing.T) {
+func TestPrepareImageCapabilityFilterAndMultipartReject(t *testing.T) {
+	t.Run("nested depth-2 metadata.parameters references set image_to_image intent", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
 		body := `{"model":"gpt-image-2.6-flare","prompt":"edit","metadata":{"parameters":{"image_urls":["https://cdn.example/a.png"]}}}`
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
 		c.Request.Header.Set("Content-Type", "application/json")
-		require.Nil(t, prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-flare"))
+		require.Nil(t, prepareImageCapabilityFilter(c, "gpt-image-2.6-flare"))
 		filters := service.GetChannelConstraints(c).Filters
 		require.Len(t, filters, 1)
 		assert.Equal(t, taskdto.FilterImageCapability, filters[0].Kind)
-		assert.Equal(t, &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k", HasReferences: true}, filters[0].ImageRequest)
+		assert.Equal(t, &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-flare", Operation: "image_to_image", Version: "flare", Resolution: "1k", ReferenceCount: 1}, filters[0].ImageRequest)
+	})
+
+	t.Run("nano-banana-3 upscale and layer decomposition classify accurately", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		body := `{"model":"nano-banana-3","generation_type":"upscale","resolution":"2K","image_urls":["https://cdn.example/a.png"]}`
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		require.Nil(t, prepareImageCapabilityFilter(c, "nano-banana-3"))
+		filters := service.GetChannelConstraints(c).Filters
+		require.Len(t, filters, 1)
+		assert.Equal(t, "image_upscale", filters[0].ImageRequest.Operation)
+		assert.Equal(t, "2k", filters[0].ImageRequest.Resolution)
+		assert.Equal(t, 1, filters[0].ImageRequest.ReferenceCount)
 	})
 
 	t.Run("conflicting fixed version returns 400", func(t *testing.T) {
@@ -454,7 +468,7 @@ func TestPrepareGPTImage26CapabilityFilterAndMultipartReject(t *testing.T) {
 		body := `{"model":"gpt-image-2.6-sunburst","prompt":"cup","version":"flare"}`
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
 		c.Request.Header.Set("Content-Type", "application/json")
-		apiErr := prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-sunburst")
+		apiErr := prepareImageCapabilityFilter(c, "gpt-image-2.6-sunburst")
 		require.NotNil(t, apiErr)
 		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 	})
@@ -465,7 +479,7 @@ func TestPrepareGPTImage26CapabilityFilterAndMultipartReject(t *testing.T) {
 		body := `{"model":"gpt-image-2.6-flare","prompt":"cup","resolution":"8k"}`
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(body))
 		c.Request.Header.Set("Content-Type", "application/json")
-		apiErr := prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-flare")
+		apiErr := prepareImageCapabilityFilter(c, "gpt-image-2.6-flare")
 		require.NotNil(t, apiErr)
 		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
 	})
@@ -474,7 +488,7 @@ func TestPrepareGPTImage26CapabilityFilterAndMultipartReject(t *testing.T) {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodGet, "/v1/images/tasks/task_123", nil)
-		require.Nil(t, prepareGPTImage26CapabilityFilter(c, "gpt-image-2.6-flare"))
+		require.Nil(t, prepareImageCapabilityFilter(c, "gpt-image-2.6-flare"))
 		assert.Empty(t, service.GetChannelConstraints(c).Filters)
 	})
 

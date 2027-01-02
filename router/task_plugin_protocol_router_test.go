@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	builtinplugins "github.com/QuantumNous/new-api/plugins"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -162,6 +163,9 @@ func TestImageProtocolRouterKeepsUnclaimedChannelFallbacks(t *testing.T) {
 			}))
 			t.Cleanup(upstream.Close)
 			channel := model.Channel{Id: 37, Type: tc.channelType, Key: "fallback-upstream", Status: common.ChannelStatusEnabled, Name: "ordinary fallback", Models: tc.publicModel, Group: "default", BaseURL: &upstream.URL}
+			if tc.publicModel == "qwen-image-3-0" {
+				setTestImageCapabilities(&channel, tc.publicModel)
+			}
 			if tc.mappedModel != "" && tc.publicModel == "qwen-image-3-0" {
 				mapping, err := common.Marshal(map[string]string{tc.publicModel: tc.mappedModel})
 				require.NoError(t, err)
@@ -274,6 +278,7 @@ func TestImageProtocolRouterKeepsOrdinaryAndPluginGroupsCoexisting(t *testing.T)
 					{Id: 37, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Key: "ordinary-upstream", Name: "ordinary", Models: publicModel, Group: "default", BaseURL: &upstream.URL, ModelMapping: &mapping},
 					{Id: 17, Type: constant.ChannelTypeAli, Status: common.ChannelStatusEnabled, Key: "plugin-upstream", Name: "plugin", Models: publicModel, Group: "cheap", BaseURL: &upstream.URL, ModelMapping: &mapping},
 				} {
+					setTestImageCapabilities(&channel, publicModel)
 					require.NoError(t, model.DB.Create(&channel).Error)
 					require.NoError(t, channel.UpdateAbilities(nil))
 				}
@@ -363,6 +368,7 @@ func TestImageProtocolRouterNativeRetriesKeepCompatibleOwners(t *testing.T) {
 					channelType = constant.ChannelTypeAli
 				}
 				channel := model.Channel{Id: 80 + index, Type: channelType, Status: common.ChannelStatusEnabled, Name: key, Key: key, Models: "qwen-image-3.0", Group: "default", BaseURL: &upstream.URL, Priority: &priority}
+				setTestImageCapabilities(&channel, "qwen-image-3.0")
 				require.NoError(t, model.DB.Create(&channel).Error)
 				require.NoError(t, channel.UpdateAbilities(nil))
 			}
@@ -435,6 +441,18 @@ func TestImageProtocolRouterOriginPinCannotBypassTokenModelPermission(t *testing
 	var tasks int64
 	require.NoError(t, model.DB.Model(&model.Task{}).Count(&tasks).Error)
 	assert.EqualValues(t, 1, tasks, "permission denial must not create a submitted task")
+}
+
+func setTestImageCapabilities(ch *model.Channel, models ...string) {
+	caps := make(map[string]kitdto.ImageModelCapability, len(models))
+	for _, m := range models {
+		caps[m] = kitdto.ImageModelCapability{
+			Operations:    []string{kitdto.ImageOpTextToImage, kitdto.ImageOpImageToImage},
+			EditsProtocol: kitdto.ImageEditsProtocolOpenAIJSONEdits,
+			SizeMode:      kitdto.ImageSizeModePixel,
+		}
+	}
+	ch.SetOtherSettings(kitdto.ChannelOtherSettings{ImageCapabilities: caps})
 }
 
 func setupImageProtocolRoutingTest(t *testing.T) {

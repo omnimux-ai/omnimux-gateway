@@ -87,5 +87,11 @@ func GetModelContract(c *gin.Context) {
 			response["effective_video"] = effective
 		}
 	}
+	if contract.Family == "image" {
+		if effectiveImage := pricing.ImageCapabilitiesForGroups(groupRatios); effectiveImage != nil {
+			response["effective_image"] = effectiveImage
+			response["contract"] = pricing.ProjectImageContractForGroups(effectiveImage)
+		}
+	}
 	common.ApiSuccess(c, response)
 }

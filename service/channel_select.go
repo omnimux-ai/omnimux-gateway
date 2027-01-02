@@ -168,7 +168,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		lookup = func(group, modelName string, _ int, filters []dto.ChannelFilter) (*model.Channel, error) {
 			channel, hasAlternative, err := quote.channels.Select(param.Ctx.Request.Context(), group, modelName, filters)
 			quote.HasAlternative = quote.HasAlternative || hasAlternative
-			if err != nil && !errors.Is(err, model.ErrVideoCapabilityMismatch) {
+			if err != nil && !errors.Is(err, model.ErrVideoCapabilityMismatch) && !errors.Is(err, model.ErrImageCapabilityMismatch) {
 				quote.LookupFailed = true
 			}
 			return channel, err
@@ -185,8 +185,10 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		// startGroupIndex: 开始搜索的分组索引
 		startGroupIndex := 0
 		var mismatch bool
+		var imageMismatch bool
 		var lookupErr error
 		_, videoFiltered := constraints.VideoFilter()
+		_, imageFiltered := constraints.ImageFilter()
 		crossGroupRetry := common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry)
 
 		if lastGroupIndex, exists := common.GetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex); exists {
@@ -216,10 +218,12 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 				priorityRetry,
 				filters,
 			)
-			if (videoFiltered || quote != nil) && err != nil {
+			if (videoFiltered || imageFiltered || quote != nil) && err != nil {
 				channel = nil
 				if errors.Is(err, model.ErrVideoCapabilityMismatch) {
 					mismatch = true
+				} else if errors.Is(err, model.ErrImageCapabilityMismatch) {
+					imageMismatch = true
 				} else {
 					lookupErr = err
 				}
@@ -265,9 +269,12 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 			break
 		}
-		if channel == nil && (videoFiltered || quote != nil) {
+		if channel == nil && (videoFiltered || imageFiltered || quote != nil) {
 			if lookupErr != nil {
 				return nil, selectGroup, lookupErr
+			}
+			if imageMismatch {
+				return nil, selectGroup, model.ErrImageCapabilityMismatch
 			}
 			if mismatch {
 				return nil, selectGroup, model.ErrVideoCapabilityMismatch
@@ -395,6 +402,12 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			channel = channel.ForGenerationQuote()
 		}
 		if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
+			if kind == dto.FilterImageCapability {
+				return nil, "", imageCapabilityMismatch()
+			}
+			if kind == dto.FilterImageCapabilityUnavailable {
+				return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound, NoAvailableChannel: true}
+			}
 			if kind == dto.FilterVideoCapability {
 				return nil, "", videoCapabilityMismatch()
 			}
@@ -469,6 +482,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		var err error
 		channel, selectGroup, err = CacheGetRandomSatisfiedChannel(retry)
 		if err != nil {
+			if errors.Is(err, model.ErrImageCapabilityMismatch) {
+				return nil, selectGroup, imageCapabilityMismatch()
+			}
 			if errors.Is(err, model.ErrVideoCapabilityMismatch) {
 				return nil, selectGroup, videoCapabilityMismatch()
 			}
@@ -489,6 +505,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		}
 	}
 	if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
+		if kind == dto.FilterImageCapability {
+			return nil, selectGroup, imageCapabilityMismatch()
+		}
 		if kind == dto.FilterVideoCapability {
 			return nil, selectGroup, videoCapabilityMismatch()
 		}
@@ -499,6 +518,15 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		}
 	}
 	return channel, selectGroup, nil
+}
+
+func imageCapabilityMismatch() *ChannelSelectError {
+	return &ChannelSelectError{
+		StatusCode: http.StatusBadRequest,
+		Code:       types.ErrorCode(dto.FilterImageCapability),
+		MessageID:  i18n.MsgDistributorImageCapabilityMismatch,
+		FilterKind: dto.FilterImageCapability,
+	}
 }
 
 func videoCapabilityMismatch() *ChannelSelectError {

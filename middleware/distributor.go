@@ -15,7 +15,6 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/modelcontracts"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -118,7 +117,7 @@ func Distribute() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, videoErr.StatusCode, videoErr.Error(), videoErr.GetErrorCode())
 				return
 			}
-			if imageErr := prepareGPTImage26CapabilityFilter(c, modelRequest.Model); imageErr != nil {
+			if imageErr := prepareImageCapabilityFilter(c, modelRequest.Model); imageErr != nil {
 				abortWithOpenAiMessage(c, imageErr.StatusCode, imageErr.Error(), imageErr.GetErrorCode())
 				return
 			}
@@ -169,7 +168,7 @@ func Distribute() func(c *gin.Context) {
 					// decoder. Failure there does not exhaust the whole group.
 					_, preselected := c.Get(contextKeyTaskPluginEndpointChannel)
 					quote.NoEligibleChannel = !preselected && selectErr.Channel == nil &&
-						(selectErr.NoAvailableChannel || selectErr.FilterKind == taskdto.FilterVideoCapability)
+						(selectErr.NoAvailableChannel || selectErr.FilterKind == taskdto.FilterVideoCapability || selectErr.FilterKind == taskdto.FilterImageCapability)
 				}
 				if selectErr.FilterKind == taskdto.FilterTaskPluginIdentity {
 					logTaskPluginChannelDecision(c, selectErr.Channel, modelRequest.Model, "channel_rejected", "identity_mismatch")
@@ -187,7 +186,9 @@ func Distribute() func(c *gin.Context) {
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		setupErr := SetupContextForSelectedChannel(c, channel, modelRequest.Model)
 		if setupErr != nil {
-			if _, video := constraints.VideoFilter(); video {
+			_, video := constraints.VideoFilter()
+			_, image := constraints.ImageFilter()
+			if video || image {
 				abortWithOpenAiMessage(c, setupErr.StatusCode, setupErr.Error(), setupErr.GetErrorCode())
 				return
 			}
@@ -474,125 +475,6 @@ func rejectStandardImageGenerationMultipart(c *gin.Context) bool {
 		abortWithOpenAiMessage(c, http.StatusBadRequest, "standard image group requires application/json; multipart uploads are not supported", types.ErrorCodeInvalidRequest)
 	}
 	return true
-}
-
-func prepareGPTImage26CapabilityFilter(c *gin.Context, modelName string) *types.NewAPIError {
-	if c == nil || c.Request == nil || c.Request.Method != http.MethodPost {
-		return nil
-	}
-	if !modelcontracts.IsGPTImage26FamilyModel(modelName) {
-		return nil
-	}
-	storage, err := common.GetBodyStorage(c)
-	if err != nil {
-		return nil
-	}
-	bodyBytes, err := storage.Bytes()
-	if err != nil || len(bodyBytes) == 0 {
-		return nil
-	}
-	var raw map[string]any
-	if err := common.Unmarshal(bodyBytes, &raw); err != nil || raw == nil {
-		return nil
-	}
-
-	fixedVer := modelcontracts.GPTImage26FixedVersion(modelName)
-	version := "flare"
-	if fixedVer != "" {
-		version = fixedVer
-	}
-	if value, exists := raw["version"]; exists && value != nil {
-		if rawVer, ok := value.(string); ok {
-			ver := strings.ToLower(strings.TrimSpace(rawVer))
-			if ver != "" {
-				if fixedVer != "" && ver != fixedVer {
-					return types.NewErrorWithStatusCode(
-						fmt.Errorf("%s does not accept version %q", modelName, rawVer),
-						types.ErrorCodeInvalidRequest,
-						http.StatusBadRequest,
-						types.ErrOptionWithSkipRetry(),
-					)
-				}
-				version = ver
-			}
-		}
-	}
-
-	resolution := "1k"
-	if value, exists := raw["resolution"]; exists && value != nil {
-		if rawRes, ok := value.(string); ok {
-			if res := strings.ToLower(strings.TrimSpace(rawRes)); res != "" {
-				if res != "1k" && res != "2k" && res != "4k" {
-					return types.NewErrorWithStatusCode(
-						fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k"),
-						types.ErrorCodeInvalidRequest,
-						http.StatusBadRequest,
-						types.ErrOptionWithSkipRetry(),
-					)
-				}
-				resolution = res
-			}
-		}
-	}
-
-	hasRefs := strings.HasSuffix(c.Request.URL.Path, "/images/edits") || strings.Contains(c.Request.URL.Path, "/images/edits")
-	if !hasRefs {
-		mapsToCheck := []map[string]any{raw}
-		var walk func(m map[string]any, depth int)
-		walk = func(m map[string]any, depth int) {
-			if depth >= 4 {
-				return
-			}
-			for _, nestedKey := range []string{"metadata", "parameters"} {
-				nested, ok := m[nestedKey].(map[string]any)
-				if !ok || nested == nil {
-					continue
-				}
-				mapsToCheck = append(mapsToCheck, nested)
-				walk(nested, depth+1)
-			}
-		}
-		walk(raw, 0)
-		refKeys := []string{"image_urls", "images", "image", "image_url", "input_reference", "input_image", "input_images"}
-		for _, m := range mapsToCheck {
-			for _, key := range refKeys {
-				val, exists := m[key]
-				if !exists || val == nil {
-					continue
-				}
-				switch typed := val.(type) {
-				case string:
-					if strings.TrimSpace(typed) != "" {
-						hasRefs = true
-					}
-				case []any:
-					if len(typed) > 0 {
-						hasRefs = true
-					}
-				case map[string]any:
-					if len(typed) > 0 {
-						hasRefs = true
-					}
-				}
-				if hasRefs {
-					break
-				}
-			}
-			if hasRefs {
-				break
-			}
-		}
-	}
-
-	service.GetChannelConstraints(c).AddFilter(taskdto.ChannelFilter{
-		Kind: taskdto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{
-			Version:       version,
-			Resolution:    resolution,
-			HasReferences: hasRefs,
-		},
-	})
-	return nil
 }
 
 // fork: shared endpoints and distribution authorize the same final group.

@@ -3,10 +3,8 @@ package model
 import (
 	"slices"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
-	"github.com/QuantumNous/new-api/modelcontracts"
 )
 
 var filterEvalOrder = []dto.ChannelFilterKind{
@@ -28,6 +26,12 @@ func ChannelSatisfiesFilters(ch *Channel, modelName string, filters []dto.Channe
 	for _, kind := range filterEvalOrder {
 		for _, filter := range filters {
 			if filter.Kind != kind {
+				continue
+			}
+			if kind == dto.FilterImageCapability {
+				if rejected := imageChannelRejection(ch, modelName, filter.ImageRequest); rejected != "" {
+					return false, rejected
+				}
 				continue
 			}
 			if kind == dto.FilterVideoCapability {
@@ -60,7 +64,9 @@ func filterCandidateIDs(ids []int, modelName string, filters []dto.ChannelFilter
 		}
 		next := make([]int, 0, len(kept))
 		rejectedBy := kind
-		if kind == dto.FilterVideoCapability {
+		if kind == dto.FilterImageCapability {
+			rejectedBy = dto.FilterImageCapabilityUnavailable
+		} else if kind == dto.FilterVideoCapability {
 			rejectedBy = dto.FilterVideoCapabilityUnavailable
 		}
 		for _, id := range kept {
@@ -68,7 +74,7 @@ func filterCandidateIDs(ids []int, modelName string, filters []dto.ChannelFilter
 			failure := candidateFilterRejection(channel, exists, modelName, kind, kindFilters)
 			if failure == "" {
 				next = append(next, id)
-			} else if failure == dto.FilterVideoCapability {
+			} else if failure == dto.FilterVideoCapability || failure == dto.FilterImageCapability {
 				rejectedBy = failure
 			}
 		}
@@ -92,6 +98,14 @@ func filtersByKind(filters []dto.ChannelFilter, kind dto.ChannelFilterKind) []dt
 
 func candidateFilterRejection(ch *Channel, exists bool, modelName string, kind dto.ChannelFilterKind, filters []dto.ChannelFilter) dto.ChannelFilterKind {
 	if kind == dto.FilterRequestPath && !exists {
+		return ""
+	}
+	if kind == dto.FilterImageCapability {
+		for _, filter := range filters {
+			if rejected := imageChannelRejection(ch, modelName, filter.ImageRequest); rejected != "" {
+				return rejected
+			}
+		}
 		return ""
 	}
 	if kind == dto.FilterVideoCapability {
@@ -156,16 +170,6 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		default:
 			return false
 		}
-	case dto.FilterImageCapability:
-		rawMapping := ch.GetModelMapping()
-		if rawMapping == "" {
-			return true
-		}
-		var mapping map[string]string
-		if err := common.UnmarshalJsonStr(rawMapping, &mapping); err != nil || mapping == nil {
-			return false
-		}
-		return modelcontracts.GPTImage26ChannelMatchesIntent(mapping[modelName], filter.ImageRequest)
 	default:
 		return true
 	}

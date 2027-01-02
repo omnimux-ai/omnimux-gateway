@@ -79,7 +79,8 @@ func (snapshots GenerationQuoteChannels) Select(ctx context.Context, group, mode
 		models = append(models, normalized)
 	}
 	var selected *Channel
-	mismatch := false
+	videoMismatch := false
+	imageMismatch := false
 	for _, bindingModel := range models {
 		key := [2]string{group, bindingModel}
 		channels, loaded := snapshots[key]
@@ -98,7 +99,11 @@ func (snapshots GenerationQuoteChannels) Select(ctx context.Context, group, mode
 		for i := range channels {
 			channel := &channels[i]
 			if ok, rejected := ChannelSatisfiesFilters(channel, modelName, filters); !ok {
-				mismatch = mismatch || rejected == filterdto.FilterVideoCapability
+				if rejected == filterdto.FilterVideoCapability {
+					videoMismatch = true
+				} else if rejected == filterdto.FilterImageCapability {
+					imageMismatch = true
+				}
 				continue
 			}
 			if selected == nil {
@@ -108,7 +113,10 @@ func (snapshots GenerationQuoteChannels) Select(ctx context.Context, group, mode
 			}
 		}
 	}
-	if selected == nil && mismatch {
+	if selected == nil && imageMismatch {
+		return nil, false, ErrImageCapabilityMismatch
+	}
+	if selected == nil && videoMismatch {
 		return nil, false, ErrVideoCapabilityMismatch
 	}
 	return selected, false, nil
@@ -1060,6 +1068,9 @@ func (channel *Channel) ValidateSettings() error {
 		return err
 	}
 	if err := channelOtherSettings.ValidateImageTaskContract(); err != nil {
+		return err
+	}
+	if err := channelOtherSettings.ValidateImageCapabilities(); err != nil {
 		return err
 	}
 	if err := channelOtherSettings.ValidateVideoTierBillingPolicy(); err != nil {

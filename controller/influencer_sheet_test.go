@@ -426,13 +426,14 @@ func TestPostInfluencerSheetAndMultiViewWithGPTImage26(t *testing.T) {
 	t.Cleanup(upstream.Close)
 
 	channel := model.Channel{
-		Type:    constant.ChannelTypeOpenAI,
-		Name:    "local-gpt26-provider",
-		Key:     "local-test-placeholder",
-		BaseURL: &upstream.URL,
-		Status:  common.ChannelStatusEnabled,
-		Models:  "gpt-image-2.6",
-		Group:   group,
+		Type:          constant.ChannelTypeOpenAI,
+		Name:          "local-gpt26-provider",
+		Key:           "local-test-placeholder",
+		BaseURL:       &upstream.URL,
+		Status:        common.ChannelStatusEnabled,
+		Models:        "gpt-image-2.6",
+		Group:         group,
+		OtherSettings: `{"image_capabilities":{"gpt-image-2.6":{"operations":["text_to_image","image_to_image"],"edits_protocol":"image_urls_json","size_mode":"ratio"}}}`,
 	}
 	require.NoError(t, db.Create(&channel).Error)
 	require.NoError(t, db.Create(&model.Ability{Group: group, Model: "gpt-image-2.6", ChannelId: channel.Id, Enabled: true}).Error)

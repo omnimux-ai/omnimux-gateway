@@ -259,6 +259,10 @@ func GetPricing(c *gin.Context) {
 		if videoManaged {
 			item.EffectiveVideo = item.VideoCapabilitiesForGroups(groupRatio)
 		}
+		if effectiveImage := item.ImageCapabilitiesForGroups(groupRatio); effectiveImage != nil {
+			item.EffectiveImage = effectiveImage
+			item.Contract = item.ProjectImageContractForGroups(effectiveImage)
+		}
 		item.BillingQuote = item.BillingQuoteForGroups(groupRatio)
 		canonicalPricing = append(canonicalPricing, item)
 		if complianceActive {

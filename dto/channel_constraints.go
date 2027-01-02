@@ -42,8 +42,9 @@ const (
 	FilterTaskPluginIdentity ChannelFilterKind = "task_plugin_identity"
 	FilterResponsesWebSocket ChannelFilterKind = "responses_websocket"
 	FilterExcludeChannels    ChannelFilterKind = "exclude_channels"
-	FilterImageCapability    ChannelFilterKind = "image_capability_mismatch"
-	FilterVideoCapability    ChannelFilterKind = "video_capability_mismatch"
+	FilterImageCapability            ChannelFilterKind = "image_capability_mismatch"
+	FilterImageCapabilityUnavailable ChannelFilterKind = "image_capability_unavailable"
+	FilterVideoCapability            ChannelFilterKind = "video_capability_mismatch"
 	// FilterVideoCapabilityUnavailable identifies a candidate without a verified
 	// profile. It is a rejection reason, not a filter to add to a request.
 	FilterVideoCapabilityUnavailable ChannelFilterKind = "video_capability_unavailable"
@@ -57,7 +58,7 @@ type ChannelFilter struct {
 	TaskPluginChannelTypes []int
 	TaskPluginExclude      bool // Keep native retries outside the pinned protocol owners.
 	ExcludeChannelIDs      []int
-	ImageRequest           *modelcontracts.GPTImage26RouteIntent
+	ImageRequest           *modelcontracts.ImageRouteIntent
 	VideoRequest           *modelcontracts.VideoRequest
 }
 
@@ -78,6 +79,17 @@ func (cc *ChannelConstraints) AddFilter(f ChannelFilter) {
 		return
 	}
 	cc.Filters = append(cc.Filters, f)
+}
+
+func (cc *ChannelConstraints) ImageFilter() (ChannelFilter, bool) {
+	if cc != nil {
+		for _, filter := range cc.Filters {
+			if filter.Kind == FilterImageCapability {
+				return filter, true
+			}
+		}
+	}
+	return ChannelFilter{}, false
 }
 
 func (cc *ChannelConstraints) VideoFilter() (ChannelFilter, bool) {

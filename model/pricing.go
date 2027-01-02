@@ -85,6 +85,7 @@ type Pricing struct {
 	// settlement. See FORK_CUSTOMIZATIONS.md.
 	Contract       *modelcontracts.Contract `json:"contract,omitempty"`
 	EffectiveVideo *EffectiveVideo          `json:"effective_video,omitempty"`
+	EffectiveImage *EffectiveImage          `json:"effective_image,omitempty"`
 	// BillingQuote publishes a read-only structured price projection derived
 	// solely from BillingExpr, BillingUsageSchema, and the caller's group ratios.
 	// Strictly presentational; never feeds quota, precharge, or settlement.
@@ -93,7 +94,77 @@ type Pricing struct {
 	// The shared pricing cache keeps channel variants for all served groups.
 	// Only the caller-scoped projection is serialized.
 	videoOperationsByGroup map[string][]modelcontracts.Operation
+	imageOperationsByGroup map[string][]string
 	groupBillingDimensions map[string]map[string]map[string]struct{}
+}
+
+type EffectiveImage struct {
+	Version string              `json:"version"`
+	Groups  map[string][]string `json:"groups"`
+}
+
+// ImageCapabilitiesForGroups projects declared image operations scoped to the
+// caller's visible groups. Returns nil when no managed image declaration exists.
+func (p Pricing) ImageCapabilitiesForGroups(groupRatios map[string]float64) *EffectiveImage {
+	if p.Contract == nil || p.Contract.Family != "image" || len(p.imageOperationsByGroup) == 0 {
+		return nil
+	}
+	groups := make(map[string][]string)
+	for group, ops := range p.imageOperationsByGroup {
+		if _, visible := groupRatios[group]; visible && group != "" && group != "auto" {
+			groups[group] = slices.Clone(ops)
+		}
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	content, err := common.Marshal(groups)
+	if err != nil {
+		common.SysLog(common.LogText("Could not encode image capabilities: %v", err))
+		return nil
+	}
+	version := sha256.New()
+	version.Write([]byte(p.Contract.ContractVersion))
+	version.Write([]byte{0})
+	version.Write(content)
+	return &EffectiveImage{Version: hex.EncodeToString(version.Sum(nil)[:8]), Groups: groups}
+}
+
+// ProjectImageContractForGroups returns a shallow copy of p.Contract whose
+// operations reflect the union of operations served in effective.Groups only
+// when every visible enabled group is represented in effective.Groups. If any
+// visible group still lacks a complete declaration (e.g. during compat rollout),
+// the original contract is preserved so reachable legacy operations are not masked.
+func (p Pricing) ProjectImageContractForGroups(effective *EffectiveImage) *modelcontracts.Contract {
+	if p.Contract == nil || p.Contract.Family != "image" || effective == nil || len(effective.Groups) == 0 {
+		return p.Contract
+	}
+	for _, group := range p.EnableGroup {
+		if group == "" || group == "auto" {
+			continue
+		}
+		if _, ok := effective.Groups[group]; !ok {
+			return p.Contract
+		}
+	}
+	allowed := make(map[string]struct{})
+	for _, ops := range effective.Groups {
+		for _, op := range ops {
+			allowed[op] = struct{}{}
+		}
+	}
+	copyContract := *p.Contract
+	filteredOps := make([]modelcontracts.Operation, 0, len(p.Contract.Operations))
+	filteredIDs := make([]string, 0, len(p.Contract.OperationIDs))
+	for _, op := range p.Contract.Operations {
+		if _, ok := allowed[op.ID]; ok {
+			filteredOps = append(filteredOps, op)
+			filteredIDs = append(filteredIDs, op.ID)
+		}
+	}
+	copyContract.Operations = filteredOps
+	copyContract.OperationIDs = filteredIDs
+	return &copyContract
 }
 
 type EffectiveVideo struct {
@@ -487,6 +558,100 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	return operationsByModel, nil
 }
 
+func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChannel, useCache bool) (map[string]map[string][]string, error) {
+	var imageAbilities []AbilityWithChannel
+	channelIDs := make(map[int]struct{})
+	for _, ability := range enableAbilities {
+		contract, ok := modelcontracts.For(ability.Model)
+		if !ok || contract.Family != "image" {
+			continue
+		}
+		imageAbilities = append(imageAbilities, ability)
+		channelIDs[ability.ChannelId] = struct{}{}
+	}
+	if len(imageAbilities) == 0 {
+		return nil, nil
+	}
+
+	var channelsByID map[int]*Channel
+	if useCache {
+		channelSyncLock.RLock()
+		channelsByID = channelsIDM
+	} else {
+		var channels []*Channel
+		if err := db.Select("id", "status", "settings").
+			Where("id IN ? AND status = ?", slices.Collect(maps.Keys(channelIDs)), common.ChannelStatusEnabled).Find(&channels).Error; err != nil {
+			return nil, err
+		}
+		channelsByID = make(map[int]*Channel, len(channels))
+		for _, channel := range channels {
+			channelsByID[channel.Id] = channel
+		}
+	}
+
+	type groupAccum struct {
+		ops         map[string]struct{}
+		hasDeclared bool
+		hasMissing  bool
+	}
+	accums := make(map[string]map[string]*groupAccum)
+	for _, ability := range imageAbilities {
+		channel := channelsByID[ability.ChannelId]
+		if channel == nil || channel.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		if useCache && !slices.Contains(group2model2channels[ability.Group][ability.Model], ability.ChannelId) {
+			continue
+		}
+		groups := accums[ability.Model]
+		if groups == nil {
+			groups = make(map[string]*groupAccum)
+			accums[ability.Model] = groups
+		}
+		acc := groups[ability.Group]
+		if acc == nil {
+			acc = &groupAccum{ops: make(map[string]struct{})}
+			groups[ability.Group] = acc
+		}
+		var other dto.ChannelOtherSettings
+		if strings.TrimSpace(channel.OtherSettings) != "" {
+			if err := common.UnmarshalJsonStr(channel.OtherSettings, &other); err != nil {
+				acc.hasMissing = true
+				continue
+			}
+		}
+		capability, declared := other.LookupImageCapability(ability.Model)
+		if !declared || capability.Validate() != nil {
+			acc.hasMissing = true
+			continue
+		}
+		acc.hasDeclared = true
+		for _, op := range capability.Operations {
+			acc.ops[op] = struct{}{}
+		}
+	}
+	if useCache {
+		channelSyncLock.RUnlock()
+	}
+
+	result := make(map[string]map[string][]string)
+	for modelName, groups := range accums {
+		for group, acc := range groups {
+			// Leave groups unmodified while any channel lacks a valid declaration
+			// (e.g. during compat rollout) to avoid masking active legacy traffic.
+			if !acc.hasDeclared || acc.hasMissing {
+				continue
+			}
+			ops := slices.Sorted(maps.Keys(acc.ops))
+			if result[modelName] == nil {
+				result[modelName] = make(map[string][]string)
+			}
+			result[modelName][group] = ops
+		}
+	}
+	return result, nil
+}
+
 // loadPricingGroupDimensions extracts channel-level route dimensions per group
 // for models whose billing expression varies by group-mapped upstream route.
 // Lock order matches loadPricingVideoOperations: updatePricingLock -> channelSyncLock.
@@ -633,6 +798,13 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 		}
 		common.SysLog(common.LogText("Could not load channels for video capabilities: %v", err))
 	}
+	imageOperationsByModel, err := loadPricingImageOperations(db, enableAbilities, common.MemoryCacheEnabled && !requireComplete)
+	if err != nil {
+		if requireComplete {
+			return pricingSnapshot{}, fmt.Errorf("load channels for image capabilities: %w", err)
+		}
+		common.SysLog(common.LogText("Could not load channels for image capabilities: %v", err))
+	}
 	groupDimensionsByModel, err := loadPricingGroupDimensions(db, enableAbilities, common.MemoryCacheEnabled && !requireComplete)
 	if err != nil {
 		if requireComplete {
@@ -740,6 +912,7 @@ func readPricingSnapshot(db *gorm.DB, requireComplete bool) (pricingSnapshot, er
 			EnableGroup:            enabledGroups,
 			SupportedEndpointTypes: endpointTypes[model],
 			videoOperationsByGroup: videoOperationsByModel[model],
+			imageOperationsByGroup: imageOperationsByModel[model],
 			groupBillingDimensions: groupDimensionsByModel[model],
 		}
 
