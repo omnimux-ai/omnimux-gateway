@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net/http"
+
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
@@ -42,10 +44,14 @@ func abortTokenAuthMessage(c *gin.Context, statusCode int, message string, code 
 }
 
 func writeOpenAIErrorMessage(c *gin.Context, statusCode int, message, code string) {
+	errorType := "new_api_error"
+	if statusCode == http.StatusBadRequest && (code == "" || code == string(types.ErrorCodeInvalidRequest)) {
+		errorType = "invalid_request_error"
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"message": common.MessageWithRequestId(message, c.GetString(common.RequestIdKey)),
-			"type":    "new_api_error",
+			"type":    errorType,
 			"code":    code,
 		},
 	})
