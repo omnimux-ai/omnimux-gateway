@@ -1105,7 +1105,7 @@ func TestInfluencerPlannerEndToEndCacheSelectorOrderAndAutoDisable(t *testing.T)
 		autoBan := 1
 		ch := &model.Channel{
 			Name:     name,
-			Type:     constant.ChannelTypeOpenAI,
+			Type:     constant.ChannelTypeSub2API,
 			Status:   common.ChannelStatusEnabled,
 			Group:    "gemini-4-multimodal",
 			Models:   "gemini-4-hydrogen",
@@ -1679,5 +1679,165 @@ func TestInfluencerPlannerMultiModelFailover(t *testing.T) {
 		_, err = tiktokToolAIChatViaChannel(context.Background(), "gemini-helium-explicit", "inf-planner-multimodal", "sys", "hello", nil)
 		require.Error(t, err)
 		assert.Empty(t, gotModels)
+	})
+}
+
+func TestInfluencerPlannerMixedProtocolFailoverAndMaxRoutes(t *testing.T) {
+	assert.Equal(t, 8, influencerMotionPlannerMaxRoutes)
+
+	t.Run("gemini native channel fails over to openai-compatible channel with json response_format", func(t *testing.T) {
+		var nativeCalls int
+		var oaiPath string
+		var oaiBody map[string]any
+		nativeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			nativeCalls++
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"message":"upstream down"}}`)
+		}))
+		defer nativeSrv.Close()
+		oaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			oaiPath = r.URL.Path
+			raw, _ := io.ReadAll(r.Body)
+			_ = common.Unmarshal(raw, &oaiBody)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"chatcmpl-1","choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}],"usage":{"prompt_tokens":440,"completion_tokens":12,"total_tokens":452}}`)
+		}))
+		defer oaiSrv.Close()
+
+		p120 := int64(120)
+		p60 := int64(60)
+		chNative := plannerLine(p120, nativeSrv.URL, "k1")
+		chNative.Id = 1
+		chNative.Type = constant.ChannelTypeSub2API
+		chOpenAI := plannerLine(p60, oaiSrv.URL, "k2")
+		chOpenAI.Id = 2
+		chOpenAI.Type = constant.ChannelTypeOpenAI
+
+		assert.Equal(t, influencerPlannerProtocolOpenAIChat, influencerPlannerProtocolForChannel("gemini-4-neon", chOpenAI))
+		assert.Equal(t, influencerPlannerProtocolGeminiNative, influencerPlannerProtocolForChannel("gemini-4-neon", chNative))
+
+		lines := []*model.Channel{chNative, chOpenAI}
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:            "gemini-4-neon",
+			Group:            "inf-planner-multimodal",
+			MaxRoutes:        influencerMotionPlannerMaxRoutes,
+			Protocol:         influencerPlannerProtocolGeminiNative,
+			ResponseMIMEType: "application/json",
+			System:           "sys",
+			Content: []map[string]any{
+				{"type": "text", "text": "inspect"},
+				{"type": "file", "file": map[string]any{"filename": "ref.mp4", "file_data": "data:video/mp4;base64,VklERU8="}},
+			},
+			Session: newInfluencerPlannerSession(),
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(lines, retry, filters), nil
+			},
+			LogPrefix: "mixed protocol failover",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, nativeCalls)
+		assert.Equal(t, "/v1/chat/completions", oaiPath)
+		assert.Equal(t, string(influencerPlannerProtocolOpenAIChat), ex.Transport)
+		assert.Equal(t, 2, ex.ChannelID)
+		assert.Equal(t, `{"ok":true}`, ex.Text)
+		rf, ok := oaiBody["response_format"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "json_object", rf["type"])
+	})
+
+	t.Run("max routes traverses more than four channels across three models", func(t *testing.T) {
+		var calls int
+		failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"message":"down"}}`)
+		}))
+		defer failSrv.Close()
+		okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer okSrv.Close()
+
+		p := int64(100)
+		makeLine := func(id int, url string) *model.Channel {
+			ch := plannerLine(p, url, "k")
+			ch.Id = id
+			ch.Type = constant.ChannelTypeSub2API
+			return ch
+		}
+		byModel := map[string][]*model.Channel{
+			"gemini-helium":     {makeLine(1, failSrv.URL), makeLine(2, failSrv.URL)},
+			"gemini-4-hydrogen": {makeLine(3, failSrv.URL), makeLine(4, failSrv.URL)},
+			"gemini-4-neon":     {makeLine(5, failSrv.URL), makeLine(6, okSrv.URL)},
+		}
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-hydrogen", "gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      influencerMotionPlannerMaxRoutes,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			Session:        newInfluencerPlannerSession(),
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(byModel[modelName], retry, filters), nil
+			},
+			LogPrefix: "three model six line failover",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 6, calls)
+		assert.Equal(t, 6, ex.ChannelID)
+		assert.Equal(t, "gemini-4-neon", ex.Model)
+	})
+
+	t.Run("skips openai_chat channel without dialing for file_uri media input", func(t *testing.T) {
+		disabled := stubPlannerSyncHealthHooks(t, true)
+		var oaiCalls, nativeCalls int
+		oaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			oaiCalls++
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer oaiSrv.Close()
+		nativeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			nativeCalls++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, plannerNativeSuccess)
+		}))
+		defer nativeSrv.Close()
+
+		p90, p60 := int64(90), int64(60)
+		chOpenAI := plannerLine(p90, oaiSrv.URL, "k1")
+		chOpenAI.Id = 1
+		chOpenAI.Type = constant.ChannelTypeOpenAI
+		chNative := plannerLine(p60, nativeSrv.URL, "k2")
+		chNative.Id = 2
+		chNative.Type = constant.ChannelTypeSub2API
+
+		lines := []*model.Channel{chOpenAI, chNative}
+		ex, err := influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:     "gemini-4-neon",
+			Group:     "inf-planner-multimodal",
+			MaxRoutes: influencerMotionPlannerMaxRoutes,
+			Protocol:  influencerPlannerProtocolGeminiNative,
+			System:    "sys",
+			Content: []map[string]any{
+				{"type": "text", "text": "inspect"},
+				{"type": "file_uri", "file_uri": "https://generativelanguage.googleapis.com/v1beta/files/abc", "mime_type": "video/mp4"},
+			},
+			Session: newInfluencerPlannerSession(),
+			SelectChannel: func(_, _ string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				return selectTestPlannerChannel(lines, retry, filters), nil
+			},
+			LogPrefix: "file_uri skip openai_chat",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 0, oaiCalls)
+		assert.Equal(t, 1, nativeCalls)
+		assert.Empty(t, *disabled)
+		assert.Equal(t, string(influencerPlannerProtocolGeminiNative), ex.Transport)
+		assert.Equal(t, 2, ex.ChannelID)
+		assert.Equal(t, "planned answer", ex.Text)
 	})
 }

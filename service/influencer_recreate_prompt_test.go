@@ -126,7 +126,7 @@ func recreateLine(priority int64, baseURL, key string) *model.Channel {
 	weight := uint(0)
 	return &model.Channel{
 		Id:       int(priority),
-		Type:     constant.ChannelTypeOpenAI,
+		Type:     constant.ChannelTypeSub2API,
 		Name:     "recreate planner fixture",
 		Key:      key,
 		BaseURL:  &baseURL,

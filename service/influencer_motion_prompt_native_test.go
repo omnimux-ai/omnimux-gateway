@@ -33,7 +33,7 @@ func plannerLine(priority int64, baseURL, key string) *model.Channel {
 	weight := uint(0)
 	return &model.Channel{
 		Id:       int(priority),
-		Type:     constant.ChannelTypeOpenAI,
+		Type:     constant.ChannelTypeSub2API,
 		Name:     "planner fixture",
 		Key:      key,
 		BaseURL:  &baseURL,
