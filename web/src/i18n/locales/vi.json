@@ -3416,7 +3416,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
     "For content that sells,": "Cho nội dung bán hàng,",
@@ -10217,6 +10217,17 @@
     "Sign in or sign up": "Đăng nhập hoặc đăng ký",
     "Sign in with SMS": "Đăng nhập bằng SMS",
     "Sign in with password": "Đăng nhập bằng mật khẩu",
-    "Verification code sent": "Đã gửi mã xác minh"
+    "Verification code sent": "Đã gửi mã xác minh",
+    "Sign in to continue authorization": "Đăng nhập để tiếp tục ủy quyền",
+    "Authorize sign-in": "Ủy quyền đăng nhập",
+    "Client authorization": "Ủy quyền ứng dụng khách",
+    "Only continue if you started this sign-in request": "Chỉ tiếp tục nếu bạn tự bắt đầu yêu cầu đăng nhập này",
+    "Sign in and authorize": "Đăng nhập và ủy quyền",
+    "Completing authorization...": "Đang hoàn tất ủy quyền...",
+    "Confirm authorization": "Xác nhận ủy quyền",
+    "Only confirm if you started this in {{client}}": "Chỉ xác nhận nếu bạn bắt đầu từ {{client}}",
+    "Verification successful": "Xác minh thành công",
+    "You can close this page and return to {{client}}.": "Bạn có thể đóng trang này và quay lại {{client}}.",
+    "No credentials were issued.": "Không có thông tin xác thực nào được cấp."
   }
 }

@@ -158,7 +158,7 @@ it('shows CLI context on sign-in, avoids duplicate terms footer when consent che
   )
 
   expect(
-    await screen.findByText('Sign in to continue CLI authorization')
+    await screen.findByText('Sign in to continue authorization')
   ).toBeVisible()
   expect(screen.getByRole('checkbox')).toBeInTheDocument()
   expect(

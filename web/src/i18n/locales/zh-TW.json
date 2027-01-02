@@ -3416,7 +3416,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "進階自訂渠道僅對 /v1/responses 且不做協定轉換的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
     "For content that sells,": "為帶貨內容，",
@@ -10217,6 +10217,17 @@
     "Sign in or sign up": "登入或註冊",
     "Sign in with SMS": "使用手機驗證碼登入",
     "Sign in with password": "使用帳號密碼登入",
-    "Verification code sent": "驗證碼已傳送"
+    "Verification code sent": "驗證碼已傳送",
+    "Sign in to continue authorization": "登入後繼續授權",
+    "Authorize sign-in": "授權登入",
+    "Client authorization": "用戶端授權",
+    "Only continue if you started this sign-in request": "僅在本人發起登入授權時繼續",
+    "Sign in and authorize": "登入並確認授權",
+    "Completing authorization...": "正在完成授權...",
+    "Confirm authorization": "確認授權",
+    "Only confirm if you started this in {{client}}": "僅在本人於 {{client}} 發起時確認",
+    "Verification successful": "驗證登入成功",
+    "You can close this page and return to {{client}}.": "已完成驗證，請關閉此頁返回 {{client}}。",
+    "No credentials were issued.": "未發放任何憑證。"
   }
 }

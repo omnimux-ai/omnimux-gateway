@@ -42,6 +42,41 @@ export function isOAuthConsentRedirect(redirect?: string): boolean {
   return redirect === '/oauth/consent' || redirect.startsWith('/oauth/consent?')
 }
 
+const authRoutePrefixes = [
+  '/sign-in',
+  '/sign-up',
+  '/otp',
+  '/forgot-password',
+  '/reset-password',
+] as const
+
+export function isAuthRoutePath(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] ?? ''
+  return authRoutePrefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  )
+}
+
+export function buildSignInRedirectDestination(
+  currentHref: string,
+  origin: string
+): string | undefined {
+  const sanitized = sanitizeAuthRedirect(currentHref, origin)
+  if (!sanitized || sanitized === '/' || isAuthRoutePath(sanitized)) {
+    return undefined
+  }
+  return sanitized
+}
+
+export function buildSignInRedirectHref(
+  currentHref: string,
+  origin: string
+): string {
+  const destination = buildSignInRedirectDestination(currentHref, origin)
+  if (!destination) return '/sign-in'
+  return `/sign-in?redirect=${encodeURIComponent(destination)}`
+}
+
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
 export function getSavedLanguage(user: AuthUser): string | undefined {

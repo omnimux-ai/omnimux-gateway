@@ -57,7 +57,7 @@ export function SignIn() {
           {showCliContext && (
             <div className='border-border/80 bg-card text-foreground/80 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
               <Terminal className='size-3.5 shrink-0' aria-hidden='true' />
-              <span>{t('Sign in to continue CLI authorization')}</span>
+              <span>{t('Sign in to continue authorization')}</span>
             </div>
           )}
           {showOAuthContext && (

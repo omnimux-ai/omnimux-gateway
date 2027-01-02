@@ -36,6 +36,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { AxiosError, AxiosHeaders } from 'axios'
 import i18next from 'i18next'
+import { StrictMode } from 'react'
 import { Toaster, toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -95,7 +96,33 @@ function proofResponse() {
   }
 }
 
-function renderAuthorization(initialEntry = '/cli/login?user_code=ABCD-EFGH') {
+function appGrantResponse(
+  userCode = 'ABCD-EFGH',
+  clientName = '星镜拍 iOS/Android App'
+) {
+  return {
+    data: {
+      success: true,
+      data: {
+        verification_scope: 'cli.device.approve',
+        verification_context: {
+          device_flow_id: 42,
+          user_code: userCode.replace('-', ''),
+          client_name: clientName,
+          scopes: ['profile:read', 'influencer_admin:write'],
+          expires_at: 9999999999,
+        },
+      },
+    },
+  }
+}
+
+const PENDING_AUTO_APPROVE_KEY = 'omnimux:cli-login:pending-auto-approve'
+
+function renderAuthorization(
+  initialEntry = '/cli/login?user_code=ABCD-EFGH',
+  options?: { strictMode?: boolean }
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -130,11 +157,14 @@ function renderAuthorization(initialEntry = '/cli/login?user_code=ABCD-EFGH') {
       initialEntries: [initialEntry],
     }),
   })
-  const view = render(
+  const tree = (
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
       <Toaster />
     </QueryClientProvider>
+  )
+  const view = render(
+    options?.strictMode ? <StrictMode>{tree}</StrictMode> : tree
   )
   return { ...view, router, client }
 }
@@ -233,6 +263,7 @@ afterEach(async () => {
     Reflect.deleteProperty(window, 'closed')
   }
   await i18next.changeLanguage('en')
+  window.sessionStorage.clear()
   cleanup()
   useAuthStore.getState().auth.reset()
   toast.dismiss()
@@ -410,22 +441,31 @@ it('a rejected approval keeps the page retryable and never reports success', asy
   expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
 })
 
-it('signed-out authorization keeps the device code in the sign-in redirect', async () => {
+it('signed-out authorization keeps the device code in the sign-in redirect and arms auto-approve intent', async () => {
   useAuthStore.getState().auth.reset()
   const { router } = renderAuthorization()
   await userEvent.click(
-    await screen.findByRole('button', { name: 'Sign in to continue' })
+    await screen.findByRole('button', { name: 'Sign in and authorize' })
   )
   expect(await screen.findByText('Sign-in destination')).toBeVisible()
   expect(router.state.location.search).toEqual({
     redirect: '/cli/login?user_code=ABCD-EFGH',
   })
+  const stored = JSON.parse(
+    window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY) ?? '{}'
+  ) as { userCode?: string; createdAt?: number }
+  expect(stored.userCode).toBe('ABCDEFGH')
+  expect(typeof stored.createdAt).toBe('number')
   expect(router.history.length).toBe(1)
   expect(api.post).not.toHaveBeenCalled()
 })
 
-it('signed-out authorization offers sign-up keeping the device code redirect', async () => {
+it('signed-out authorization offers sign-up keeping the device code redirect without arming auto-approve', async () => {
   useAuthStore.getState().auth.reset()
+  window.sessionStorage.setItem(
+    PENDING_AUTO_APPROVE_KEY,
+    JSON.stringify({ userCode: 'ABCDEFGH', createdAt: Date.now() })
+  )
   const { router } = renderAuthorization()
   await userEvent.click(
     await screen.findByRole('link', { name: 'Sign up and authorize' })
@@ -434,6 +474,7 @@ it('signed-out authorization offers sign-up keeping the device code redirect', a
   expect(router.state.location.search).toEqual({
     redirect: '/cli/login?user_code=ABCD-EFGH',
   })
+  expect(window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY)).toBeNull()
   expect(router.history.length).toBe(1)
   expect(api.post).not.toHaveBeenCalled()
 })
@@ -890,4 +931,212 @@ it('shows admin privilege error instead of invalid code when approve returns 403
     await screen.findByText('Admin privileges are required for this action.')
   ).toBeVisible()
   expect(screen.queryByText('Invalid or expired code')).not.toBeInTheDocument()
+})
+
+it('auto-approves an armed app authorization once under StrictMode and hides dashboard CTA with 4500ms fallback', async () => {
+  setWindowClosed(false)
+  window.sessionStorage.setItem(
+    PENDING_AUTO_APPROVE_KEY,
+    JSON.stringify({ userCode: 'ABCDEFGH', createdAt: Date.now() })
+  )
+  vi.mocked(api.get).mockImplementation(async (url) => {
+    if (url !== '/api/verify/methods') throw new Error(`Unexpected GET ${url}`)
+    return {
+      data: {
+        success: true,
+        data: {
+          scope: 'cli.device.approve',
+          methods: [{ method: 'session', available: true }],
+          oauth_providers: [],
+          password_encryption_enabled: false,
+        },
+      },
+    }
+  })
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return appGrantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/verify') {
+      return {
+        data: {
+          success: true,
+          data: {
+            proof_token: 'local-session-proof',
+            scope: 'cli.device.approve',
+            method: 'session',
+            expires_at: 9999999999,
+          },
+        },
+      }
+    }
+    if (url === '/api/user/device/approve') {
+      return { data: { success: true, data: { approved: true } } }
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  renderAuthorization('/cli/login?user_code=ABCD-EFGH', { strictMode: true })
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(screen.getByText('Verification successful')).toBeVisible()
+  expect(screen.getByText('Closing this page...')).toBeVisible()
+  expect(screen.queryByText('Go to dashboard')).not.toBeInTheDocument()
+  expect(screen.queryByText('CLI authorized')).not.toBeInTheDocument()
+  expect(window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY)).toBeNull()
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.filter(([url]) => url === '/api/user/device/approve')
+  ).toHaveLength(1)
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(799)
+  })
+  expect(window.close).not.toHaveBeenCalled()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(window.close).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(4499)
+  })
+  expect(screen.getByText('Closing this page...')).toBeVisible()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(
+    screen.getByText(
+      'You can close this page and return to 星镜拍 iOS/Android App.'
+    )
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Go to dashboard' })
+  ).not.toBeInTheDocument()
+})
+
+it('does not auto-approve signed-in visits without armed intent or with mismatched/expired intent', async () => {
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return appGrantResponse((body as { user_code: string }).user_code)
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+
+  const cases: Array<string | null> = [
+    null,
+    JSON.stringify({ userCode: 'ZZZZYYYY', createdAt: Date.now() }),
+    JSON.stringify({ userCode: 'ABCDEFGH', createdAt: Date.now() - 6 * 60_000 }),
+  ]
+
+  for (const rawIntent of cases) {
+    cleanup()
+    window.sessionStorage.clear()
+    if (rawIntent) {
+      window.sessionStorage.setItem(PENDING_AUTO_APPROVE_KEY, rawIntent)
+    }
+    renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+    expect(
+      await screen.findByRole('button', { name: 'Confirm authorization' })
+    ).toBeEnabled()
+    expect(
+      vi
+        .mocked(api.post)
+        .mock.calls.filter(([url]) => url === '/api/user/device/approve')
+    ).toHaveLength(0)
+  }
+})
+
+it('clears armed intent and stops retrying when auto-approve returns 403', async () => {
+  window.sessionStorage.setItem(
+    PENDING_AUTO_APPROVE_KEY,
+    JSON.stringify({ userCode: 'ABCDEFGH', createdAt: Date.now() })
+  )
+  vi.mocked(api.get).mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        scope: 'cli.device.approve',
+        methods: [{ method: 'session', available: true }],
+        oauth_providers: [],
+        password_encryption_enabled: false,
+      },
+    },
+  })
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return appGrantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/verify') {
+      return {
+        data: {
+          success: true,
+          data: {
+            proof_token: 'local-session-proof',
+            scope: 'cli.device.approve',
+            method: 'session',
+            expires_at: 9999999999,
+          },
+        },
+      }
+    }
+    if (url === '/api/user/device/approve') {
+      throw new AxiosError(
+        'Request failed with status code 403',
+        'ERR_BAD_REQUEST',
+        undefined,
+        undefined,
+        {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: new AxiosHeaders(),
+          config: { headers: new AxiosHeaders() },
+          data: {
+            success: false,
+            code: 'AUTH_INSUFFICIENT_PRIVILEGE',
+            message: 'admin privileges required',
+          },
+        }
+      )
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+
+  renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  expect(
+    await screen.findByText('Admin privileges are required for this action.')
+  ).toBeVisible()
+  expect(
+    await screen.findByRole('button', { name: 'Confirm authorization' })
+  ).toBeEnabled()
+  expect(window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY)).toBeNull()
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.filter(([url]) => url === '/api/user/device/approve')
+  ).toHaveLength(1)
+})
+
+it('uses neutral copy when denying an app authorization request', async () => {
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return appGrantResponse((body as { user_code: string }).user_code)
+    }
+    if (url === '/api/user/device/deny') {
+      return { data: { success: true } }
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  await userEvent.click(await screen.findByRole('button', { name: 'Deny' }))
+  expect(await screen.findByText('No credentials were issued.')).toBeVisible()
+  expect(
+    screen.queryByText('No credentials were issued to the CLI.')
+  ).not.toBeInTheDocument()
 })

@@ -29,8 +29,10 @@ const (
 )
 
 // deviceLoginInterval is the default poll interval in seconds (RFC 8628).
+// fork: lowered from 5s to 2s so mobile in-app browsers auto-dismiss promptly
+// after approval; DeviceLoginTokenRateLimit allows 60 polls/60s per IP.
 // Tests may lower it to avoid multi-second sleeps.
-var deviceLoginInterval = 5
+var deviceLoginInterval = 2
 
 type deviceLoginDevicePayload struct {
 	Interval              int                              `json:"interval"`

@@ -1636,3 +1636,37 @@ func TestDeviceLoginVerificationURIPrefersConsoleAddress(t *testing.T) {
 	system_setting.ConsoleAddress = "https://console.example.test/"
 	assert.True(t, strings.HasPrefix(verificationComplete(), "https://console.example.test/cli/login?user_code="), "the browser authorization page lives on the console origin")
 }
+
+func TestDeviceLoginDefaultPollIntervalIsTwoSeconds(t *testing.T) {
+	setupDeviceLoginTestDB(t)
+	assert.Equal(t, 2, deviceLoginInterval)
+
+	codeRec := deviceLoginJSON(t, http.MethodPost, "/api/user/device/code", map[string]string{
+		"client_name": "starmiro",
+	}, nil)
+	require.Equal(t, http.StatusOK, codeRec.Code)
+	var codeBody struct {
+		Success bool `json:"success"`
+		Data    struct {
+			DeviceCode string `json:"device_code"`
+			Interval   int    `json:"interval"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(codeRec.Body.Bytes(), &codeBody))
+	require.True(t, codeBody.Success)
+	assert.Equal(t, 2, codeBody.Data.Interval)
+
+	first := deviceLoginJSON(t, http.MethodPost, "/api/user/device/token", map[string]string{
+		"device_code": codeBody.Data.DeviceCode,
+		"grant_type":  deviceLoginGrantType,
+	}, nil)
+	assert.Contains(t, first.Body.String(), `"code":"authorization_pending"`)
+	assert.Contains(t, first.Body.String(), `"interval":2`)
+
+	immediateSecond := deviceLoginJSON(t, http.MethodPost, "/api/user/device/token", map[string]string{
+		"device_code": codeBody.Data.DeviceCode,
+		"grant_type":  deviceLoginGrantType,
+	}, nil)
+	assert.Contains(t, immediateSecond.Body.String(), `"code":"slow_down"`)
+	assert.Contains(t, immediateSecond.Body.String(), `"interval":2`)
+}

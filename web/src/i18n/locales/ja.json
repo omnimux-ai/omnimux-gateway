@@ -3416,7 +3416,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
     "For content that sells,": "売上につながるコンテンツへ、",
@@ -10217,6 +10217,17 @@
     "Sign in or sign up": "ログインまたは新規登録",
     "Sign in with SMS": "SMS認証コードでログイン",
     "Sign in with password": "パスワードでログイン",
-    "Verification code sent": "確認コードを送信しました"
+    "Verification code sent": "確認コードを送信しました",
+    "Sign in to continue authorization": "ログインして認証を続行",
+    "Authorize sign-in": "ログインを許可",
+    "Client authorization": "クライアント認証",
+    "Only continue if you started this sign-in request": "このログイン要求を自分で開始した場合のみ続行してください",
+    "Sign in and authorize": "ログインして許可",
+    "Completing authorization...": "認証を完了しています...",
+    "Confirm authorization": "認証を確定",
+    "Only confirm if you started this in {{client}}": "{{client}} から自分で開始した場合のみ確認してください",
+    "Verification successful": "認証が完了しました",
+    "You can close this page and return to {{client}}.": "このページを閉じて {{client}} に戻ってください。",
+    "No credentials were issued.": "認証情報は発行されませんでした。"
   }
 }
