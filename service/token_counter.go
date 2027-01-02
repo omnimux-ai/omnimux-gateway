@@ -91,7 +91,7 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 					if duration < 0 {
 						duration = 0
 					}
-					if dto.IsMiniMaxASRModel(reqModel) && duration > dto.MiniMaxASRMaxDurationSeconds {
+					if dto.IsMiniMaxASRModel(reqModel) && (math.IsNaN(duration) || math.IsInf(duration, 0) || duration > dto.MiniMaxASRMaxDurationSeconds) {
 						return 0, asMediaInputError(fmt.Errorf("audio duration %.2fs exceeds MiniMax ASR maximum %ds", duration, dto.MiniMaxASRMaxDurationSeconds))
 					}
 					// 一分钟 1000 token，与 $price / minute 对齐。

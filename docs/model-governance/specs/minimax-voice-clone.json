@@ -55,6 +55,17 @@
   ],
   "max_input_bytes": 20971520,
   "max_input_seconds": 300,
+  "reference_audios": {
+    "min": 1,
+    "max": 1,
+    "formats": [
+      "mp3",
+      "m4a",
+      "wav"
+    ],
+    "max_bytes_each": 20971520,
+    "max_seconds_each": 300
+  },
   "output_formats": [
     "json"
   ],
@@ -105,8 +116,8 @@
     "pricing_basis": "upfront_voice_plus_preview_chars",
     "unit_price_usd": 1.5,
     "notes": {
-      "zh": "官方按量付费价：快速复刻 $1.50/音色（国内站 ¥9.90/音色），试听文本另按所选语音合成模型字符单价计费。网关在创建音色时一次性收齐。",
-      "en": "Official pay-as-you-go pricing: $1.50 per cloned voice (CN ¥9.90/voice); optional preview text is billed at the selected TTS model rate. Charged upfront at creation time on the gateway."
+      "zh": "官方按量付费价：快速复刻 $1.50/音色（国内站 ¥9.90/音色），试听文本官方按所选合成模型单价计费；网关内置表达式默认按保守高清档 $100/百万计费字符结算（管理员配置优先覆盖），在创建音色时一次性收齐。",
+      "en": "Official pay-as-you-go pricing: $1.50 per cloned voice (CN ¥9.90/voice); upstream bills preview text at the selected TTS model rate. The gateway built-in expression defaults conservatively to $100 per 1M billable chars (overridable via billing config) and charges upfront at creation time."
     }
   }
 }

@@ -251,6 +251,33 @@ func TestMiniMaxSyncTTSUpgrade(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"usage_characters":88`)
 	})
 
+	t.Run("explicit stream=false overrides metadata.stream=true", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", nil)
+		info := &relaycommon.RelayInfo{
+			RelayMode:       relayconstant.RelayModeAudioSpeech,
+			OriginModelName: "minimax-speech-2.8-hd",
+			ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://api.minimax.cn"},
+		}
+		streamFalse := false
+		req := dto.AudioRequest{
+			Model:    "minimax-speech-2.8-hd",
+			Input:    "hello",
+			Stream:   &streamFalse,
+			Metadata: json.RawMessage(`{"stream":true}`),
+		}
+		adaptor := &Adaptor{}
+		reader, err := adaptor.ConvertAudioRequest(c, info, req)
+		require.NoError(t, err)
+		body, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		var payload map[string]any
+		require.NoError(t, common.Unmarshal(body, &payload))
+		assert.Equal(t, false, payload["stream"])
+		assert.False(t, info.IsStream)
+	})
+
 	t.Run("maps MiniMax base_resp status codes cleanly", func(t *testing.T) {
 		assert.Equal(t, http.StatusTooManyRequests, MapMiniMaxStatusCode(1002))
 		assert.Equal(t, http.StatusUnauthorized, MapMiniMaxStatusCode(1004))

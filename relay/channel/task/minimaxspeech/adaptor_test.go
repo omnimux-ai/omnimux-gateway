@@ -180,6 +180,23 @@ func TestAsyncTTSLifecycleAndValidation(t *testing.T) {
 		contentReq, err := a.BuildContentRequest(c.Request.Context(), task, "audio", nilJSONClientReq())
 		require.NoError(t, err)
 		assert.Contains(t, contentReq.URL, "file_id=999001")
+
+		// Verify string file_id merges cleanly without dropping submit-time metadata.
+		taskStr := &model.Task{
+			TaskID: "task_async_str",
+			Action: constant.TaskActionAsyncTTS,
+			Status: model.TaskStatusInProgress,
+			Data:   []byte(`{"task_id":"123456","model":"minimax-speech-2.8-hd","audio_format":"wav","usage_characters":77}`),
+		}
+		ti, err := a.ParseTaskResult(taskStr, nil, []byte(`{"task_id":"123456","status":"Success","file_id":"999002","base_resp":{"status_code":0,"status_msg":"success"}}`))
+		require.NoError(t, err)
+		assert.Equal(t, string(model.TaskStatusSuccess), ti.Status)
+		merged, err := unmarshalAsyncTTSTaskData(taskStr.Data)
+		require.NoError(t, err)
+		assert.Equal(t, int64(999002), merged.FileID)
+		assert.Equal(t, int64(77), merged.UsageCharacters)
+		assert.Equal(t, "minimax-speech-2.8-hd", merged.Model)
+		assert.Equal(t, "wav", merged.AudioFormat)
 	})
 
 	t.Run("rejects foreign omnimux_ voice in async TTS", func(t *testing.T) {

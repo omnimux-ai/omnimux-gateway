@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "363021003fd7c411",
+  "version": "6d1ab5ec5e44ab83",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -7923,7 +7923,7 @@
       "model_id": "indextts-2",
       "display_name": "Index TTS2",
       "schemaVersion": "2.0",
-      "contractVersion": "bf1d83b8e889ed26",
+      "contractVersion": "c9613309904551ce",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "indextts",
@@ -7972,7 +7972,7 @@
             {
               "slot": "prompt",
               "type": "text",
-              "required": true
+              "required": false
             },
             {
               "slot": "reference_audio",
@@ -12055,7 +12055,7 @@
       "model_id": "minimax-speech-2.8-hd",
       "display_name": "MiniMax Speech 2.8 HD",
       "schemaVersion": "2.0",
-      "contractVersion": "eba5058b903481dc",
+      "contractVersion": "306fdb54eb8c2f15",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "minimax",
@@ -12095,8 +12095,8 @@
               "maximum": 10,
               "default": 1,
               "limitSource": {
-                "kind": "official_docs",
-                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+                "kind": "policy_conservative",
+                "note": "官方文档为开区间 (0, 10]，保守最小步进下限取 0.01"
               }
             },
             {
@@ -12111,7 +12111,7 @@
               }
             },
             {
-              "name": "output_format",
+              "name": "response_format",
               "type": "enum",
               "enum": [
                 "mp3",
@@ -12125,7 +12125,7 @@
               "default": "mp3",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "audio_setting.format 官方枚举值"
+                "note": "OpenAI 兼容音频编码格式参数（映射到上游 audio_setting.format）；顶层 metadata.output_format 仅用于 hex/url 传输载体"
               }
             },
             {
@@ -12180,8 +12180,8 @@
               "maximum": 10,
               "default": 1,
               "limitSource": {
-                "kind": "official_docs",
-                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+                "kind": "policy_conservative",
+                "note": "官方文档为开区间 (0, 10]，保守最小步进下限取 0.01"
               }
             },
             {
@@ -12196,7 +12196,7 @@
               }
             },
             {
-              "name": "output_format",
+              "name": "response_format",
               "type": "enum",
               "enum": [
                 "mp3",
@@ -12210,7 +12210,7 @@
               "default": "mp3",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "audio_setting.format 官方枚举值"
+                "note": "OpenAI 兼容音频编码格式参数（映射到上游 audio_setting.format）；顶层 metadata.output_format 仅用于 hex/url 传输载体"
               }
             },
             {
@@ -12337,7 +12337,7 @@
       "model_id": "minimax-speech-2.8-turbo",
       "display_name": "MiniMax Speech 2.8 Turbo",
       "schemaVersion": "2.0",
-      "contractVersion": "343a0f26a47127f8",
+      "contractVersion": "94c8b4f6119dc6db",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "minimax",
@@ -12377,8 +12377,8 @@
               "maximum": 10,
               "default": 1,
               "limitSource": {
-                "kind": "official_docs",
-                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+                "kind": "policy_conservative",
+                "note": "官方文档为开区间 (0, 10]，保守最小步进下限取 0.01"
               }
             },
             {
@@ -12393,7 +12393,7 @@
               }
             },
             {
-              "name": "output_format",
+              "name": "response_format",
               "type": "enum",
               "enum": [
                 "mp3",
@@ -12407,7 +12407,7 @@
               "default": "mp3",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "audio_setting.format 官方枚举值"
+                "note": "OpenAI 兼容音频编码格式参数（映射到上游 audio_setting.format）；顶层 metadata.output_format 仅用于 hex/url 传输载体"
               }
             },
             {
@@ -12462,8 +12462,8 @@
               "maximum": 10,
               "default": 1,
               "limitSource": {
-                "kind": "official_docs",
-                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+                "kind": "policy_conservative",
+                "note": "官方文档为开区间 (0, 10]，保守最小步进下限取 0.01"
               }
             },
             {
@@ -12478,7 +12478,7 @@
               }
             },
             {
-              "name": "output_format",
+              "name": "response_format",
               "type": "enum",
               "enum": [
                 "mp3",
@@ -12492,7 +12492,7 @@
               "default": "mp3",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "audio_setting.format 官方枚举值"
+                "note": "OpenAI 兼容音频编码格式参数（映射到上游 audio_setting.format）；顶层 metadata.output_format 仅用于 hex/url 传输载体"
               }
             },
             {
@@ -12619,7 +12619,7 @@
       "model_id": "minimax-voice-clone",
       "display_name": "MiniMax Voice Clone",
       "schemaVersion": "2.0",
-      "contractVersion": "01a0c357881e832d",
+      "contractVersion": "4a69553aca4f89fc",
       "execution_status": "live",
       "family": "audio",
       "brand_id": "minimax",
@@ -12636,7 +12636,22 @@
             {
               "slot": "prompt",
               "type": "text",
-              "required": true
+              "required": false
+            },
+            {
+              "slot": "reference_audio",
+              "type": "audio",
+              "role": "reference",
+              "required": true,
+              "min": 1,
+              "max": 1,
+              "allowedMimes": [
+                "mp3",
+                "m4a",
+                "wav"
+              ],
+              "maxSizeMb": 20,
+              "maxDurationSec": 300
             }
           ],
           "parameters": [
@@ -12706,6 +12721,17 @@
       "output_formats": [
         "json"
       ],
+      "reference_audios": {
+        "min": 1,
+        "max": 1,
+        "formats": [
+          "mp3",
+          "m4a",
+          "wav"
+        ],
+        "max_bytes_each": 20971520,
+        "max_seconds_each": 300
+      },
       "prompt_max_chars": 1000,
       "billing": {
         "unit": "per_voice",
@@ -12716,8 +12742,8 @@
         "unit_price_usd": 1.5,
         "pricing_basis": "upfront_voice_plus_preview_chars",
         "notes": {
-          "en": "Official pay-as-you-go pricing: $1.50 per cloned voice (CN ¥9.90/voice); optional preview text is billed at the selected TTS model rate. Charged upfront at creation time on the gateway.",
-          "zh": "官方按量付费价：快速复刻 $1.50/音色（国内站 ¥9.90/音色），试听文本另按所选语音合成模型字符单价计费。网关在创建音色时一次性收齐。"
+          "en": "Official pay-as-you-go pricing: $1.50 per cloned voice (CN ¥9.90/voice); upstream bills preview text at the selected TTS model rate. The gateway built-in expression defaults conservatively to $100 per 1M billable chars (overridable via billing config) and charges upfront at creation time.",
+          "zh": "官方按量付费价：快速复刻 $1.50/音色（国内站 ¥9.90/音色），试听文本官方按所选合成模型单价计费；网关内置表达式默认按保守高清档 $100/百万计费字符结算（管理员配置优先覆盖），在创建音色时一次性收齐。"
         }
       }
     },

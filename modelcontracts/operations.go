@@ -1152,7 +1152,17 @@ func audioInputs(spec specFile, operationID string) []Input {
 			input.MaxDurationSec = &seconds
 		}
 		return []Input{input}
-	case operationTextToSpeech, operationVoiceClone, operationVoiceDesign, operationTextToMusic, operationEmotionControl:
+	case operationVoiceClone:
+		inputs := []Input{{Slot: "prompt", Type: "text", Required: false}}
+		if media := spec.ReferenceAudios; media != nil && mediaAllowsAny(media.Max) {
+			input := referenceInput("reference_audio", "audio", media)
+			if media.Min != nil && *media.Min >= 1 {
+				input.Required = true
+			}
+			inputs = append(inputs, input)
+		}
+		return inputs
+	case operationTextToSpeech, operationVoiceDesign, operationTextToMusic, operationEmotionControl:
 		inputs := []Input{textPromptInput()}
 		if media := spec.ReferenceAudios; media != nil && mediaAllowsAny(media.Max) {
 			input := referenceInput("reference_audio", "audio", media)

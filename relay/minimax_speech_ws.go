@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	appconstant "github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	appmodel "github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -206,6 +208,11 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 		return nil
 	}
 
+	// Pin selection to MiniMax channels so WS credentials cannot route to another provider.
+	service.GetChannelConstraints(c).AddFilter(taskdto.ChannelFilter{
+		Kind:                taskdto.FilterChannelTypes,
+		AllowedChannelTypes: []int{appconstant.ChannelTypeMiniMax},
+	})
 	retry := &service.RetryParam{
 		Ctx:         c,
 		TokenGroup:  usingGroup,
@@ -249,6 +256,7 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 		TokenId:           c.GetInt("token_id"),
 		TokenKey:          c.GetString("token_key"),
 		TokenUnlimited:    c.GetBool("token_unlimited_quota"),
+		ForcePreConsume:   true,
 		IsStream:          true,
 		StartTime:         time.Now(),
 		ChannelMeta: &relaycommon.ChannelMeta{
@@ -355,6 +363,7 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 
 	// Forward Ping frames from client to upstream so MiniMax's 120s idle timer refreshes.
 	client.SetPingHandler(func(appData string) error {
+		_ = client.SetReadDeadline(time.Now().Add(miniMaxWSMaxIdleDuration))
 		targetWriteMu.Lock()
 		_ = target.WriteControl(websocket.PingMessage, []byte(appData), time.Now().Add(5*time.Second))
 		targetWriteMu.Unlock()
@@ -419,7 +428,7 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 					return errors.New(apiErr.Error())
 				}
 			} else if session, ok := info.Billing.(*service.BillingSession); ok && session != nil {
-				if err := session.Reserve(targetQuota); err != nil {
+				if err := session.ReserveStrict(targetQuota); err != nil {
 					return err
 				}
 			}
@@ -518,9 +527,8 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 				other.SetAdmin("settlement_failure", settlementFailure)
 			}
 			if localClamp != nil {
-				other.SetAdmin("quota_saturation", map[string]any{
-					"clamped": localClamp.Error(),
-				})
+				logger.LogWarn(c, common.LogText("minimax ws quota saturation: %s", localClamp.Error()))
+				other.SetAdmin("quota_saturation", localClamp.AuditMap())
 			}
 			useTime := max(int(time.Since(info.StartTime).Seconds()), 0)
 			if finalChars == 0 && localReservedChars > 0 {
@@ -568,10 +576,20 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 						audioDelivered = true
 					}
 					if ev.ExtraInfo != nil && ev.ExtraInfo.UsageCharacters > 0 {
-						upstreamUsageChars += ev.ExtraInfo.UsageCharacters
+						if ev.ExtraInfo.UsageCharacters > math.MaxInt64-upstreamUsageChars {
+							upstreamUsageChars = math.MaxInt64
+							if lastQuotaClamp == nil {
+								_, clamp := common.QuotaRoundChecked(float64(math.MaxInt64))
+								lastQuotaClamp = clamp
+							}
+						} else {
+							upstreamUsageChars += ev.ExtraInfo.UsageCharacters
+						}
 					}
 					billingMu.Unlock()
-					_ = writeClientRaw(msgType, raw)
+					if err := writeClientRaw(msgType, raw); err != nil {
+						return
+					}
 					if ev.Event == "task_finished" || ev.Event == "task_failed" {
 						return
 					}
@@ -658,7 +676,12 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 				return nil
 			}
 		case "task_finish":
-			_ = writeTarget(msgType, raw)
+			if err := writeTarget(msgType, raw); err != nil {
+				cancel()
+				closeBoth()
+				wg.Wait()
+				return nil
+			}
 			wg.Wait()
 			return nil
 		default:

@@ -401,7 +401,12 @@ func (a *TaskAdaptor) doVoiceCloneRequest(c *gin.Context, info *relaycommon.Rela
 		return nil, &channel.TaskRequestNotSentError{Err: err}
 	}
 	resp, err := channel.DoTaskApiRequest(a, c, info, bytes.NewReader(encoded))
-	if err != nil || resp == nil || resp.StatusCode/100 != 2 {
+	if err != nil {
+		var notSent *channel.TaskRequestNotSentError
+		if errors.As(err, &notSent) {
+			release()
+		}
+	} else if resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500 {
 		release()
 	}
 	return resp, err
@@ -415,7 +420,7 @@ func (a *TaskAdaptor) parseVoiceCloneSubmit(resp *http.Response, info *relaycomm
 			a.claimedNew = false
 		}
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		release()
 		return nil, service.TaskErrorWrapper(err, "read_response_failed", http.StatusInternalServerError)
@@ -448,7 +453,10 @@ func (a *TaskAdaptor) parseVoiceCloneSubmit(resp *http.Response, info *relaycomm
 			UsageCharacters int64 `json:"usage_characters"`
 		}
 		if common.Unmarshal(upstream.ExtraInfo, &extra) == nil && extra.UsageCharacters > 0 {
-			rounded, _ := common.QuotaRoundChecked(float64(extra.UsageCharacters))
+			rounded, clamp := common.QuotaRoundChecked(float64(extra.UsageCharacters))
+			if clamp != nil && info != nil && info.QuotaClamp == nil {
+				info.QuotaClamp = clamp
+			}
 			previewChars = rounded
 		}
 	}

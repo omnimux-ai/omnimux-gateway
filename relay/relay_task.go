@@ -702,7 +702,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 				snap.EstimatedTier = settlement.MatchedTier
 				noteTaskQuotaClamp(info, settlement.Clamp)
 			}
-		} else if !snap.TaskUsageBilling {
+		} else if !snap.TaskUsageBilling && billingexpr.UsesTokenVars(snap.ExprString) && !billingexpr.IsRequestScopedFixedPricing(snap.ExprString) {
 			if tokenProvider, ok := adaptor.(channel.TaskTokenUsageProvider); ok {
 				if actualTokens, hasActual := tokenProvider.ExtractSubmittedTokenUsage(parsed.TaskData); hasActual && actualTokens >= 0 {
 					params := billingexpr.TokenParams{P: float64(actualTokens), Len: float64(actualTokens)}

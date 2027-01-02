@@ -95,6 +95,34 @@ type asyncTTSTaskData struct {
 	Status          string `json:"status,omitempty"`
 }
 
+func unmarshalAsyncTTSTaskData(raw []byte) (asyncTTSTaskData, error) {
+	var wire struct {
+		TaskID          string      `json:"task_id"`
+		FileID          json.Number `json:"file_id"`
+		UsageCharacters int64       `json:"usage_characters"`
+		Model           string      `json:"model"`
+		AudioFormat     string      `json:"audio_format"`
+		Status          string      `json:"status"`
+	}
+	if err := common.Unmarshal(raw, &wire); err != nil {
+		return asyncTTSTaskData{}, err
+	}
+	var fileID int64
+	if rawID := strings.TrimSpace(wire.FileID.String()); rawID != "" {
+		if parsed, err := strconv.ParseInt(rawID, 10, 64); err == nil {
+			fileID = parsed
+		}
+	}
+	return asyncTTSTaskData{
+		TaskID:          wire.TaskID,
+		FileID:          fileID,
+		UsageCharacters: wire.UsageCharacters,
+		Model:           wire.Model,
+		AudioFormat:     wire.AudioFormat,
+		Status:          wire.Status,
+	}, nil
+}
+
 func (a *TaskAdaptor) validateAsyncTTS(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
 	if c == nil || c.Request == nil {
 		return service.TaskErrorWrapperLocal(errors.New("request context is required"), "invalid_request", http.StatusBadRequest)
@@ -254,7 +282,7 @@ func countAsyncUploadBillableChars(filename string, data []byte) (int, error) {
 			contentKind       string
 		)
 		for _, entry := range zr.File {
-			if entry.FileInfo().IsDir() || strings.HasPrefix(filepath.Base(entry.Name), ".") || strings.HasPrefix(entry.Name, "__MACOSX/") {
+			if entry.FileInfo().IsDir() || strings.HasPrefix(filepath.Base(entry.Name), "._") || strings.HasPrefix(entry.Name, "__MACOSX/") {
 				continue
 			}
 			entryExt := strings.ToLower(filepath.Ext(entry.Name))
@@ -384,7 +412,7 @@ func (a *TaskAdaptor) doAsyncTTSRequest(c *gin.Context, info *relaycommon.RelayI
 
 func (a *TaskAdaptor) parseAsyncTTSSubmit(resp *http.Response, info *relaycommon.RelayInfo) (*channel.TaskSubmitResponse, *taskdto.TaskError) {
 	defer service.CloseResponseBodyGracefully(resp)
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return nil, service.TaskErrorWrapper(err, "read_response_failed", http.StatusInternalServerError)
 	}
@@ -460,20 +488,27 @@ func (a *TaskAdaptor) parseAsyncTTSResult(task *model.Task, respBody []byte) (*r
 	case "Success":
 		info.Status = string(model.TaskStatusSuccess)
 		info.Progress = taskcommon.ProgressComplete
+		existing, _ := unmarshalAsyncTTSTaskData(task.Data)
+		existing.Status = "Success"
 		if fileID, err := upstream.FileID.Int64(); err == nil && fileID > 0 {
-			var existing asyncTTSTaskData
-			_ = common.Unmarshal(task.Data, &existing)
 			existing.FileID = fileID
-			existing.Status = "Success"
-			if encoded, mErr := common.Marshal(existing); mErr == nil {
-				task.Data = encoded
-			}
+		}
+		if encoded, mErr := common.Marshal(existing); mErr == nil {
+			task.Data = encoded
 		}
 	case "Failed", "Expired":
 		return relaycommon.FailTaskInfo("minimax async TTS task " + strings.ToLower(strings.TrimSpace(upstream.Status))), nil
 	case "Processing":
 		info.Status = string(model.TaskStatusInProgress)
 		info.Progress = taskcommon.ProgressInProgress
+		existing, _ := unmarshalAsyncTTSTaskData(task.Data)
+		existing.Status = "Processing"
+		if fileID, err := upstream.FileID.Int64(); err == nil && fileID > 0 {
+			existing.FileID = fileID
+		}
+		if encoded, mErr := common.Marshal(existing); mErr == nil {
+			task.Data = encoded
+		}
 	default:
 		info.Status = string(model.TaskStatusNotStart)
 		info.Progress = taskcommon.ProgressSubmitted

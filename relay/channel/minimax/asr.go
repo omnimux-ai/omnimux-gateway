@@ -215,7 +215,7 @@ func handleASRResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 		return handleASRStreamResponse(c, resp, info)
 	}
 
-	body, readErr := io.ReadAll(resp.Body)
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if readErr != nil {
 		return nil, types.NewErrorWithStatusCode(
 			fmt.Errorf("failed to read minimax ASR response: %w", readErr),

@@ -212,15 +212,20 @@ func SetRelayRouter(router *gin.Engine) {
 		// Responses WebSocket route. Channel selection happens after the first
 		// response.create event; each event runs the ordinary request limiter.
 		relayV1Router.GET("/responses", controller.ResponsesWebSocket)
-		// MiniMax sync & bidirectional WebSocket speech routes. Channel selection
-		// and quota reservation happen on task_start / task_continue.
-		relayV1Router.GET("/audio/speech/ws", controller.MiniMaxSpeechWebSocket)
-		relayV1Router.GET("/audio/speech/ws/bidi", controller.MiniMaxSpeechBidiWebSocket)
 		// Owner-scoped async speech task status & content download.
 		relayV1Router.GET("/audio/speech/async/:task_id", controller.GetAsyncSpeechTask)
 		relayV1Router.GET("/audio/speech/async/:task_id/content", controller.GetAsyncSpeechContent)
 	}
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
+	{
+		// MiniMax sync & bidirectional WebSocket speech routes. Channel selection
+		// and quota reservation happen on task_start / task_continue.
+		relayV1Router.GET("/audio/speech/ws", controller.MiniMaxSpeechWebSocket)
+		relayV1Router.GET("/audio/speech/ws/bidi", controller.MiniMaxSpeechBidiWebSocket)
+		// Tenant-isolated MiniMax voice library endpoints (channel type pinned inside controller).
+		relayV1Router.GET("/audio/voices", controller.ListAudioVoices)
+		relayV1Router.DELETE("/audio/voices/:voice_id", controller.DeleteAudioVoice)
+	}
 	{
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")
@@ -276,8 +281,6 @@ func SetRelayRouter(router *gin.Engine) {
 		httpRouter.POST("/audio/speech/async", controller.RelayTask)
 		httpRouter.POST("/audio/voices/clone", controller.RelayTask)
 		httpRouter.POST("/audio/voices/design", controller.RelayTask)
-		httpRouter.GET("/audio/voices", controller.ListAudioVoices)
-		httpRouter.DELETE("/audio/voices/:voice_id", controller.DeleteAudioVoice)
 		httpRouter.POST("/audio/transcriptions", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})

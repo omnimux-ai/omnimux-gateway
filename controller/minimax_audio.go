@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/minimax"
@@ -41,12 +44,18 @@ func GetAsyncSpeechTask(c *gin.Context) {
 		return
 	}
 	var data struct {
-		FileID          int64  `json:"file_id"`
-		UsageCharacters int64  `json:"usage_characters"`
-		Model           string `json:"model"`
-		AudioFormat     string `json:"audio_format"`
+		FileID          json.Number `json:"file_id"`
+		UsageCharacters int64       `json:"usage_characters"`
+		Model           string      `json:"model"`
+		AudioFormat     string      `json:"audio_format"`
 	}
 	_ = common.Unmarshal(task.Data, &data)
+	var fileID int64
+	if rawID := strings.TrimSpace(data.FileID.String()); rawID != "" {
+		if parsed, parseErr := strconv.ParseInt(rawID, 10, 64); parseErr == nil {
+			fileID = parsed
+		}
+	}
 	createdAt := task.CreatedAt
 	if createdAt == 0 {
 		createdAt = task.SubmitTime
@@ -56,14 +65,14 @@ func GetAsyncSpeechTask(c *gin.Context) {
 		"model":            data.Model,
 		"status":           task.Status,
 		"progress":         task.Progress,
-		"file_id":          data.FileID,
+		"file_id":          fileID,
 		"usage_characters": data.UsageCharacters,
 		"audio_format":     data.AudioFormat,
 		"fail_reason":      task.FailReason,
 		"created_at":       createdAt,
 		"finished_at":      task.FinishTime,
 	}
-	if task.Status == model.TaskStatusSuccess && data.FileID > 0 {
+	if task.Status == model.TaskStatusSuccess && fileID > 0 {
 		resp["content_url"] = fmt.Sprintf("/v1/audio/speech/async/%s/content", task.TaskID)
 	}
 	c.Header("Cache-Control", "private, no-store")
@@ -251,6 +260,165 @@ func paginateVoices(items []ownedVoiceEntry, pageSize int, rawCursor string) ([]
 	return page, "", false, nil
 }
 
+var miniMaxVoiceRouteModels = []string{
+	"minimax-speech-2.8-hd",
+	"minimax-speech-2.8-turbo",
+	"minimax-voice-clone",
+	"minimax-voice-design",
+	"speech-2.8-hd",
+	"speech-2.8-turbo",
+	"speech-2.6-hd",
+	"speech-2.6-turbo",
+}
+
+func isMiniMaxVoiceRouteModel(modelName string) bool {
+	m := strings.ToLower(strings.TrimSpace(modelName))
+	return strings.HasPrefix(m, "minimax-speech-") ||
+		strings.HasPrefix(m, "speech-") ||
+		m == taskminimaxspeech.PublicModelVoiceClone ||
+		m == taskminimaxspeech.PublicModelVoiceDesign ||
+		strings.HasPrefix(m, "minimax-asr-") ||
+		m == "asr-1.0"
+}
+
+func tokenAllowsModel(c *gin.Context, modelName string) bool {
+	if !common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) {
+		return true
+	}
+	s, ok := common.GetContextKey(c, constant.ContextKeyTokenModelLimit)
+	if !ok {
+		return false
+	}
+	tokenModelLimit, ok := s.(map[string]bool)
+	if !ok {
+		return false
+	}
+	return middleware.TokenModelLimitAllows(tokenModelLimit, modelName)
+}
+
+func resolveMiniMaxVoiceChannel(c *gin.Context) (string, string, *http.Client, int, string) {
+	if chType := common.GetContextKeyInt(c, constant.ContextKeyChannelType); chType != 0 && chType != constant.ChannelTypeMiniMax {
+		return "", "", nil, http.StatusBadRequest, "Selected channel is not a MiniMax channel"
+	}
+	if apiKey := common.GetContextKeyString(c, constant.ContextKeyChannelKey); apiKey != "" {
+		baseURL := minimax.ResolveBaseURL(common.GetContextKeyString(c, constant.ContextKeyChannelBaseUrl))
+		client, err := service.GetHttpClientWithProxy("")
+		if chID := common.GetContextKeyInt(c, constant.ContextKeyChannelId); chID > 0 {
+			if ch, chErr := model.CacheGetChannel(chID); chErr == nil && ch != nil {
+				st := ch.GetSetting()
+				client, err = service.GetHttpClientWithProxySettings(st.Proxy, st)
+			}
+		}
+		if err != nil {
+			return "", "", nil, http.StatusBadGateway, "Failed to create HTTP client"
+		}
+		return baseURL, apiKey, client, 0, ""
+	}
+
+	var candidates []string
+	if rawModel := strings.TrimSpace(c.Query("model")); rawModel != "" {
+		m := common.ResolveModelWireAlias(rawModel)
+		if !isMiniMaxVoiceRouteModel(m) {
+			return "", "", nil, http.StatusBadRequest, "model must be a MiniMax speech or voice model"
+		}
+		if !tokenAllowsModel(c, m) {
+			return "", "", nil, http.StatusForbidden, fmt.Sprintf("Token does not have access to model %s", m)
+		}
+		candidates = []string{m}
+	} else {
+		for _, m := range miniMaxVoiceRouteModels {
+			if tokenAllowsModel(c, m) {
+				candidates = append(candidates, m)
+			}
+		}
+		if len(candidates) == 0 {
+			return "", "", nil, http.StatusForbidden, "Token does not have access to any MiniMax speech or voice model"
+		}
+	}
+
+	service.GetChannelConstraints(c).AddFilter(taskdto.ChannelFilter{
+		Kind:                taskdto.FilterChannelTypes,
+		AllowedChannelTypes: []int{constant.ChannelTypeMiniMax},
+	})
+	usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+	var lastMsg string
+	lastStatus := http.StatusServiceUnavailable
+	for _, candidate := range candidates {
+		ch, _, selectErr := service.SelectChannelForRequest(c, candidate, &service.RetryParam{
+			Ctx:         c,
+			TokenGroup:  usingGroup,
+			ModelName:   candidate,
+			RequestPath: c.Request.URL.Path,
+			Retry:       common.GetPointer(0),
+		})
+		if selectErr != nil || ch == nil {
+			if selectErr != nil && selectErr.Message != "" {
+				lastMsg = selectErr.Message
+			}
+			if selectErr != nil && selectErr.StatusCode >= 400 {
+				lastStatus = selectErr.StatusCode
+			}
+			continue
+		}
+		if ch.Type != constant.ChannelTypeMiniMax {
+			lastStatus = http.StatusBadGateway
+			lastMsg = "Selected channel is not a MiniMax channel"
+			continue
+		}
+		apiKey, _, keyErr := ch.GetNextEnabledKey()
+		if keyErr != nil || apiKey == "" {
+			lastStatus = http.StatusBadGateway
+			lastMsg = "No available MiniMax channel key"
+			continue
+		}
+		st := ch.GetSetting()
+		client, err := service.GetHttpClientWithProxySettings(st.Proxy, st)
+		if err != nil {
+			return "", "", nil, http.StatusBadGateway, "Failed to create HTTP client"
+		}
+		return minimax.ResolveBaseURL(ch.GetBaseURL()), apiKey, client, 0, ""
+	}
+	if lastMsg == "" {
+		lastMsg = "No available MiniMax channel for voice operation"
+	}
+	return "", "", nil, lastStatus, lastMsg
+}
+
+// resolveOwnedMiniMaxVoiceType confirms a voice belongs to MiniMax (by prefix
+// or matching caller-owned minimax_speech task matched in Go, avoiding SQL LIKE
+// on JSON columns) and returns its voice_type when known.
+func resolveOwnedMiniMaxVoiceType(userID int, voiceID string) (isMiniMax bool, voiceType string) {
+	if strings.HasPrefix(voiceID, taskminimaxspeech.VoiceDesignPrefix) {
+		return true, "voice_generation"
+	}
+	if strings.HasPrefix(voiceID, taskminimaxspeech.VoiceClonePrefix) {
+		return true, "voice_cloning"
+	}
+	var tasks []model.Task
+	if err := model.DB.Where("user_id = ? AND platform = ? AND action IN ?", userID, constant.TaskPlatformMiniMaxSpeech, []string{constant.TaskActionVoiceClone, constant.TaskActionVoiceDesign}).
+		Order("id DESC").Find(&tasks).Error; err != nil {
+		return false, ""
+	}
+	for i := range tasks {
+		var td struct {
+			VoiceID   string `json:"voice_id"`
+			VoiceType string `json:"voice_type"`
+		}
+		if common.Unmarshal(tasks[i].Data, &td) == nil && td.VoiceID == voiceID {
+			vt := strings.ToLower(strings.TrimSpace(td.VoiceType))
+			if vt == "" {
+				if tasks[i].Action == constant.TaskActionVoiceDesign {
+					vt = "voice_generation"
+				} else {
+					vt = "voice_cloning"
+				}
+			}
+			return true, vt
+		}
+	}
+	return false, ""
+}
+
 // ListAudioVoices lists system voices from MiniMax and strictly tenant-isolated
 // cloned/designed voices owned by the calling user.
 func ListAudioVoices(c *gin.Context) {
@@ -285,10 +453,9 @@ func ListAudioVoices(c *gin.Context) {
 	}
 
 	if voiceType == "system" || voiceType == "all" {
-		baseURL := minimax.ResolveBaseURL(common.GetContextKeyString(c, constant.ContextKeyChannelBaseUrl))
-		apiKey := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
-		if apiKey == "" {
-			videoProxyError(c, http.StatusBadGateway, "upstream_error", "No available MiniMax channel key")
+		baseURL, apiKey, client, errStatus, errMsg := resolveMiniMaxVoiceChannel(c)
+		if errStatus != 0 {
+			videoProxyError(c, errStatus, "upstream_error", errMsg)
 			return
 		}
 		reqBody := map[string]any{"voice_type": "system"}
@@ -306,17 +473,6 @@ func ListAudioVoices(c *gin.Context) {
 		}
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 		req.Header.Set("Content-Type", "application/json")
-		client, err := service.GetHttpClientWithProxy("")
-		if chID := common.GetContextKeyInt(c, constant.ContextKeyChannelId); chID > 0 {
-			if ch, chErr := model.CacheGetChannel(chID); chErr == nil && ch != nil {
-				st := ch.GetSetting()
-				client, err = service.GetHttpClientWithProxySettings(st.Proxy, st)
-			}
-		}
-		if err != nil {
-			videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to create HTTP client")
-			return
-		}
 		resp, err := client.Do(req)
 		if err != nil {
 			videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to fetch system voices")
@@ -416,9 +572,14 @@ func DeleteAudioVoice(c *gin.Context) {
 		videoProxyError(c, http.StatusForbidden, "invalid_request_error", "Voice does not belong to the caller")
 		return
 	}
+	isMiniMax, detectedType := resolveOwnedMiniMaxVoiceType(userID, voiceID)
+	if !isMiniMax {
+		videoProxyError(c, http.StatusForbidden, "invalid_request_error", "Voice is not managed by MiniMax")
+		return
+	}
 
 	voiceType := strings.ToLower(strings.TrimSpace(c.Query("voice_type")))
-	if voiceType == "" && c.Request.Body != nil && c.Request.ContentLength > 0 {
+	if voiceType == "" && c.Request.Body != nil && c.Request.ContentLength != 0 {
 		var body struct {
 			VoiceType string `json:"voice_type"`
 		}
@@ -427,30 +588,16 @@ func DeleteAudioVoice(c *gin.Context) {
 		}
 	}
 	if voiceType == "" {
-		if strings.HasPrefix(voiceID, taskminimaxspeech.VoiceDesignPrefix) {
-			voiceType = "voice_generation"
-		} else if strings.HasPrefix(voiceID, taskminimaxspeech.VoiceClonePrefix) {
-			voiceType = "voice_cloning"
-		} else {
-			var t model.Task
-			if dbErr := model.DB.Where("user_id = ? AND platform = ? AND data LIKE ?", userID, constant.TaskPlatformMiniMaxSpeech, "%"+voiceID+"%").Order("id DESC").First(&t).Error; dbErr == nil {
-				if t.Action == constant.TaskActionVoiceDesign {
-					voiceType = "voice_generation"
-				} else {
-					voiceType = "voice_cloning"
-				}
-			}
-		}
+		voiceType = detectedType
 	}
 	if voiceType != "voice_cloning" && voiceType != "voice_generation" {
 		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "voice_type must be voice_cloning or voice_generation")
 		return
 	}
 
-	baseURL := minimax.ResolveBaseURL(common.GetContextKeyString(c, constant.ContextKeyChannelBaseUrl))
-	apiKey := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
-	if apiKey == "" {
-		videoProxyError(c, http.StatusBadGateway, "upstream_error", "No available MiniMax channel key")
+	baseURL, apiKey, client, errStatus, errMsg := resolveMiniMaxVoiceChannel(c)
+	if errStatus != 0 {
+		videoProxyError(c, errStatus, "upstream_error", errMsg)
 		return
 	}
 	payload, _ := common.Marshal(map[string]string{
@@ -464,17 +611,6 @@ func DeleteAudioVoice(c *gin.Context) {
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
-	client, err := service.GetHttpClientWithProxy("")
-	if chID := common.GetContextKeyInt(c, constant.ContextKeyChannelId); chID > 0 {
-		if ch, chErr := model.CacheGetChannel(chID); chErr == nil && ch != nil {
-			st := ch.GetSetting()
-			client, err = service.GetHttpClientWithProxySettings(st.Proxy, st)
-		}
-	}
-	if err != nil {
-		videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to create HTTP client")
-		return
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to delete voice upstream")

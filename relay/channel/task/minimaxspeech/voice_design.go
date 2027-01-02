@@ -97,7 +97,12 @@ func (a *TaskAdaptor) doVoiceDesignRequest(c *gin.Context, info *relaycommon.Rel
 		}
 	}
 	resp, err := channel.DoTaskApiRequest(a, c, info, requestBody)
-	if err != nil || resp == nil || resp.StatusCode/100 != 2 {
+	if err != nil {
+		var notSent *channel.TaskRequestNotSentError
+		if errors.As(err, &notSent) {
+			release()
+		}
+	} else if resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500 {
 		release()
 	}
 	return resp, err
@@ -111,7 +116,7 @@ func (a *TaskAdaptor) parseVoiceDesignSubmit(resp *http.Response, info *relaycom
 			a.claimedNew = false
 		}
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		release()
 		return nil, service.TaskErrorWrapper(err, "read_response_failed", http.StatusInternalServerError)

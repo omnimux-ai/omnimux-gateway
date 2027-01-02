@@ -171,6 +171,65 @@ func TestMiniMaxVoiceManagementIsolationAndAudioOwnership(t *testing.T) {
 		require.NotNil(t, apiErr)
 		assert.Contains(t, apiErr.Error(), "another user")
 	})
+
+	t.Run("voice routes reject non-MiniMax model, allow clone-only token for local list, and refuse deleting non-MiniMax voice", func(t *testing.T) {
+		// Reject non-MiniMax ?model= before channel selection or upstream call.
+		recBadModel := httptest.NewRecorder()
+		cBadModel, _ := gin.CreateTestContext(recBadModel)
+		cBadModel.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/voices?voice_type=system&model=gpt-4o", nil)
+		cBadModel.Set("id", 101)
+		ListAudioVoices(cBadModel)
+		assert.Equal(t, http.StatusBadRequest, recBadModel.Code)
+
+		// Local-only voice_cloning list works for a token limited to minimax-voice-clone.
+		recLocal := httptest.NewRecorder()
+		cLocal, _ := gin.CreateTestContext(recLocal)
+		cLocal.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/voices?voice_type=voice_cloning", nil)
+		cLocal.Set("id", 101)
+		common.SetContextKey(cLocal, constant.ContextKeyTokenModelLimitEnabled, true)
+		common.SetContextKey(cLocal, constant.ContextKeyTokenModelLimit, map[string]bool{"minimax-voice-clone": true})
+		ListAudioVoices(cLocal)
+		assert.Equal(t, http.StatusOK, recLocal.Code)
+
+		// Reject deleting a caller-owned non-MiniMax (e.g. volcvoice) voice record.
+		require.NoError(t, model.ConfirmVoiceCloneOwner(101, "omnimux_volc_vc_other", "t_volc_1"))
+		recCross := httptest.NewRecorder()
+		cCross, _ := gin.CreateTestContext(recCross)
+		cCross.Request = httptest.NewRequest(http.MethodDelete, "/v1/audio/voices/omnimux_volc_vc_other", nil)
+		cCross.Params = gin.Params{{Key: "voice_id", Value: "omnimux_volc_vc_other"}}
+		cCross.Set("id", 101)
+		common.SetContextKey(cCross, constant.ContextKeyChannelBaseUrl, upstream.URL)
+		common.SetContextKey(cCross, constant.ContextKeyChannelKey, "test-key")
+		DeleteAudioVoice(cCross)
+		assert.Equal(t, http.StatusForbidden, recCross.Code)
+		allowedVolc, vErr := model.CheckVoiceCloneAccess(101, "omnimux_volc_vc_other")
+		require.NoError(t, vErr)
+		assert.True(t, allowedVolc, "non-MiniMax voice record must remain active")
+	})
+
+	t.Run("GetAsyncSpeechTask decodes string file_id and emits content_url", func(t *testing.T) {
+		require.NoError(t, db.Create(&model.Task{
+			TaskID:   "async_str_file_1",
+			UserId:   101,
+			Platform: constant.TaskPlatformMiniMaxSpeech,
+			Action:   constant.TaskActionAsyncTTS,
+			Status:   model.TaskStatusSuccess,
+			Data:     json.RawMessage(`{"task_id":"123","file_id":"999001","usage_characters":42,"model":"minimax-speech-2.8-hd","audio_format":"mp3"}`),
+		}).Error)
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/speech/async/async_str_file_1", nil)
+		c.Params = gin.Params{{Key: "task_id", Value: "async_str_file_1"}}
+		c.Set("id", 101)
+		GetAsyncSpeechTask(c)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var resp map[string]any
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, float64(999001), resp["file_id"])
+		assert.Equal(t, float64(42), resp["usage_characters"])
+		assert.Equal(t, "minimax-speech-2.8-hd", resp["model"])
+		assert.Equal(t, "/v1/audio/speech/async/async_str_file_1/content", resp["content_url"])
+	})
 }
 
 func TestMiniMaxSpeechWebSocketSyncAndBidi(t *testing.T) {
@@ -515,6 +574,136 @@ func TestMiniMaxSpeechWebSocketSyncAndBidi(t *testing.T) {
 				return false
 			}
 			return ru.Quota == 10000 && rt.RemainQuota == 1000 && rt.UsedQuota == 0 && logs[0].Quota == 0 && strings.Contains(logs[0].Other, `"refunded":true`)
+		}, 2*time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("strict reservation rejects overdraft on second task_continue and disables trust bypass", func(t *testing.T) {
+		var (
+			strictMu   sync.Mutex
+			chunkCalls int
+		)
+		strictUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := wsUpgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_ = conn.WriteJSON(map[string]any{"event": "connected_success", "base_resp": map[string]any{"status_code": 0}})
+			for {
+				_, raw, err := conn.ReadMessage()
+				if err != nil {
+					return
+				}
+				var msg map[string]any
+				if common.Unmarshal(raw, &msg) != nil {
+					return
+				}
+				switch msg["event"] {
+				case "task_start":
+					_ = conn.WriteJSON(map[string]any{"event": "task_started", "base_resp": map[string]any{"status_code": 0}})
+				case "task_continue":
+					strictMu.Lock()
+					chunkCalls++
+					strictMu.Unlock()
+					_ = conn.WriteJSON(map[string]any{
+						"event":      "task_continued",
+						"data":       map[string]any{"audio": "aabb"},
+						"extra_info": map[string]any{"usage_characters": 4},
+						"is_final":   true,
+						"base_resp":  map[string]any{"status_code": 0},
+					})
+				case "task_finish":
+					_ = conn.WriteJSON(map[string]any{"event": "task_finished", "base_resp": map[string]any{"status_code": 0}})
+					return
+				}
+			}
+		}))
+		defer strictUpstream.Close()
+
+		strictCh := &model.Channel{
+			Id:      903,
+			Type:    constant.ChannelTypeMiniMax,
+			Name:    "minimax-ws-strict-test",
+			Key:     "upstream-key",
+			Status:  common.ChannelStatusEnabled,
+			Models:  "speech-2.6-hd",
+			Group:   "default",
+			BaseURL: &strictUpstream.URL,
+		}
+		require.NoError(t, db.Create(strictCh).Error)
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "default",
+			Model:     "speech-2.6-hd",
+			ChannelId: strictCh.Id,
+			Enabled:   true,
+			Priority:  common.GetPointer(int64(1)),
+			Weight:    1,
+		}).Error)
+		model.InitChannelCache()
+
+		u := &model.User{
+			Id:       504,
+			Username: "mmws_strict_overdraft",
+			Password: "pw",
+			AffCode:  "mmws504",
+			Group:    "default",
+			Quota:    250,
+			Status:   common.UserStatusEnabled,
+		}
+		require.NoError(t, db.Create(u).Error)
+		tok := &model.Token{
+			Id:             504,
+			UserId:         504,
+			Key:            "sk-mmws-strict",
+			Status:         common.TokenStatusEnabled,
+			UnlimitedQuota: true,
+		}
+		require.NoError(t, db.Create(tok).Error)
+
+		strictEngine := gin.New()
+		strictEngine.GET("/v1/audio/speech/ws/bidi", func(c *gin.Context) {
+			c.Set("id", u.Id)
+			c.Set("token_id", tok.Id)
+			c.Set("token_key", tok.Key)
+			c.Set("token_unlimited_quota", true)
+			common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+			common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+			MiniMaxSpeechBidiWebSocket(c)
+		})
+		strictGW := httptest.NewServer(strictEngine)
+		defer strictGW.Close()
+
+		conn, _, dialErr := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(strictGW.URL, "http")+"/v1/audio/speech/ws/bidi", nil)
+		require.NoError(t, dialErr)
+		defer conn.Close()
+		read := func() map[string]any {
+			t.Helper()
+			var out map[string]any
+			require.NoError(t, conn.ReadJSON(&out))
+			return out
+		}
+		assert.Equal(t, "connected_success", read()["event"])
+		require.NoError(t, conn.WriteJSON(map[string]any{"event": "task_start", "model": "speech-2.6-hd"}))
+		assert.Equal(t, "task_started", read()["event"])
+		// First chunk reserves 200 quota (remaining 50).
+		require.NoError(t, conn.WriteJSON(map[string]any{"event": "task_continue", "text": "你好"}))
+		assert.Equal(t, "task_continued", read()["event"])
+		// Second chunk requires +200 more quota (> 50 available) and must fail with 1008 without reaching upstream.
+		require.NoError(t, conn.WriteJSON(map[string]any{"event": "task_continue", "text": "世界"}))
+		failEvt := read()
+		assert.Equal(t, "task_failed", failEvt["event"])
+		assert.Equal(t, float64(1008), failEvt["base_resp"].(map[string]any)["status_code"])
+		_ = conn.Close()
+
+		require.Eventually(t, func() bool {
+			var ru model.User
+			if db.First(&ru, u.Id).Error != nil {
+				return false
+			}
+			strictMu.Lock()
+			calls := chunkCalls
+			strictMu.Unlock()
+			return ru.Quota == 50 && calls == 1
 		}, 2*time.Second, 10*time.Millisecond)
 	})
 }

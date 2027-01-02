@@ -231,7 +231,7 @@ func buildMiniMaxTTSRequest(c *gin.Context, info *relaycommon.RelayInfo, request
 	if isStream {
 		streamTrue := true
 		req.Stream = &streamTrue
-	} else if req.Stream == nil && request.Stream != nil {
+	} else if req.Stream != nil || request.Stream != nil {
 		streamFalse := false
 		req.Stream = &streamFalse
 	}
@@ -308,7 +308,7 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 		return handleTTSStreamResponse(c, resp, info, fallbackChars)
 	}
 
-	body, readErr := io.ReadAll(resp.Body)
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if readErr != nil {
 		return nil, types.NewErrorWithStatusCode(
 			fmt.Errorf("failed to read minimax response: %w", readErr),
@@ -452,7 +452,7 @@ func handleTTSStreamResponse(c *gin.Context, resp *http.Response, info *relaycom
 }
 
 func handleChatCompletionResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (usage any, err *types.NewAPIError) {
-	body, readErr := io.ReadAll(resp.Body)
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if readErr != nil {
 		return nil, types.NewErrorWithStatusCode(
 			errors.New("failed to read minimax response"),

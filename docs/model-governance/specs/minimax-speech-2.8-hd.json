@@ -53,7 +53,13 @@
       "retrieved_at": "2027-01-02"
     },
     {
-      "claim": "vol 音量范围 (0, 10]、pitch 语调范围 [-12, 12]",
+      "claim": "vol 音量官方取值范围 (0, 10]",
+      "url": "https://platform.minimax.cn/docs/api-reference/speech-t2a-http",
+      "quote": "合成音频的音量，取值越大，音量越高。取值范围 `(0,10]`，默认值为 1.0",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "pitch 语调范围 [-12, 12]",
       "url": "https://platform.minimax.cn/docs/api-reference/speech-t2a-http",
       "quote": "合成音频的语调，取值范围 `[-12,12]`，默认值为 0，其中 0 为原音色输出",
       "retrieved_at": "2027-01-02"
@@ -143,8 +149,8 @@
       "maximum": 10.0,
       "default": 1.0,
       "limit_source": {
-        "kind": "official_docs",
-        "note": "voice_setting.vol 官方取值范围 (0, 10]"
+        "kind": "policy_conservative",
+        "note": "官方文档为开区间 (0, 10]，保守最小步进下限取 0.01"
       }
     },
     {
@@ -159,7 +165,7 @@
       }
     },
     {
-      "name": "output_format",
+      "name": "response_format",
       "type": "enum",
       "enum": [
         "mp3",
@@ -173,7 +179,7 @@
       "default": "mp3",
       "limit_source": {
         "kind": "official_docs",
-        "note": "audio_setting.format 官方枚举值"
+        "note": "OpenAI 兼容音频编码格式参数（映射到上游 audio_setting.format）；顶层 metadata.output_format 仅用于 hex/url 传输载体"
       }
     },
     {

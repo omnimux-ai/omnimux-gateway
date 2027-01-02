@@ -123,11 +123,14 @@ func (a *TaskAdaptor) ExtractSubmittedTokenUsage(taskData []byte) (int, bool) {
 	if a.mode != modeAsyncTTS || len(taskData) == 0 {
 		return 0, false
 	}
-	var data asyncTTSTaskData
-	if err := common.Unmarshal(taskData, &data); err != nil || data.UsageCharacters <= 0 {
+	data, err := unmarshalAsyncTTSTaskData(taskData)
+	if err != nil || data.UsageCharacters <= 0 {
 		return 0, false
 	}
-	rounded, _ := common.QuotaRoundChecked(float64(data.UsageCharacters))
+	rounded, clamp := common.QuotaRoundChecked(float64(data.UsageCharacters))
+	if clamp != nil {
+		return 0, false
+	}
 	return rounded, true
 }
 
@@ -254,8 +257,8 @@ func (a *TaskAdaptor) ListArtifacts(task *model.Task) ([]channel.TaskArtifact, e
 	if task == nil || task.Action != constant.TaskActionAsyncTTS || task.Status != model.TaskStatusSuccess {
 		return nil, nil
 	}
-	var data asyncTTSTaskData
-	if err := common.Unmarshal(task.Data, &data); err != nil || data.FileID <= 0 {
+	data, err := unmarshalAsyncTTSTaskData(task.Data)
+	if err != nil || data.FileID <= 0 {
 		return nil, nil
 	}
 	return []channel.TaskArtifact{{
@@ -269,8 +272,8 @@ func (a *TaskAdaptor) BuildContentRequest(_ context.Context, task *model.Task, a
 	if artifactKey != "audio" {
 		return nil, errors.New("artifact_not_found")
 	}
-	var data asyncTTSTaskData
-	if err := common.Unmarshal(task.Data, &data); err != nil || data.FileID <= 0 {
+	data, err := unmarshalAsyncTTSTaskData(task.Data)
+	if err != nil || data.FileID <= 0 {
 		return nil, errors.New("artifact_not_found")
 	}
 	base := a.baseURL

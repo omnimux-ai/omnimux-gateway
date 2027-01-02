@@ -678,14 +678,6 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 			}
 			modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "minimax-voice-design")
 			relayMode = relayconstant.RelayModeVideoSubmit
-		case c.Request.URL.Path == "/v1/audio/voices" && c.Request.Method == http.MethodGet:
-			vt := strings.ToLower(strings.TrimSpace(c.DefaultQuery("voice_type", "all")))
-			if vt == "voice_cloning" || vt == "voice_generation" {
-				shouldSelectChannel = false
-			}
-			modelRequest.Model = common.GetStringIfEmpty(strings.TrimSpace(c.Query("model")), "minimax-speech-2.8-hd")
-		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/voices/") && c.Request.Method == http.MethodDelete:
-			modelRequest.Model = common.GetStringIfEmpty(strings.TrimSpace(c.Query("model")), "minimax-speech-2.8-hd")
 		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/speech"):
 			modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "tts-1")
 		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/translations"):
