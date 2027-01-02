@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { docsQuickstartUrl } from '../../../lib/landing-urls'
+import { docsQuickstartUrl, museherLandingUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const id: LandingCopy = {
@@ -32,7 +32,6 @@ export const id: LandingCopy = {
     tools: 'Alat',
     ext: 'Ekstensi',
     pricing: 'Harga',
-    crossBorder: 'Hub TikTok',
     resources: 'Sumber daya',
     download: 'Unduh beta',
     login: 'Masuk',
@@ -57,6 +56,8 @@ export const id: LandingCopy = {
       mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
+      mobileGroup: 'Seluler',
+      mobileApp: 'Aplikasi MuseHer',
     },
     resourcesMenu: {
       aria: 'Menu sumber daya',
@@ -929,8 +930,8 @@ export const id: LandingCopy = {
           { label: 'Inspirasi', href: '/inspiration' },
           { label: 'Studio Influencer AI', href: '/ai-influencer-studio' },
           {
-            label: 'Hub TikTok (Starmiro)',
-            href: 'https://starmiro.omnimux.ai',
+            label: 'Aplikasi MuseHer',
+            href: museherLandingUrl('id'),
             external: true,
           },
           { label: 'Unduh Desktop', href: '#download' },

@@ -25,7 +25,7 @@ import type { DownloadCtaIntent } from '@/lib/download-cta'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { docsQuickstartUrl } from '../../../lib/landing-urls'
+import { docsQuickstartUrl, museherLandingUrl } from '../../../lib/landing-urls'
 import { AGENT_PATHS, type AgentLocale } from '../../agent/content'
 import { LANDING_LANGS, useLanding } from '../../i18n/context'
 import {
@@ -47,7 +47,6 @@ export type CnNavLinkKey =
   | 'tools'
   | 'ext'
   | 'pricing'
-  | 'crossBorder'
   | 'resources'
 
 const NAV_DOWNLOAD_INTENT: DownloadCtaIntent = {
@@ -61,7 +60,6 @@ type NavLinkMeta = {
   key: CnNavLinkKey
   icon?: IconName
   route?: boolean
-  external?: boolean
 }
 
 const LINK_META: readonly NavLinkMeta[] = [
@@ -72,7 +70,6 @@ const LINK_META: readonly NavLinkMeta[] = [
   { href: '/pricing', key: 'pricing', route: true },
   // Rendered as a menu, not an anchor: `href` only satisfies the shared shape.
   { href: '#resources', key: 'resources' },
-  { href: 'https://starmiro.omnimux.ai', key: 'crossBorder', external: true },
 ]
 
 /**
@@ -104,83 +101,108 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
   // Both TikTok tools and Agent entry pages carry all six landing languages.
   const toolLocale: ToolLocale = lang
   const agentLocale: AgentLocale = lang
-  const toolGroups = [
+  const toolGroups: {
+    title: string
+    column: 'left' | 'right'
+    links: {
+      href: string
+      label: string
+      icon: IconName
+      external?: boolean
+    }[]
+  }[] = [
     {
       title: toolsMenu.agentGroup,
+      column: 'left',
       links: [
         {
           href: AGENT_PATHS[agentLocale].mcp,
           label: toolsMenu.mcp,
-          icon: 'link' as IconName,
+          icon: 'link',
         },
         {
           href: AGENT_PATHS[agentLocale].cli,
           label: toolsMenu.cli,
-          icon: 'term' as IconName,
+          icon: 'term',
         },
         {
           href: AGENT_PATHS[agentLocale].skills,
           label: toolsMenu.skills,
-          icon: 'spark' as IconName,
+          icon: 'spark',
+        },
+      ],
+    },
+    {
+      title: toolsMenu.mobileGroup,
+      column: 'left',
+      links: [
+        {
+          href: museherLandingUrl(lang),
+          label: toolsMenu.mobileApp,
+          icon: 'phone',
+          external: true,
         },
       ],
     },
     {
       title: toolsMenu.group,
+      column: 'right',
       links: [
         {
           href: TOOL_PATHS[toolLocale].video,
           label: toolsMenu.video,
-          icon: 'video' as IconName,
+          icon: 'video',
         },
         {
           href: TOOL_PATHS[toolLocale].photo,
           label: toolsMenu.photo,
-          icon: 'img' as IconName,
+          icon: 'img',
         },
         {
           href: TOOL_PATHS[toolLocale].transcript,
           label: toolsMenu.transcript,
-          icon: 'subs' as IconName,
+          icon: 'subs',
         },
         {
           href: TOOL_PATHS[toolLocale].avatar,
           label: toolsMenu.avatar,
-          icon: 'user' as IconName,
+          icon: 'user',
         },
         {
           href: STANDALONE_TOOL_PATHS[toolLocale].safeZone,
           label: toolsMenu.safeZone,
-          icon: 'crop' as IconName,
+          icon: 'crop',
         },
         {
           href: STANDALONE_TOOL_PATHS[toolLocale].aiImageGenerator,
           label: toolsMenu.aiImageGenerator,
-          icon: 'img' as IconName,
+          icon: 'img',
         },
         {
           href: STANDALONE_TOOL_PATHS[toolLocale].virtualTryOn,
           label: toolsMenu.virtualTryOn,
-          icon: 'shirt' as IconName,
+          icon: 'shirt',
         },
         {
           href: '/influencer',
           label: toolsMenu.aiInfluencer,
-          icon: 'user' as IconName,
+          icon: 'user',
         },
         {
           href: STANDALONE_TOOL_PATHS[toolLocale].complianceTagger,
           label: toolsMenu.complianceTagger,
-          icon: 'shield' as IconName,
+          icon: 'shield',
         },
         {
           href: TOOLS_HUB_PATHS[toolLocale],
           label: toolsMenu.allTools,
-          icon: 'grid' as IconName,
+          icon: 'grid',
         },
       ],
     },
   ]
+  const leftToolGroups = toolGroups.filter((group) => group.column === 'left')
+  const rightToolGroups = toolGroups.filter((group) => group.column === 'right')
   const resourcesMenu = nav.resourcesMenu
   const blogPaths: Partial<Record<AgentLocale, string>> = {
     'zh-CN': '/blog/zh',
@@ -318,25 +340,75 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
                             className='cn-usermenu cn-toolsmenu'
                             aria-label={toolsMenu.aria}
                           >
-                            {toolGroups.map((group) => (
-                              <div key={group.title}>
-                                <div className='cn-toolsmenu-group'>
-                                  {group.title}
+                            <div className='cn-toolsmenu-col cn-toolsmenu-col-left'>
+                              {leftToolGroups.map((group) => (
+                                <div
+                                  key={group.title}
+                                  className='cn-toolsmenu-section'
+                                >
+                                  <div className='cn-toolsmenu-group'>
+                                    {group.title}
+                                  </div>
+                                  {group.links.map((tool) =>
+                                    tool.external ? (
+                                      <MenuPrimitive.Item
+                                        key={tool.href}
+                                        className='cn-item'
+                                        render={
+                                          <a
+                                            href={tool.href}
+                                            target='_blank'
+                                            rel='noopener noreferrer'
+                                          >
+                                            <Icon name={tool.icon} />
+                                            <span>{tool.label}</span>
+                                            <Icon
+                                              name='ext'
+                                              className='cn-item-ext'
+                                            />
+                                          </a>
+                                        }
+                                      />
+                                    ) : (
+                                      <MenuPrimitive.Item
+                                        key={tool.href}
+                                        className='cn-item'
+                                        render={
+                                          <Link to={tool.href}>
+                                            <Icon name={tool.icon} />
+                                            {tool.label}
+                                          </Link>
+                                        }
+                                      />
+                                    )
+                                  )}
                                 </div>
-                                {group.links.map((tool) => (
-                                  <MenuPrimitive.Item
-                                    key={tool.href}
-                                    className='cn-item'
-                                    render={
-                                      <Link to={tool.href}>
-                                        <Icon name={tool.icon} />
-                                        {tool.label}
-                                      </Link>
-                                    }
-                                  />
-                                ))}
-                              </div>
-                            ))}
+                              ))}
+                            </div>
+                            <div className='cn-toolsmenu-col cn-toolsmenu-col-right'>
+                              {rightToolGroups.map((group) => (
+                                <div
+                                  key={group.title}
+                                  className='cn-toolsmenu-section'
+                                >
+                                  <div className='cn-toolsmenu-group'>
+                                    {group.title}
+                                  </div>
+                                  {group.links.map((tool) => (
+                                    <MenuPrimitive.Item
+                                      key={tool.href}
+                                      className='cn-item'
+                                      render={
+                                        <Link to={tool.href}>
+                                          <Icon name={tool.icon} />
+                                          {tool.label}
+                                        </Link>
+                                      }
+                                    />
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
                           </MenuPrimitive.Popup>
                         </MenuPrimitive.Positioner>
                       </MenuPrimitive.Portal>
@@ -419,9 +491,7 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
               return (
                 <a
                   key={link.key}
-                  href={link.external ? link.href : anchorHref(link.href)}
-                  target={link.external ? '_blank' : undefined}
-                  rel={link.external ? 'noopener noreferrer' : undefined}
+                  href={anchorHref(link.href)}
                   aria-current={link.key === current ? 'page' : undefined}
                 >
                   {link.icon ? <Icon name={link.icon} /> : null}
@@ -515,9 +585,7 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
             return (
               <a
                 key={link.key}
-                href={link.external ? link.href : anchorHref(link.href)}
-                target={link.external ? '_blank' : undefined}
-                rel={link.external ? 'noopener noreferrer' : undefined}
+                href={anchorHref(link.href)}
                 onClick={() => setSheetOpen(false)}
               >
                 {linkLabel(link.key)}
@@ -529,15 +597,27 @@ export function CnNav(props: { anchorBase?: string; current?: CnNavLinkKey }) {
               {toolGroups.map((group) => (
                 <div className='sheet-group' key={group.title}>
                   <span className='sheet-group-h'>{group.title}</span>
-                  {group.links.map((tool) => (
-                    <Link
-                      key={tool.href}
-                      to={tool.href}
-                      onClick={() => setSheetOpen(false)}
-                    >
-                      {tool.label}
-                    </Link>
-                  ))}
+                  {group.links.map((tool) =>
+                    tool.external ? (
+                      <a
+                        key={tool.href}
+                        href={tool.href}
+                        target='_blank'
+                        rel='noopener noreferrer'
+                        onClick={() => setSheetOpen(false)}
+                      >
+                        {tool.label}
+                      </a>
+                    ) : (
+                      <Link
+                        key={tool.href}
+                        to={tool.href}
+                        onClick={() => setSheetOpen(false)}
+                      >
+                        {tool.label}
+                      </Link>
+                    )
+                  )}
                 </div>
               ))}
             </div>

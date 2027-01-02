@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { docsQuickstartUrl } from '../../../lib/landing-urls'
+import { docsQuickstartUrl, museherLandingUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const ja: LandingCopy = {
@@ -32,7 +32,6 @@ export const ja: LandingCopy = {
     tools: 'ツール',
     ext: '拡張機能',
     pricing: '料金',
-    crossBorder: 'TikTok 越境',
     resources: 'リソース',
     download: 'β版を入手',
     login: 'ログイン',
@@ -57,6 +56,8 @@ export const ja: LandingCopy = {
       mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
+      mobileGroup: 'モバイル',
+      mobileApp: 'MuseHer アプリ',
     },
     resourcesMenu: {
       aria: 'リソースメニュー',
@@ -934,8 +935,8 @@ export const ja: LandingCopy = {
             href: '/ai-influencer-studio',
           },
           {
-            label: 'TikTok 越境ハブ（Starmiro）',
-            href: 'https://starmiro.omnimux.ai',
+            label: 'MuseHer アプリ',
+            href: museherLandingUrl('ja'),
             external: true,
           },
           { label: 'デスクトップ版をダウンロード', href: '#download' },

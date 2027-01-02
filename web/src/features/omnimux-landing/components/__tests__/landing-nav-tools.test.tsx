@@ -67,11 +67,23 @@ describe('landing nav tools menu', () => {
 
     const menu = await screen.findByRole('menu', {}, { timeout: 2000 })
     const agentGroup = within(menu).getByText('Agent')
+    const mobileGroup = within(menu).getByText('移动端')
     const creativeGroup = within(menu).getByText('创意')
     expect(
-      agentGroup.compareDocumentPosition(creativeGroup) &
+      agentGroup.compareDocumentPosition(mobileGroup) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+    expect(
+      mobileGroup.compareDocumentPosition(creativeGroup) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    const mobileApp = within(menu).getByRole('menuitem', { name: '创造她 App' })
+    expect(mobileApp).toHaveAttribute(
+      'href',
+      'https://museher.omnimux.ai/?lang=zh'
+    )
+    expect(mobileApp).toHaveAttribute('target', '_blank')
+    expect(mobileApp).toHaveAttribute('rel', 'noopener noreferrer')
     const video = within(menu).getByRole('link', { name: 'TikTok 视频下载' })
     const photo = within(menu).getByRole('link', { name: 'TikTok 图文下载' })
     const transcript = within(menu).getByRole('link', {
@@ -121,6 +133,15 @@ describe('landing nav tools menu', () => {
     expect(
       within(sheet as HTMLElement).getByRole('link', { name: 'AI 网红' })
     ).toHaveAttribute('href', '/influencer')
+    const sheetMobileApp = within(sheet as HTMLElement).getByRole('link', {
+      name: '创造她 App',
+    })
+    expect(sheetMobileApp).toHaveAttribute(
+      'href',
+      'https://museher.omnimux.ai/?lang=zh'
+    )
+    expect(sheetMobileApp).toHaveAttribute('target', '_blank')
+    expect(sheetMobileApp).toHaveAttribute('rel', 'noopener noreferrer')
     expect(
       within(menu).getByRole('link', { name: '全部工具' })
     ).toHaveAttribute('href', '/zh/tools')
@@ -170,6 +191,15 @@ describe('landing nav tools menu', () => {
       ).toHaveAttribute('href', '/influencer')
       expect(hrefs).toContain(STANDALONE_TOOL_PATHS[lang].complianceTagger)
       expect(hrefs).toContain(TOOLS_HUB_PATHS[lang])
+      const localizedMobileApp = within(menu).getByRole('menuitem', {
+        name: LANDING_COPIES[lang].nav.toolsMenu.mobileApp,
+      })
+      const expectedMobileHref = lang.startsWith('zh')
+        ? 'https://museher.omnimux.ai/?lang=zh'
+        : 'https://museher.omnimux.ai'
+      expect(localizedMobileApp).toHaveAttribute('href', expectedMobileHref)
+      expect(localizedMobileApp).toHaveAttribute('target', '_blank')
+      expect(localizedMobileApp).toHaveAttribute('rel', 'noopener noreferrer')
       view.unmount()
     }
   )

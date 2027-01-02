@@ -4,7 +4,7 @@
 
 ## 产品是什么
 
-OmniMux 定位于 **「社交营销内容自动化工作台」（AI Social Marketing Content Automation Platform）**。以桌面端工作台与统一 AI 网关为底座，覆盖 **海外社媒增长与 AI 代理自动化（X / YouTube / LinkedIn / Instagram）** 与 **TikTok 跨境带货** 两大主力板块；移动端 Starmiro / 星镜拍保持独立消费级产品定位。
+OmniMux 定位于 **「社交营销内容自动化工作台」（AI Social Marketing Content Automation Platform）**。以桌面端工作台与统一 AI 网关为底座，覆盖 **海外社媒增长与 AI 代理自动化（X / YouTube / LinkedIn / Instagram）** 与 **TikTok 跨境带货** 两大主力板块；移动端 MuseHer / 创造她保持独立消费级产品定位。
 
 已统一收编并对外介绍的核心能力包括：
 - 网关多平台内容情报（`/api/research/v1/*`，6 至 9 平台）与 24 套 AI 代理集成指南（`@omnimux/cli` / MCP）。
