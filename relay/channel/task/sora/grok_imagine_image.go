@@ -1,11 +1,15 @@
 package sora
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"maps"
 	"math"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"strings"
@@ -961,7 +965,123 @@ func resolveGPTImage26VariantModel(modelName, version, resolution string) (resol
 	return resolved, dedicatedLowTier, openaiJSONEdits, nil
 }
 
-func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
+var (
+	gptImage26FetchReferenceImage = fetchGPTImage26ReferenceImage
+	gptImage26DownloadRequest     = service.DoDownloadRequest
+)
+
+func normalizeGPTImage26ReferenceMIME(rawMIME string, data []byte) (string, error) {
+	mimeType := strings.ToLower(strings.TrimSpace(rawMIME))
+	if base, _, hasParams := strings.Cut(mimeType, ";"); hasParams {
+		mimeType = strings.TrimSpace(base)
+	}
+	if mimeType == "" || mimeType == "application/octet-stream" {
+		mimeType = strings.ToLower(strings.TrimSpace(http.DetectContentType(data)))
+		if base, _, hasParams := strings.Cut(mimeType, ";"); hasParams {
+			mimeType = strings.TrimSpace(base)
+		}
+	}
+	if mimeType == "image/jpg" {
+		mimeType = "image/jpeg"
+	}
+	switch mimeType {
+	case "image/png", "image/jpeg", "image/webp":
+		return mimeType, nil
+	default:
+		return "", fmt.Errorf("reference image content type %q is not a supported image (png, jpeg, webp)", mimeType)
+	}
+}
+
+func gptImage26ImageExtension(mimeType string) string {
+	switch mimeType {
+	case "image/png":
+		return "png"
+	case "image/jpeg":
+		return "jpg"
+	case "image/webp":
+		return "webp"
+	default:
+		return "png"
+	}
+}
+
+func fetchGPTImage26ReferenceImage(rawURL string, maxBytes int64) ([]byte, string, error) {
+	resp, err := gptImage26DownloadRequest(rawURL, "gpt_image_26_multipart_edit")
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to download reference image: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("failed to download reference image: HTTP %d", resp.StatusCode)
+	}
+	if resp.ContentLength > maxBytes {
+		return nil, "", fmt.Errorf("reference image size %d exceeds maximum allowed size of %d bytes", resp.ContentLength, maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read reference image data: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("reference image is empty")
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, "", fmt.Errorf("reference image exceeds maximum allowed size of %d bytes", maxBytes)
+	}
+	mimeType, err := normalizeGPTImage26ReferenceMIME(resp.Header.Get("Content-Type"), data)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, mimeType, nil
+}
+
+func loadGPTImage26ReferenceImage(ref string) ([]byte, string, error) {
+	trimmed := strings.TrimSpace(ref)
+	if trimmed == "" {
+		return nil, "", fmt.Errorf("reference image URL is empty")
+	}
+	maxBytes := int64(gptImage26MaxReferenceBytes)
+	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		header, payload, ok := strings.Cut(trimmed, ",")
+		if !ok {
+			return nil, "", fmt.Errorf("invalid data URL reference image")
+		}
+		meta := header[len("data:"):]
+		declaredMIME, rest, _ := strings.Cut(meta, ";")
+		isBase64 := false
+		for part := range strings.SplitSeq(rest, ";") {
+			if strings.EqualFold(strings.TrimSpace(part), "base64") {
+				isBase64 = true
+				break
+			}
+		}
+		if !isBase64 {
+			return nil, "", fmt.Errorf("data URL reference image must use base64 encoding")
+		}
+		payload = strings.TrimSpace(payload)
+		// Allow up to 2 base64 padding bytes before exact post-decode check.
+		if int64(base64.StdEncoding.DecodedLen(len(payload))) > maxBytes+2 {
+			return nil, "", fmt.Errorf("reference image exceeds maximum allowed size of %d bytes", maxBytes)
+		}
+		data, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			return nil, "", fmt.Errorf("invalid base64 reference image: %w", err)
+		}
+		if len(data) == 0 {
+			return nil, "", fmt.Errorf("reference image is empty")
+		}
+		if int64(len(data)) > maxBytes {
+			return nil, "", fmt.Errorf("reference image exceeds maximum allowed size of %d bytes", maxBytes)
+		}
+		mimeType, err := normalizeGPTImage26ReferenceMIME(declaredMIME, data)
+		if err != nil {
+			return nil, "", err
+		}
+		return data, mimeType, nil
+	}
+	return gptImage26FetchReferenceImage(trimmed, maxBytes)
+}
+
+func prepareGPTImage26ParamsAndCapability(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) (gptImage26Params, string, modelcontracts.GPTImage26MappingSpec, kitdto.ImageModelCapability, bool, error) {
 	var params gptImage26Params
 	if c != nil {
 		if cached, exists := c.Get(ctxKeyGPTImage26Params); exists {
@@ -977,7 +1097,7 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		}
 		parsed, err := parseGPTImage26Params(raw, info, req)
 		if err != nil {
-			return nil, err
+			return gptImage26Params{}, "", modelcontracts.GPTImage26MappingSpec{}, kitdto.ImageModelCapability{}, false, err
 		}
 		params = parsed
 	}
@@ -1024,12 +1144,12 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			op.Operation = kitdto.ImageOpImageToImage
 		}
 		if !modelcontracts.ImageCapabilityAllows(cap, &op) {
-			return nil, fmt.Errorf("image channel does not accept requested operation or parameters")
+			return gptImage26Params{}, "", modelcontracts.GPTImage26MappingSpec{}, kitdto.ImageModelCapability{}, false, fmt.Errorf("image channel does not accept requested operation or parameters")
 		}
 	}
 	spec, err := modelcontracts.ParseGPTImage26Mapping(modelName)
 	if err != nil {
-		return nil, err
+		return gptImage26Params{}, "", modelcontracts.GPTImage26MappingSpec{}, kitdto.ImageModelCapability{}, false, err
 	}
 	if !hasCap {
 		intent := &modelcontracts.GPTImage26RouteIntent{
@@ -1039,10 +1159,112 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		}
 		if !spec.Allows(intent) {
 			if len(params.ImageURLs) > 0 && spec.Edits == "none" {
-				return nil, fmt.Errorf("upstream mapping does not support reference image edits")
+				return gptImage26Params{}, "", modelcontracts.GPTImage26MappingSpec{}, kitdto.ImageModelCapability{}, false, fmt.Errorf("upstream mapping does not support reference image edits")
 			}
-			return nil, fmt.Errorf("upstream mapping does not accept requested variant or resolution")
+			return gptImage26Params{}, "", modelcontracts.GPTImage26MappingSpec{}, kitdto.ImageModelCapability{}, false, fmt.Errorf("upstream mapping does not accept requested variant or resolution")
 		}
+	}
+	return params, modelName, spec, cap, hasCap, nil
+}
+
+func resolveGPTImage26WireSizeAndResolution(spec modelcontracts.GPTImage26MappingSpec, cap kitdto.ImageModelCapability, hasCap, dedicatedLowTier bool, params gptImage26Params) (wireSize string, wireResolution string, err error) {
+	sizeMode := spec.SizeMode
+	size4K := spec.Size4K
+	if hasCap && cap.SizeMode != "" {
+		sizeMode = cap.SizeMode
+		size4K = cap.Size4K
+	}
+	res := strings.ToLower(strings.TrimSpace(params.Resolution))
+	size := strings.ToLower(strings.TrimSpace(params.Size))
+	if dedicatedLowTier || sizeMode == kitdto.ImageSizeModeRatio {
+		if dedicatedLowTier {
+			return params.Size, "1k", nil
+		}
+		return params.Size, res, nil
+	}
+	pixelSize := gptImage26SplitPixelSizes[res][size]
+	if res == "4k" && size4K == "4096" {
+		pixelSize = gptImage26SplitPixelSizes4K4096[size]
+	}
+	if pixelSize == "" {
+		return "", "", fmt.Errorf("gpt-image-2.6 unsupported resolution %q and size %q", params.Resolution, params.Size)
+	}
+	return pixelSize, "", nil
+}
+
+func buildGPTImage26RequestBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) (io.Reader, error) {
+	cap, hasCap := lookupChannelImageCapability(info)
+	if hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIMultipart {
+		params, resolvedModelName, spec, validatedCap, validatedHasCap, err := prepareGPTImage26ParamsAndCapability(c, info, modelName, raw)
+		if err != nil {
+			return nil, err
+		}
+		if len(params.ImageURLs) > 0 {
+			resolved, dedicatedLowTier, _, err := resolveGPTImage26VariantModel(resolvedModelName, params.Version, params.Resolution)
+			if err != nil {
+				return nil, err
+			}
+			wireSize, wireResolution, err := resolveGPTImage26WireSizeAndResolution(spec, validatedCap, validatedHasCap, dedicatedLowTier, params)
+			if err != nil {
+				return nil, err
+			}
+			var buf bytes.Buffer
+			writer := multipart.NewWriter(&buf)
+			fields := [][2]string{
+				{"model", resolved},
+				{"prompt", params.Prompt},
+				{"n", "1"},
+				{"response_format", "url"},
+				{"size", wireSize},
+			}
+			if wireResolution != "" {
+				fields = append(fields, [2]string{"resolution", wireResolution})
+			}
+			if params.OutputFormat != "" {
+				fields = append(fields, [2]string{"output_format", params.OutputFormat})
+			}
+			for _, field := range fields {
+				if err := writer.WriteField(field[0], field[1]); err != nil {
+					return nil, err
+				}
+			}
+			for i, ref := range params.ImageURLs {
+				imgBytes, mimeType, err := loadGPTImage26ReferenceImage(ref)
+				if err != nil {
+					return nil, err
+				}
+				ext := gptImage26ImageExtension(mimeType)
+				h := make(textproto.MIMEHeader)
+				h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="image"; filename="ref-%d.%s"`, i, ext))
+				h.Set("Content-Type", mimeType)
+				part, err := writer.CreatePart(h)
+				if err != nil {
+					return nil, err
+				}
+				if _, err := part.Write(imgBytes); err != nil {
+					return nil, err
+				}
+			}
+			if err := writer.Close(); err != nil {
+				return nil, err
+			}
+			if c != nil {
+				c.Set(imageTaskContentTypeKey, writer.FormDataContentType())
+			}
+			return bytes.NewReader(buf.Bytes()), nil
+		}
+	}
+	newBody, err := buildGPTImage26UpstreamBody(c, info, modelName, raw)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.NewReader(newBody), nil
+}
+
+func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, modelName string, raw map[string]any) ([]byte, error) {
+	params, modelName, spec, cap, hasCap, err := prepareGPTImage26ParamsAndCapability(c, info, modelName, raw)
+	if err != nil {
+		return nil, err
 	}
 	if !hasCap && spec.IsNativeExt() {
 		payload := map[string]any{
@@ -1067,8 +1289,8 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		}
 		return common.Marshal(payload)
 	}
-	useOpenAIPayload := strings.ContainsAny(modelName, "{|#") || (hasCap && cap.SizeMode == kitdto.ImageSizeModePixel) || (hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits)
-	if hasCap && spec.IsNativeExt() && cap.SizeMode != kitdto.ImageSizeModePixel && cap.EditsProtocol != kitdto.ImageEditsProtocolOpenAIJSONEdits {
+	useOpenAIPayload := strings.ContainsAny(modelName, "{|#") || (hasCap && cap.SizeMode == kitdto.ImageSizeModePixel) || (hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits) || (hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIMultipart)
+	if hasCap && spec.IsNativeExt() && cap.SizeMode != kitdto.ImageSizeModePixel && cap.EditsProtocol != kitdto.ImageEditsProtocolOpenAIJSONEdits && cap.EditsProtocol != kitdto.ImageEditsProtocolOpenAIMultipart {
 		useOpenAIPayload = false
 	}
 	if useOpenAIPayload {
@@ -1079,36 +1301,19 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		if hasCap {
 			openaiJSONEdits = cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits
 		}
-		sizeMode := spec.SizeMode
-		size4K := spec.Size4K
-		if hasCap && cap.SizeMode != "" {
-			sizeMode = cap.SizeMode
-			size4K = cap.Size4K
+		wireSize, wireResolution, err := resolveGPTImage26WireSizeAndResolution(spec, cap, hasCap, dedicatedLowTier, params)
+		if err != nil {
+			return nil, err
 		}
 		payload := map[string]any{
 			"model":           resolved,
 			"prompt":          params.Prompt,
 			"n":               1,
 			"response_format": "url",
+			"size":            wireSize,
 		}
-		res := strings.ToLower(strings.TrimSpace(params.Resolution))
-		size := strings.ToLower(strings.TrimSpace(params.Size))
-		if dedicatedLowTier || sizeMode == kitdto.ImageSizeModeRatio {
-			payload["size"] = params.Size
-			if dedicatedLowTier {
-				payload["resolution"] = "1k"
-			} else {
-				payload["resolution"] = res
-			}
-		} else {
-			pixelSize := gptImage26SplitPixelSizes[res][size]
-			if res == "4k" && size4K == "4096" {
-				pixelSize = gptImage26SplitPixelSizes4K4096[size]
-			}
-			if pixelSize == "" {
-				return nil, fmt.Errorf("gpt-image-2.6 unsupported resolution %q and size %q", params.Resolution, params.Size)
-			}
-			payload["size"] = pixelSize
+		if wireResolution != "" {
+			payload["resolution"] = wireResolution
 		}
 		if params.OutputFormat != "" {
 			payload["output_format"] = params.OutputFormat
