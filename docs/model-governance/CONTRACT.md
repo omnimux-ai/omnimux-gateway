@@ -681,7 +681,7 @@ PY
 
 当模型配置了 `billing_mode: "tiered_expr"`（包括仅启用单个插件变体且该变体为非空 `tiered_expr` 时由服务端提升到顶层的情况），`GET /api/pricing` 的对应模型行可附带只读字段 `billing_quote`；未配置 `tiered_expr` 的模型省略该字段。
 
-顶层 `billing_quote`（`kind`、`unit`、`quantity_field`、`base_usd`、`dimensions`、`tiers`、`token_rates`）严格从编译后的 `billing_expr`、插件或内置 `billing_usage_schema` 及当前调用者的 `group_ratio` / `enable_groups` 推导，不读取 `modelcontracts` 或 `contract`，也不回写数据库或参与预扣、结算与退款；对于同时发布 `effective_video` 的 `tiered` 模型，`billing_quote.groups[g].tiers` 仅做只读展示裁剪，按 `effective_video.groups[g]` 各变体允许的参数枚举或固定值过滤 `when` 维度组合（若裁剪后为空则回退保留全部分档）。
+顶层 `billing_quote`（`kind`、`unit`、`quantity_field`、`base_usd`、`dimensions`、`tiers`、`token_rates`）严格从编译后的 `billing_expr`、插件或内置 `billing_usage_schema` 及当前调用者的 `group_ratio` / `enable_groups` 推导，不读取 `modelcontracts` 或 `contract`，也不回写数据库或参与预扣、结算与退款；对于同时发布 `effective_video` 或 `effective_image` 的 `tiered` 模型，`billing_quote.groups[g].tiers` 仅做只读展示裁剪，按对应分组各变体允许的参数枚举或固定值过滤 `when` 维度组合（若裁剪后为空则回退保留全部分档）。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -692,7 +692,7 @@ PY
 | `dimensions` | `tiered` 模式参与分档判断且受表达式引用的维度名（按字典序排列）。 |
 | `tiers` | `tiered` 模式的离散分档数组，每项包含 `tier`、`when`（维度取值组合）与 `base_usd`；默认不超过 64 个维度组合，超出回落为 `dynamic`。 |
 | `token_rates` | `token` 模式的基准每百万 token USD 费率（如 `input_usd_per_1m`、`output_usd_per_1m`、`cache_read_usd_per_1m` 等）。 |
-| `groups` | 按调用者可见分组裁剪后的分组报价字典（不含 `auto` 及调用者不可见或无效负倍率组），每组携带 `ratio` 及高精度十进制乘算后的 `unit_usd` / `tiers` / `token_rates`（`dynamic` 仅携带 `ratio`）；`tiered` 组还会按同名 `effective_video` 分组允许的参数范围只读裁剪 `tiers`。 |
+| `groups` | 按调用者可见分组裁剪后的分组报价字典（不含 `auto` 及调用者不可见或无效负倍率组），每组携带 `ratio` 及高精度十进制乘算后的 `unit_usd` / `tiers` / `token_rates`（`dynamic` 仅携带 `ratio`）；`tiered` 组还会按同名 `effective_video` 或 `effective_image` 分组允许的参数范围只读裁剪 `tiers`。 |
 
 ### 6.9 视频分组的有效能力
 
@@ -718,6 +718,29 @@ PY
 | `video_generations` | `POST /v1/video/generations` | `GET /v1/video/generations/:task_id` |
 
 原生协议可以在创建请求中携带 `X-OmniMux-Video-Protocol: video_generations`。
+
+### 6.10 图像分组的有效能力
+
+`/api/pricing` 的模型行和 `/api/model_contract/:model` 的 `data` 可在 `contract` 同级返回
+`effective_image`，结构与 `effective_video` 一致：
+
+```json
+{
+  "version": "<16-hex>",
+  "groups": {
+    "<group>": [ { "id": "text_to_image", "...": "..." } ]
+  }
+}
+```
+
+当某个可见分组内所有启用渠道均具备合法的 `image_capabilities` 声明时，服务端按渠道实际能力的并集裁剪该分组的每个操作：
+
+- `aspect_ratio`（及非语义 K 档位的 `size`）：若分组内不存在支持原生 `auto` 比例的渠道（如全部为 `pixel`、`gemini_pixel` 或 `tier_only`），移除 `"auto"` 并将失效默认值回退为剩余首项（如 `"1:1"`）。
+- `resolution`（及语义 K 档位的 `size`）与 `output.sizes`：当分组内所有服务该操作的渠道均声明非空 `resolutions` 时，按并集收窄；仅剩单项时设置 `fixed` 与 `default`。
+- `version`：当分组内所有服务该操作的渠道均声明非空 `versions` 时，按并集收窄；仅剩单项时设置 `fixed` 与 `default`。
+- `inputs`：当分组内所有服务该操作的渠道均声明 `max_references > 0` 时，将图像参考槽的 `max`（及必要的 `min`）收紧至渠道最大值，不放宽契约上限。
+
+若某可见分组仍有未声明 `image_capabilities` 的启用渠道，该分组暂不写入 `effective_image.groups`，同时顶层 `contract` 保持未裁剪状态以避免掩盖存量流量。
 当模型默认协议是 `openai_video` 且选择原生变体时，在原生创建入口携带该请求头。旧客户端访问原生创建入口时，
 原有的 OpenAI Video 模型默认解码行为继续有效。重试使用初次请求的协议和能力条件。查询使用创建返回的任务 ID 及对应协议，
 并用原任务记录获取结果。
