@@ -22,7 +22,6 @@ const ChannelName = "monid"
 // endpoints to Monid's POST /v1/run protocol.
 type Adaptor struct {
 	httpClient *http.Client
-	plan       *ExecutionPlan
 }
 
 func (a *Adaptor) Init(info *relaycommon.RelayInfo) {}
@@ -102,23 +101,19 @@ func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, request
 		}
 		plan, callErr = buildReaderPlan(model, readerReq)
 	case relayconstant.RelayModeChatCompletions:
-		if a.plan != nil {
-			plan = a.plan
-		} else {
-			storage, err := common.GetBodyStorage(c)
-			if err != nil {
-				return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "failed to read request body")), nil
-			}
-			raw, err := storage.Bytes()
-			if err != nil {
-				return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "failed to read request body")), nil
-			}
-			model := info.UpstreamModelName
-			if model == "" {
-				model = info.OriginModelName
-			}
-			plan, callErr = buildSocialPlan(model, raw)
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "failed to read request body")), nil
 		}
+		raw, err := storage.Bytes()
+		if err != nil {
+			return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "failed to read request body")), nil
+		}
+		model := info.UpstreamModelName
+		if model == "" {
+			model = info.OriginModelName
+		}
+		plan, callErr = buildSocialPlan(model, raw)
 	default:
 		return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "unsupported relay mode for monid channel")), nil
 	}
