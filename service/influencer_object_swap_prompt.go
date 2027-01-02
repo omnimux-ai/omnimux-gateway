@@ -183,19 +183,16 @@ func PlanInfluencerObjectSwapPrompt(parent context.Context, in InfluencerObjectS
 	if err != nil {
 		return plan, err
 	}
-	// fork: a reply that never consumed the clip describes a scene the media
-	// does not contain, and the submitted video model obeys that description.
-	// Fail closed when the provider reports modalities without the one we sent,
-	// unless a collapsed single-TEXT breakdown meets the conservative token floor.
-	requiredModality := "IMAGE"
-	if transport == influencerObjectSwapTransportVideo {
-		requiredModality = "VIDEO"
-	}
+	// fork: a reply that never consumed the clip or reference images describes
+	// a scene the media does not contain, and the submitted video model obeys
+	// that description. Fail closed whenever usage omits or contradicts any
+	// required modality.
+	requiredModalities := influencerContentRequiredModalities(content)
 	// Live gemini_native omitted-details gating already ran inside
 	// influencerObjectSwapChatViaChannel; passing transport="" here validates
-	// reported and collapsed-TEXT breakdowns without rejecting stubbed
-	// non-native responses that omit promptTokensDetails.
-	obs := influencerPlannerObservedRequiredModality(plan.Trace.Usage, "", requiredModality, influencerObjectSwapSystem, content)
+	// reported, collapsed-TEXT, and OpenAI-bridged breakdowns without rejecting
+	// stubbed non-native responses that omit promptTokensDetails.
+	obs := influencerPlannerObservedRequiredModalities(plan.Trace.Usage, "", requiredModalities)
 	plan.Trace.Media = obs.Modalities
 	if !obs.Observed {
 		return plan, ErrInfluencerObjectSwapUnobserved
@@ -475,17 +472,11 @@ func influencerObjectSwapChatViaChannel(ctx context.Context, system string, cont
 			},
 		}, err
 	}
-	requiredModality := "IMAGE"
-	if influencerContentHasVideo(content) {
-		requiredModality = "VIDEO"
-	}
+	requiredModalities := influencerContentRequiredModalities(content)
 	exchange, err := influencerPlannerChatViaChannel(ctx, resolvedModel, group, system, content, func(exchange influencerPlannerChatResult) error {
-		obs := influencerPlannerObservedRequiredModality(exchange.Usage, exchange.Transport, requiredModality, system, content)
+		obs := influencerPlannerObservedRequiredModalities(exchange.Usage, exchange.Transport, requiredModalities)
 		if !obs.Observed {
 			return ErrInfluencerObjectSwapUnobserved
-		}
-		if obs.Inferred {
-			common.SysLog(fmt.Sprintf("influencer object swap planner inferred %s observation: channel_id=%d prompt_tokens=%d min_tokens=%d collapsed_text=%t", requiredModality, exchange.ChannelID, obs.PromptTokens, obs.MinTokens, obs.CollapsedText))
 		}
 		return influencerObjectSwapReplyUsable(exchange.Text)
 	}, nil, fallbackModels...)
