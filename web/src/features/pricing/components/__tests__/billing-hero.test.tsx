@@ -34,7 +34,7 @@ describe('BillingHero', () => {
       screen.getByRole('heading', {
         name: 'Pay for what you use — no subscription required',
       })
-    ).toBeInTheDocument()
+    ).toHaveClass('wrap-break-word', '[&:lang(zh)]:break-keep')
     expect(screen.getByText('1 credit = $0.10 USD')).toBeInTheDocument()
     expect(
       screen.getByText('Generation credit refunds follow task records')
