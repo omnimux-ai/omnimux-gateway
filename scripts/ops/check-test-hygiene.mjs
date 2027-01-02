@@ -612,8 +612,7 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
 }
 
 function checkCLikeSuppressionComment(commentText) {
-  const nolintMatch = commentText.match(/(?:\/\/|\/\*|\*|^)\s*nolint\b([^\n*]*)/)
-  if (nolintMatch && /nolint/.test(commentText)) {
+  for (const nolintMatch of commentText.matchAll(/(?:\/\/|\/\*|\*|^)\s*nolint\b([^\n*]*)/g)) {
     const rest = nolintMatch[1]
     const hasRule = /^:\s*[A-Za-z0-9_,-]+/.test(rest)
     const reasonMatch = rest.match(/\/\/\s*(.*)$/)
@@ -626,8 +625,7 @@ function checkCLikeSuppressionComment(commentText) {
     }
   }
 
-  const disableMatch = commentText.match(/(?:^|\/\/|\/\*|\*)\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?\b([\s\S]*?)(?:\*\/|$)/)
-  if (disableMatch) {
+  for (const disableMatch of commentText.matchAll(/(?:^|\/\/|\/\*|\*)\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?\b([\s\S]*?)(?:\*\/|$)/g)) {
     const rest = disableMatch[1].trim()
     const sepIdx = rest.indexOf('--')
     if (sepIdx === -1) {
@@ -653,10 +651,9 @@ function checkCLikeSuppressionComment(commentText) {
     }
   }
 
-  const tsDirMatch = commentText.match(/(?:^|\/\/|\/\*|\*)\s*(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?:\*\/|$)/)
-  if (tsDirMatch) {
-    const reason = tsDirMatch[2].replace(/^\s*(?:--|:|-)?\s*/, '').replace(/\*/g, '').replace(/\s+/g, '')
-    if (reason.length < 4) {
+  for (const tsDirMatch of commentText.matchAll(/(?:^|\/\/|\/\*|\*)\s*(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?:\*\/|$)/g)) {
+    const reason = tsDirMatch[2].replace(/^[\s:/-]+/, '').replace(/\*/g, '').replace(/\s+/g, '')
+    if (reason.length < 4 || !/[A-Za-z0-9\u4e00-\u9fff]/.test(reason)) {
       return {
         detail: `Unreasoned ${tsDirMatch[1]} comment`,
         fix: `Explain why ${tsDirMatch[1]} is required (>= 4 non-space chars), or fix the type error.`,

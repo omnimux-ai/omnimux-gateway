@@ -692,16 +692,18 @@ function commandBaseName(token) {
  */
 function parseEnvFlags(tokens, startIdx) {
   let i = startIdx
+  let chdir = ''
   while (i < tokens.length && tokens[i].startsWith('-')) {
     const tok = tokens[i]
     if (tok === '--') {
-      return { nextIdx: i + 1, splitPayload: null, trailingTokens: [] }
+      return { nextIdx: i + 1, splitPayload: null, trailingTokens: [], chdir }
     }
     if (tok === '--split-string') {
       return {
         nextIdx: tokens.length,
         splitPayload: tokens[i + 1] ?? '',
         trailingTokens: tokens.slice(i + 2),
+        chdir,
       }
     }
     if (tok.startsWith('--split-string=')) {
@@ -709,9 +711,20 @@ function parseEnvFlags(tokens, startIdx) {
         nextIdx: tokens.length,
         splitPayload: tok.slice('--split-string='.length),
         trailingTokens: tokens.slice(i + 1),
+        chdir,
       }
     }
-    if (tok === '--unset' || tok === '--chdir') {
+    if (tok === '--chdir') {
+      if (tokens[i + 1]) chdir = tokens[i + 1]
+      i += 2
+      continue
+    }
+    if (tok.startsWith('--chdir=')) {
+      chdir = tok.slice('--chdir='.length)
+      i += 1
+      continue
+    }
+    if (tok === '--unset' || tok === '--argv0') {
       i += 2
       continue
     }
@@ -723,8 +736,12 @@ function parseEnvFlags(tokens, startIdx) {
     let consumedTwo = false
     for (let j = 0; j < cluster.length; j += 1) {
       const ch = cluster[j]
-      if (ch === 'u' || ch === 'C') {
-        if (j === cluster.length - 1) consumedTwo = true
+      if (ch === 'u' || ch === 'C' || ch === 'P' || ch === 'a') {
+        const attached = cluster.slice(j + 1)
+        if (ch === 'C') {
+          chdir = attached || tokens[i + 1] || chdir
+        }
+        if (!attached) consumedTwo = true
         break
       }
       if (ch === 'S') {
@@ -734,18 +751,20 @@ function parseEnvFlags(tokens, startIdx) {
             nextIdx: tokens.length,
             splitPayload: attached,
             trailingTokens: tokens.slice(i + 1),
+            chdir,
           }
         }
         return {
           nextIdx: tokens.length,
           splitPayload: tokens[i + 1] ?? '',
           trailingTokens: tokens.slice(i + 2),
+          chdir,
         }
       }
     }
     i += consumedTwo ? 2 : 1
   }
-  return { nextIdx: i, splitPayload: null, trailingTokens: [] }
+  return { nextIdx: i, splitPayload: null, trailingTokens: [], chdir }
 }
 
 function skipEnvPrefixIndex(tokens) {
@@ -823,13 +842,18 @@ function commandTokenSegments(command, cwd) {
   let prevJoinOp = ''
 
   const expandSegment = (seg, segCwd, depth = 0) => {
-    if (depth >= 8 || !seg.length) return
+    if (!seg.length) return
+    if (depth >= 8) {
+      results.push({ tokens: seg, cwd: segCwd, depthExceeded: true })
+      return
+    }
+    let effectiveCwd = segCwd
     const cmdIdx = skipEnvPrefixIndex(seg)
     const cmdName = seg[cmdIdx] ? seg[cmdIdx].split('/').pop() : ''
     if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
       const scriptIdx = seg.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
       if (scriptIdx !== -1 && seg[scriptIdx + 1]) {
-        results.push(...commandTokenSegments(seg[scriptIdx + 1], segCwd))
+        results.push(...commandTokenSegments(seg[scriptIdx + 1], effectiveCwd))
       }
     }
     let envIdx = 0
@@ -855,9 +879,12 @@ function commandTokenSegments(command, cwd) {
       }
       if (base === 'env') {
         const parsed = parseEnvFlags(seg, envIdx + 1)
+        if (parsed.chdir && !parsed.chdir.includes('$')) {
+          effectiveCwd = resolveGitCwd(effectiveCwd, parsed.chdir)
+        }
         if (parsed.splitPayload !== null) {
           const combined = [...shellTokens(stripHeredocBodies(parsed.splitPayload)), ...parsed.trailingTokens]
-          expandSegment(combined, segCwd, depth + 1)
+          expandSegment(combined, effectiveCwd, depth + 1)
           break
         }
         envIdx = parsed.nextIdx
@@ -865,7 +892,7 @@ function commandTokenSegments(command, cwd) {
       }
       break
     }
-    results.push({ tokens: seg, cwd: segCwd })
+    results.push({ tokens: seg, cwd: effectiveCwd })
   }
 
   const flush = (nextJoinOp) => {
@@ -1164,7 +1191,11 @@ function isMainPushRefspec(spec, currentBranch = '') {
 }
 
 function decideGitMutationOrPush(command, cwd) {
-  for (const { tokens, cwd: segCwd } of commandTokenSegments(command, cwd)) {
+  for (const segEntry of commandTokenSegments(command, cwd)) {
+    if (segEntry.depthExceeded) {
+      return { decision: 'deny', reason: 'forbidden-hook-bypass', target: 'nested env -S depth limit' }
+    }
+    const { tokens, cwd: segCwd } = segEntry
     const envCmdIdx = skipEnvPrefixIndex(tokens)
     if (hasHooksPathOverrideInEnvPrefix(tokens, envCmdIdx) || isExportHooksPathSegment(tokens)) {
       return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }

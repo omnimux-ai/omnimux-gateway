@@ -405,6 +405,24 @@ try {
     ['isolated worktree: env -S split before core.hooksPath is refused', () => bash('env -S"git -c" core.hooksPath=/dev/null status', isoWt), 'deny'],
     ['isolated worktree: env --split-string split before --no-verify is refused', () => bash('env --split-string="git commit" --no-verify -m x', isoWt), 'deny'],
     ['isolated worktree: env -iS split before --no-verify is refused', () => bash('env -iS"git commit" --no-verify -m x', isoWt), 'deny'],
+    ['isolated worktree: env -P /usr/bin git commit --no-verify is refused', () => bash('env -P /usr/bin git commit --no-verify -m x', isoWt), 'deny'],
+    ['isolated worktree: env -i -P /usr/bin core.hooksPath override is refused', () => bash('env -i -P /usr/bin git -c core.hooksPath=/dev/null status', isoWt), 'deny'],
+    ['isolated worktree: env -P /usr/bin GIT_CONFIG_KEY_0 override is refused', () => bash('env -P /usr/bin GIT_CONFIG_KEY_0=core.hooksPath git status', isoWt), 'deny'],
+    ['isolated worktree: env -PS git commit --no-verify is refused', () => bash('env -PS git commit --no-verify -m x', isoWt), 'deny'],
+    ['isolated worktree: env --argv0 foo git commit --no-verify is refused', () => bash('env --argv0 foo git commit --no-verify -m x', isoWt), 'deny'],
+    ['isolated worktree: env -a foo git commit --no-verify is refused', () => bash('env -a foo git commit --no-verify -m x', isoWt), 'deny'],
+    ['isolated worktree: env -C primary git commit is refused', () => bash(`env -C ${isoPrimary} git commit -m x`, isoWt), 'deny'],
+    [
+      'isolated worktree: 8-level nested env -S fails closed',
+      () => {
+        let nested = 'git commit --no-verify -m x'
+        for (let k = 0; k < 8; k += 1) {
+          nested = `env -S "${nested.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+        }
+        return bash(nested, isoWt)
+      },
+      'deny',
+    ],
     ['isolated worktree: env -uS echo ok stays allowed', () => bash('env -uS echo ok', isoWt), 'allow'],
     ['isolated worktree: echo mentioning env -S stays allowed', () => bash('echo env -S "git commit --no-verify -m x"', isoWt), 'allow'],
     ['isolated worktree: env --split-string hooksPath override is refused', () => bash('env --split-string="git -c core.hooksPath=/dev/null status"', isoWt), 'deny'],

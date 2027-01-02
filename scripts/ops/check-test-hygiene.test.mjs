@@ -326,6 +326,20 @@ test('lexer, multi-line signatures, whitespace skips, and hunk parsing handle ed
     ]).length,
     1,
   )
+  // Second unreasoned directive on the same line after a compliant one is still caught
+  assert.equal(
+    findUnreasonedSuppressionsInDiff([
+      { file: 'web/src/a.ts', line: 1, text: `/* ${ESLINT_DISABLE} no-console -- valid */ /* ${ESLINT_DISABLE} no-any */` },
+    ]).length,
+    1,
+  )
+  // Repeated slashes cannot satisfy @ts-ignore reason length
+  assert.equal(
+    findUnreasonedSuppressionsInDiff([
+      { file: 'web/src/a.ts', line: 1, text: `// ${TS_IGNORE} ////` },
+    ]).length,
+    1,
+  )
 
   // Whitespace-only skip reasons fail
   assert.equal(
