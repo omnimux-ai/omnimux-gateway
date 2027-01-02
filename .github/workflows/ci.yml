@@ -227,7 +227,7 @@ jobs:
             exit 0
           fi
           if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "${BASE_SHA}" || true
+            git fetch --no-tags origin "${BASE_SHA}" || true
           fi
           git cat-file -e "${BASE_SHA}^{commit}"
           git cat-file -e "${HEAD_SHA}^{commit}"

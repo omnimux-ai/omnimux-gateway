@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
+import { isGeneratedFile, scanFileLines } from './check-test-hygiene.mjs'
 
 export const DEFAULT_BASE = 'origin/main'
 export const DEFAULT_OUT_DIR = join(tmpdir(), 'omnimux-gateway-review')
@@ -200,17 +201,9 @@ const ASSERTION_RE = /\b(?:assert|require)\.[A-Z]\w*\s*\(|\bexpect\s*\(|\bt\.(?:
 const STRONG_ASSERTION_RE = /\b(?:assert|require)\.(?:Equal|StrictEqual|EqualValues|JSONEq|Exact|DeepEqual)\s*\(|\.(?:toBe|toEqual|toStrictEqual)\s*\(|\bself\.assert(?:Equal|DictEqual|ListEqual|SetEqual)\s*\(|\bassert\.(?:equal|deepEqual|strictEqual)\s*\(/
 const WEAK_ASSERTION_RE = /\b(?:assert|require)\.(?:NotNil|NotEmpty|NotZero|True)\s*\(|\.(?:toBeDefined|toBeTruthy)\s*\(|\bself\.assert(?:True|IsNotNone)\s*\(/
 const SKIP_MARKER_RE = /\b(?:Skip|Skipf|SkipNow)\s*\(|\b(?:it|test|describe)\.(?:skip|todo|skipIf)\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|\bpytest\.mark\.skip\b|\bunittest\.skip\b|\bpytest\.skip\s*\(/
-const SUPPRESSION_RE = /\/\/\s*nolint\b|(?:\/\/|\/\*)\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?\b|\/\/\s*@ts-(?:ignore|expect-error|nocheck)\b|#\s*(?:noqa|type:\s*ignore)\b/
-
-function isGeneratedPath(filePath) {
-  const p = String(filePath || '').replaceAll('\\', '/')
-  return (
-    p === 'web/src/routeTree.gen.ts' ||
-    p === 'modelcontracts/contracts.json' ||
-    /\.gen\.tsx?$/.test(p) ||
-    /\.pb\.go$/.test(p)
-  )
-}
+const GO_SUPPRESSION_RE = /(?:\/\/|\/\*|\*|^)\s*nolint\b/
+const JS_SUPPRESSION_RE = /(?:eslint|oxlint)-disable(?:-next-line|-line)?\b|@ts-(?:ignore|expect-error|nocheck)\b/
+const PY_SUPPRESSION_RE = /#\s*(?:noqa|type:\s*ignore)\b/
 
 function isTestFile(filePath) {
   return TEST_FILE_RE.test(String(filePath || '').replaceAll('\\', '/'))
@@ -220,12 +213,15 @@ function isGateFile(filePath) {
   const p = String(filePath || '').replaceAll('\\', '/')
   return (
     p.startsWith('.github/workflows/') ||
+    p.startsWith('.github/actions/') ||
     p.startsWith('.githooks/') ||
+    p === '.gitleaks.toml' ||
     p.startsWith('scripts/ops/guard-') ||
     p.startsWith('scripts/ops/check-') ||
     p.startsWith('scripts/ops/ci-scope') ||
     p.startsWith('scripts/ops/review-packet') ||
     p.startsWith('scripts/ops/pr-enqueue') ||
+    p.startsWith('scripts/ops/required-pr-checks') ||
     p.startsWith('scripts/ops/backend-ci') ||
     p.startsWith('scripts/ops/frontend-ci') ||
     p === 'scripts/ops/go-layer-deps-baseline.json' ||
@@ -233,59 +229,17 @@ function isGateFile(filePath) {
   )
 }
 
-/** Extract comment-only segments on a single line so regex/string literals do not trigger alerts. */
-function extractLineComments(line, filePath) {
-  const isPython = String(filePath || '').endsWith('.py')
-  const comments = []
-  let quote = ''
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]
-    const next = line[i + 1]
-    if (quote) {
-      if (ch === '\\' && quote !== '`') {
-        i += 1
-        continue
-      }
-      if (ch === quote) quote = ''
-      continue
-    }
-    if (isPython) {
-      if (ch === '"' || ch === "'") {
-        quote = ch
-        continue
-      }
-      if (ch === '#') {
-        comments.push(line.slice(i))
-        break
-      }
-      continue
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      quote = ch
-      continue
-    }
-    if (ch === '/' && next === '/') {
-      comments.push(line.slice(i))
-      break
-    }
-    if (ch === '/' && next === '*') {
-      const close = line.indexOf('*/', i + 2)
-      if (close === -1) {
-        comments.push(line.slice(i))
-        break
-      }
-      comments.push(line.slice(i, close + 2))
-      i = close + 1
-    }
-  }
-  return comments.join(' ')
+function suppressionPatternFor(filePath) {
+  if (filePath.endsWith('.go')) return GO_SUPPRESSION_RE
+  if (filePath.endsWith('.py')) return PY_SUPPRESSION_RE
+  return JS_SUPPRESSION_RE
 }
 
 function unquoteGitPath(rawPath) {
   return String(rawPath || '').replace(/^"|"$/g, '')
 }
 
-export function analyzeReviewRisks({ files = [], diff = '' } = {}) {
+export function analyzeReviewRisks({ files = [], diff = '', fileContents = new Map() } = {}) {
   const gateFiles = []
   const deletedTestFiles = []
   const statusByPath = new Map()
@@ -306,9 +260,24 @@ export function analyzeReviewRisks({ files = [], diff = '' } = {}) {
   const suspectedWeakenings = []
   const addedSkips = []
   const addedSuppressions = []
+  const lineCtxCache = new Map()
+
+  const lineInfoFor = (file, lineNo, fallbackText) => {
+    if (fileContents.has(file)) {
+      if (!lineCtxCache.has(file)) {
+        lineCtxCache.set(file, scanFileLines(file, fileContents.get(file)))
+      }
+      const arr = lineCtxCache.get(file)
+      if (lineNo >= 1 && lineNo <= arr.length) return arr[lineNo - 1]
+    }
+    return scanFileLines(file, fallbackText)[0]
+  }
 
   let currentFile = ''
   let newLineNo = 0
+  let remainingOld = 0
+  let remainingNew = 0
+  let inHunk = false
   let hunkRemovedStrong = 0
   let hunkAddedStrong = 0
   let hunkAddedWeak = 0
@@ -338,39 +307,43 @@ export function analyzeReviewRisks({ files = [], diff = '' } = {}) {
   }
 
   for (const rawLine of String(diff || '').split('\n')) {
-    if (rawLine.startsWith('diff --git ')) {
+    if (!inHunk && rawLine.startsWith('diff --git ')) {
       flushHunk()
       const match = rawLine.match(/^diff --git a\/(.+?) b\/(.+)$/)
       currentFile = match ? unquoteGitPath(match[2]) : ''
       newLineNo = 0
       continue
     }
-    if (rawLine.startsWith('@@ ')) {
+    if (!inHunk && rawLine.startsWith('@@ ')) {
       flushHunk()
-      const match = rawLine.match(/\+(\d+)(?:,\d+)?/)
-      newLineNo = match ? Number(match[1]) : 0
+      const match = rawLine.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
+      if (match) {
+        remainingOld = match[2] === undefined ? 1 : Number(match[2])
+        newLineNo = Number(match[3])
+        remainingNew = match[4] === undefined ? 1 : Number(match[4])
+        inHunk = remainingOld > 0 || remainingNew > 0
+      }
       continue
     }
-    if (!currentFile || rawLine.startsWith('+++') || rawLine.startsWith('---')) continue
+    if (!currentFile || !inHunk) continue
 
     const fileStatus = statusByPath.get(currentFile) || ''
     const isModifiedExistingTest = isTestFile(currentFile) && !fileStatus.startsWith('A') && !fileStatus.startsWith('D')
 
     if (rawLine.startsWith('-')) {
       const content = rawLine.slice(1)
+      remainingOld = Math.max(0, remainingOld - 1)
       if (isModifiedExistingTest && ASSERTION_RE.test(content)) {
         removedAssertionsByFile.set(currentFile, (removedAssertionsByFile.get(currentFile) || 0) + 1)
       }
       if (isModifiedExistingTest && STRONG_ASSERTION_RE.test(content)) {
         hunkRemovedStrong += 1
       }
-      continue
-    }
-
-    if (rawLine.startsWith('+')) {
+    } else if (rawLine.startsWith('+')) {
       const content = rawLine.slice(1)
       const lineNo = newLineNo
       newLineNo += 1
+      remainingNew = Math.max(0, remainingNew - 1)
       if (isModifiedExistingTest) {
         if (STRONG_ASSERTION_RE.test(content)) hunkAddedStrong += 1
         if (WEAK_ASSERTION_RE.test(content)) {
@@ -378,20 +351,27 @@ export function analyzeReviewRisks({ files = [], diff = '' } = {}) {
           if (!hunkFirstWeakLine) hunkFirstWeakLine = lineNo
         }
       }
-      if (isTestFile(currentFile) && SKIP_MARKER_RE.test(content)) {
+      const needInfo = isTestFile(currentFile) || CODE_FILE_RE.test(currentFile)
+      const info = needInfo ? lineInfoFor(currentFile, lineNo, content) : null
+      if (isTestFile(currentFile) && info && SKIP_MARKER_RE.test(info.codeNoStrings)) {
         addedSkips.push({ file: currentFile, line: lineNo, snippet: content.trim().slice(0, 100) })
       }
-      if (CODE_FILE_RE.test(currentFile) && !isGeneratedPath(currentFile)) {
-        const comment = extractLineComments(content, currentFile)
-        if (comment && SUPPRESSION_RE.test(comment)) {
-          addedSuppressions.push({ file: currentFile, line: lineNo, snippet: comment.trim().slice(0, 100) })
+      if (CODE_FILE_RE.test(currentFile) && !isGeneratedFile(currentFile, fileContents.get(currentFile) || '')) {
+        if (info?.commentText && suppressionPatternFor(currentFile).test(info.commentText)) {
+          addedSuppressions.push({ file: currentFile, line: lineNo, snippet: info.commentText.trim().slice(0, 100) })
         }
       }
+    } else if (rawLine.startsWith(' ')) {
+      newLineNo += 1
+      remainingOld = Math.max(0, remainingOld - 1)
+      remainingNew = Math.max(0, remainingNew - 1)
+    } else if (rawLine.startsWith('\\')) {
       continue
     }
 
-    if (rawLine.startsWith(' ')) {
-      newLineNo += 1
+    if (remainingOld === 0 && remainingNew === 0) {
+      flushHunk()
+      inHunk = false
     }
   }
   flushHunk()
@@ -479,12 +459,22 @@ export function collectGitState({ cwd, base }) {
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split('\t'))
-  return { root, repoRoot, branch, base, baseSha, baseDate, mergeBase, headSha, diff, files }
+  const fileContents = new Map()
+  for (const [status = '', ...paths] of files) {
+    if (status.startsWith('D')) continue
+    const target = paths[paths.length - 1]
+    if (!target || (!isTestFile(target) && !CODE_FILE_RE.test(target))) continue
+    const blob = git(root, ['show', `${headSha}:${target}`])
+    if (blob.status === 0) fileContents.set(target, blob.stdout)
+  }
+  return { root, repoRoot, branch, base, baseSha, baseDate, mergeBase, headSha, diff, files, fileContents }
 }
 
 export function buildPacket({ state, taskInputs, evidence, generatedAt }) {
   const fileLines = state.files.map(([status, ...paths]) => `  - ${status} \`${paths.join('` -> `')}\``)
-  const riskLines = formatRiskSummary(analyzeReviewRisks({ files: state.files, diff: state.diff }))
+  const riskLines = formatRiskSummary(
+    analyzeReviewRisks({ files: state.files, diff: state.diff, fileContents: state.fileContents }),
+  )
   const taskBlocks = taskInputs.map(
     (item) => `### ${item.title}：\`${item.name}\`\n\n${fenced(item.text, 'markdown')}`,
   )

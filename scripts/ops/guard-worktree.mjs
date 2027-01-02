@@ -683,8 +683,45 @@ export function isDestructiveResetCommand(command) {
 
 function skipEnvPrefixIndex(tokens) {
   let idx = 0
-  while (idx < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx]) || tokens[idx] === 'env')) {
-    idx += 1
+  while (idx < tokens.length) {
+    const tok = tokens[idx]
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+      idx += 1
+      continue
+    }
+    if (tok === 'env') {
+      idx += 1
+      while (idx < tokens.length && tokens[idx].startsWith('-')) {
+        const flag = tokens[idx]
+        if (flag === '--') {
+          idx += 1
+          break
+        }
+        if ((flag === '-u' || flag === '-C' || flag === '-S' || flag === '--unset' || flag === '--chdir') && tokens[idx + 1]) {
+          idx += 2
+          continue
+        }
+        idx += 1
+      }
+      continue
+    }
+    if (tok === 'command' || tok === 'exec') {
+      idx += 1
+      while (idx < tokens.length && tokens[idx].startsWith('-')) {
+        const flag = tokens[idx]
+        if (flag === '--') {
+          idx += 1
+          break
+        }
+        if (flag === '-a' && tokens[idx + 1]) {
+          idx += 2
+          continue
+        }
+        idx += 1
+      }
+      continue
+    }
+    break
   }
   return idx
 }
@@ -777,7 +814,7 @@ const PUSH_VALUE_FLAGS = new Set(['--repo', '-o', '--push-option', '--receive-pa
 function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
   for (let i = 0; i < cmdIdx; i += 1) {
     const token = tokens[i]
-    if (!token || token === 'env') continue
+    if (!token || token === 'env' || token === 'command' || token === 'exec') continue
     const eq = token.indexOf('=')
     if (eq === -1) continue
     const name = token.slice(0, eq)
@@ -790,6 +827,12 @@ function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
     }
   }
   return false
+}
+
+function isExportHooksPathSegment(tokens) {
+  const idx = skipEnvPrefixIndex(tokens)
+  if (tokens[idx] !== 'export') return false
+  return hasHooksPathOverrideInEnvPrefix(tokens.slice(idx + 1), tokens.length - idx - 1)
 }
 
 function parseGitSegment(tokens, cwd) {
@@ -882,7 +925,7 @@ function hasCommitHookBypassFlag(args) {
   for (let i = 0; i < args.length; i += 1) {
     const token = args[i]
     if (token === '--') return null
-    if (token === '--no-verify') return '--no-verify'
+    if (/^--no-veri(?:f(?:y)?)?$/.test(token)) return token
     if (token.startsWith('--')) {
       if (!token.includes('=') && COMMIT_LONG_VALUE_FLAGS.has(token)) i += 1
       continue
@@ -891,6 +934,10 @@ function hasCommitHookBypassFlag(args) {
       const cluster = token.slice(1)
       for (let j = 0; j < cluster.length; j += 1) {
         const ch = cluster[j]
+        if (ch === 'S') {
+          // -S accepts an optional attached keyid; stop scanning this cluster so keyid chars never match -n.
+          break
+        }
         if (ch === 'n') return token
         if (COMMIT_SHORT_VALUE_FLAGS.has(ch)) {
           if (j === cluster.length - 1) i += 1
@@ -902,7 +949,16 @@ function hasCommitHookBypassFlag(args) {
   return null
 }
 
-const CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment'])
+const CONFIG_VALUE_FLAGS = new Set([
+  '-f',
+  '--file',
+  '--blob',
+  '--type',
+  '-t',
+  '--value',
+  '--default',
+  '--comment',
+])
 const CONFIG_READ_ONLY_FLAGS = new Set([
   '--get',
   '--get-all',
@@ -925,6 +981,7 @@ const CONFIG_MUTATION_FLAGS = new Set([
 function isHooksPathConfigMutation(args) {
   let hasReadOnly = false
   let hasMutation = false
+  let hasSectionOp = false
   const positional = []
   let stopFlags = false
   for (let i = 0; i < args.length; i += 1) {
@@ -936,13 +993,24 @@ function isHooksPathConfigMutation(args) {
     if (!stopFlags && token.startsWith('-')) {
       if (CONFIG_READ_ONLY_FLAGS.has(token)) hasReadOnly = true
       if (CONFIG_MUTATION_FLAGS.has(token)) hasMutation = true
-      if (CONFIG_VALUE_FLAGS.has(token) && !token.includes('=')) i += 1
+      if (token === '--remove-section' || token === '--rename-section') hasSectionOp = true
+      if (CONFIG_VALUE_FLAGS.has(token) && !token.includes('=')) {
+        i += 1
+        continue
+      }
+      if (/^-[ft].+/.test(token)) continue
       continue
     }
     positional.push(token)
   }
   const sub = positional[0] ? positional[0].toLowerCase() : ''
   if (!hasMutation && (hasReadOnly || sub === 'get' || sub === 'list')) return false
+  if (hasSectionOp) {
+    return (positional[0] || '').toLowerCase() === 'core'
+  }
+  if (sub === 'remove-section' || sub === 'rename-section') {
+    return (positional[1] || '').toLowerCase() === 'core'
+  }
   if (sub === 'set' || sub === 'unset') {
     const key = positional[1] || ''
     return /^core\.hookspath(?:=|$)/i.test(key)
@@ -998,6 +1066,9 @@ function isMainPushRefspec(spec, currentBranch = '') {
 
 function decideGitMutationOrPush(command, cwd) {
   for (const { tokens, cwd: segCwd } of commandTokenSegments(command, cwd)) {
+    if (isExportHooksPathSegment(tokens)) {
+      return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
+    }
     const gitCall = parseGitSegment(tokens, segCwd)
     if (!gitCall || !gitCall.sub) continue
 

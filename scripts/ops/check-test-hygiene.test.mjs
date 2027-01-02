@@ -9,6 +9,7 @@ import {
   findBareSkipsInDiff,
   findEmptyTests,
   findUnreasonedSuppressionsInDiff,
+  parseUnifiedDiffAddedLines,
   runHygieneCheck,
 } from './check-test-hygiene.mjs'
 
@@ -192,6 +193,93 @@ test('checkRatchetCeilings blocks loosened ceilings and untagged baseline additi
   assert.equal(checkRatchetCeilings({ baseGoBaselineText: baseGo, targetGoBaselineText: tighterGo }).length, 0)
   assert.equal(checkRatchetCeilings({ baseGoBaselineText: baseGo, targetGoBaselineText: badAddGo }).length, 1)
   assert.equal(checkRatchetCeilings({ baseGoBaselineText: baseGo, targetGoBaselineText: validUpstreamSyncGo }).length, 0)
+  assert.equal(
+    checkRatchetCeilings({ baseGoBaselineText: baseGo, targetGoBaselineText: JSON.stringify({ entries: {} }) }).length,
+    1,
+  )
+
+  // Deleting a 0 ceiling or using non-integer expressions must fail closed
+  const zeroSpec = 'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0,\n})\n'
+  for (const bypass of [
+    'export const BASELINE_CEILINGS = Object.freeze({})\n',
+    'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: Infinity,\n})\n',
+    'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0 + 99,\n})\n',
+    'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0x10,\n})\n',
+    'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: Number(5),\n})\n',
+  ]) {
+    assert.equal(checkRatchetCeilings({ baseSpecText: zeroSpec, targetSpecText: bypass }).length, 1, bypass)
+  }
+})
+
+test('lexer, multi-line signatures, whitespace skips, and hunk parsing handle edge cases', () => {
+  // Multi-line block comment suppression is caught when full file content is supplied
+  const blockContent = ['/*', ` * ${ESLINT_DISABLE}`, ' */', 'const x = 1'].join('\n')
+  const blockHits = findUnreasonedSuppressionsInDiff(
+    [{ file: 'web/src/a.ts', line: 2, text: ` * ${ESLINT_DISABLE}` }],
+    new Map([['web/src/a.ts', blockContent]]),
+  )
+  assert.equal(blockHits.length, 1)
+
+  // Multi-line strings and regex character classes do not trigger false positives
+  const rawGo = `package p\nvar s = \`\n${NOLINT}\n\`\n`
+  assert.equal(
+    findUnreasonedSuppressionsInDiff(
+      [{ file: 'pkg/a.go', line: 3, text: NOLINT }],
+      new Map([['pkg/a.go', rawGo]]),
+    ).length,
+    0,
+  )
+  const pyTriple = `doc = """\n${PY_NOQA}\n"""\n`
+  assert.equal(
+    findUnreasonedSuppressionsInDiff(
+      [{ file: 'services/x/a.py', line: 2, text: PY_NOQA }],
+      new Map([['services/x/a.py', pyTriple]]),
+    ).length,
+    0,
+  )
+  assert.equal(
+    findUnreasonedSuppressionsInDiff([{ file: 'web/src/a.ts', line: 1, text: `const re = /[/*]${ESLINT_DISABLE}/` }]).length,
+    0,
+  )
+
+  // Whitespace-only skip reasons fail
+  assert.equal(
+    findBareSkipsInDiff([{ file: 'pkg/a_test.go', line: 2, text: `\t${SKIP_CALL}("   ")` }]).length,
+    1,
+  )
+  assert.equal(
+    findBareSkipsInDiff([{ file: 'services/x/test_x.py', line: 2, text: `${PY_UNI_SKIP}("   ")` }]).length,
+    1,
+  )
+
+  // Comma in test name, single-arg arrow, and multi-line Python signature
+  assert.equal(
+    findEmptyTests('pkg/a_test.go', 'package p\nfunc TestX(t *testing.T) { t.Run("a, b", func(t *testing.T) {}) }\n').length,
+    1,
+  )
+  assert.equal(findEmptyTests('web/src/a.test.ts', 'test("a, b", x => {})\n').length, 1)
+  assert.equal(findEmptyTests('services/x/test_x.py', 'def test_a(\n    x,\n):\n    pass\n').length, 1)
+  assert.equal(
+    findEmptyTests('pkg/a_test.go', 'package p\nvar s = `\nfunc TestBlank(t *testing.T) {}\n`\n').length,
+    0,
+  )
+
+  // Added line starting with ++ inside a hunk (diff line `+++i`) is preserved with accurate line numbers
+  const diff = [
+    'diff --git a/web/src/a.ts b/web/src/a.ts',
+    '--- a/web/src/a.ts',
+    '+++ b/web/src/a.ts',
+    '@@ -1,2 +1,4 @@',
+    ' const a = 1',
+    '+++i',
+    '+const b = 2',
+    ' const c = 3',
+  ].join('\n')
+  const { addedEntries } = parseUnifiedDiffAddedLines(diff)
+  assert.deepEqual(addedEntries, [
+    { file: 'web/src/a.ts', line: 2, text: '++i' },
+    { file: 'web/src/a.ts', line: 3, text: 'const b = 2' },
+  ])
 })
 
 test('runHygieneCheck works across --staged and --base/--head in a real git repo', () => {

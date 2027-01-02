@@ -57,152 +57,283 @@ function lineNumberAt(text, index) {
   return line
 }
 
-function stripCLikeCommentsAndStrings(src, { allowBacktick = true } = {}) {
-  let out = ''
-  let i = 0
-  while (i < src.length) {
-    const ch = src[i]
-    const next = src[i + 1]
-    if (ch === '/' && next === '/') {
-      while (i < src.length && src[i] !== '\n') i += 1
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      const end = src.indexOf('*/', i + 2)
-      i = end === -1 ? src.length : end + 2
-      continue
-    }
-    if (ch === '"' || ch === "'" || (allowBacktick && ch === '`')) {
-      const quote = ch
-      i += 1
-      while (i < src.length) {
-        if (src[i] === '\\' && quote !== '`') {
-          i += 2
-          continue
-        }
-        if (src[i] === quote) {
-          i += 1
-          break
-        }
-        i += 1
-      }
-      out += '""'
-      continue
-    }
-    out += ch
-    i += 1
-  }
-  return out
+function looksLikeRegexStart(prevSignificant) {
+  if (!prevSignificant) return true
+  if ('([,{;=!:?&|+-*%^~'.includes(prevSignificant.char)) return true
+  return /^(?:return|typeof|case|in|of|throw|yield|await|void|delete|new|else|do)$/.test(
+    prevSignificant.word,
+  )
 }
 
-function stripCLikeCommentsPreserveLines(src, { allowBacktick = true } = {}) {
-  let out = ''
-  let i = 0
-  while (i < src.length) {
+function updatePrevSignificant(state, codeSoFar, ch) {
+  if (/\s/.test(ch)) return
+  if (/[A-Za-z0-9_$]/.test(ch)) {
+    const tail = codeSoFar.match(/[A-Za-z0-9_$]+$/)
+    state.word = tail ? tail[0] : ch
+    state.char = ch
+  } else {
+    state.word = ''
+    state.char = ch
+  }
+}
+
+/**
+ * Single-pass file lexer returning per-line `{ code, comments, codeNoStrings }`
+ * (1-based indexed at slot `line - 1`). Tracks multi-line block comments,
+ * Go raw strings, JS template literals, Python triple-quoted strings, and
+ * common JS regex literals so string fixtures never trigger comment rules
+ * and multi-line block comments never evade suppression checks.
+ */
+export function scanFileLines(filePath, content) {
+  const src = String(content || '')
+  const isPython = String(filePath || '').endsWith('.py')
+  const isGo = String(filePath || '').endsWith('.go')
+  const lines = [{ code: '', comments: [], codeNoStrings: '' }]
+
+  const pushNewLine = () => {
+    lines.push({ code: '', comments: [], codeNoStrings: '' })
+  }
+  const cur = () => lines[lines.length - 1]
+  const appendComment = (ch, sameBlock) => {
+    if (ch === '\n') {
+      pushNewLine()
+      return
+    }
+    const c = cur()
+    if (sameBlock && c.comments.length > 0) {
+      c.comments[c.comments.length - 1] += ch
+    } else {
+      c.comments.push(ch)
+    }
+  }
+
+  let mode = 'code' // 'code' | 'line-comment' | 'block-comment' | 'str' | 'triple' | 'regex'
+  let delim = ''
+  let inRegexClass = false
+  const prevSig = { char: '', word: '' }
+
+  for (let i = 0; i < src.length; i += 1) {
     const ch = src[i]
     const next = src[i + 1]
-    if (ch === '/' && next === '/') {
-      while (i < src.length && src[i] !== '\n') {
-        out += ' '
-        i += 1
+
+    if (mode === 'line-comment') {
+      if (ch === '\n') {
+        mode = 'code'
+        pushNewLine()
+      } else {
+        appendComment(ch, true)
       }
+      continue
+    }
+
+    if (mode === 'block-comment') {
+      if (ch === '*' && next === '/') {
+        appendComment('*/', true)
+        i += 1
+        mode = 'code'
+        continue
+      }
+      if (ch === '\n') {
+        pushNewLine()
+        cur().comments.push('')
+      } else {
+        appendComment(ch, true)
+      }
+      continue
+    }
+
+    if (mode === 'triple') {
+      if (ch === '\\' && next !== undefined) {
+        if (next === '\n') {
+          cur().code += '\\'
+          pushNewLine()
+        } else {
+          cur().code += ch + next
+        }
+        i += 1
+        continue
+      }
+      if (src.startsWith(delim, i)) {
+        cur().code += delim
+        i += 2
+        mode = 'code'
+        prevSig.char = '"'
+        prevSig.word = ''
+        continue
+      }
+      if (ch === '\n') {
+        pushNewLine()
+      } else {
+        cur().code += ch
+      }
+      continue
+    }
+
+    if (mode === 'str') {
+      const allowBackslash = !(isGo && delim === '`')
+      if (allowBackslash && ch === '\\' && next !== undefined) {
+        if (next === '\n') {
+          cur().code += '\\'
+          pushNewLine()
+        } else {
+          cur().code += ch + next
+        }
+        i += 1
+        continue
+      }
+      if (ch === delim) {
+        cur().code += ch
+        mode = 'code'
+        prevSig.char = delim
+        prevSig.word = ''
+        continue
+      }
+      if (ch === '\n') {
+        if (delim === '`') {
+          pushNewLine()
+        } else {
+          // Single-line string terminated defensively on raw newline.
+          mode = 'code'
+          pushNewLine()
+        }
+      } else {
+        cur().code += ch
+      }
+      continue
+    }
+
+    if (mode === 'regex') {
+      cur().code += ch
+      if (ch === '\\' && next !== undefined && next !== '\n') {
+        cur().code += next
+        i += 1
+        continue
+      }
+      if (ch === '[') inRegexClass = true
+      else if (ch === ']') inRegexClass = false
+      else if (ch === '/' && !inRegexClass) {
+        mode = 'code'
+        prevSig.char = '/'
+        prevSig.word = ''
+        continue
+      } else if (ch === '\n') {
+        mode = 'code'
+        pushNewLine()
+      }
+      continue
+    }
+
+    // mode === 'code'
+    if (ch === '\n') {
+      pushNewLine()
+      continue
+    }
+    if (isPython) {
+      if (ch === '#') {
+        mode = 'line-comment'
+        cur().comments.push('#')
+        continue
+      }
+      if (src.startsWith('"""', i) || src.startsWith("'''", i)) {
+        delim = src.slice(i, i + 3)
+        cur().code += delim
+        cur().codeNoStrings += '""'
+        i += 2
+        mode = 'triple'
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        delim = ch
+        cur().code += ch
+        cur().codeNoStrings += '""'
+        mode = 'str'
+        continue
+      }
+      cur().code += ch
+      cur().codeNoStrings += ch
+      updatePrevSignificant(prevSig, cur().codeNoStrings, ch)
+      continue
+    }
+
+    if (ch === '/' && next === '/') {
+      mode = 'line-comment'
+      cur().comments.push('//')
+      i += 1
       continue
     }
     if (ch === '/' && next === '*') {
-      const end = src.indexOf('*/', i + 2)
-      const limit = end === -1 ? src.length : end + 2
-      while (i < limit) {
-        out += src[i] === '\n' ? '\n' : ' '
-        i += 1
-      }
-      continue
-    }
-    if (ch === '"' || ch === "'" || (allowBacktick && ch === '`')) {
-      const quote = ch
-      out += ch
+      mode = 'block-comment'
+      cur().comments.push('/*')
       i += 1
-      while (i < src.length) {
-        out += src[i]
-        if (src[i] === '\\' && quote !== '`') {
-          if (i + 1 < src.length) out += src[i + 1]
-          i += 2
-          continue
-        }
-        if (src[i] === quote) {
-          i += 1
-          break
-        }
-        i += 1
-      }
       continue
     }
-    out += ch
-    i += 1
+    if (ch === '"' || ch === "'" || ch === '`') {
+      delim = ch
+      cur().code += ch
+      cur().codeNoStrings += '""'
+      mode = 'str'
+      continue
+    }
+    if (!isGo && ch === '/' && looksLikeRegexStart(prevSig)) {
+      cur().code += ch
+      cur().codeNoStrings += '/re/'
+      mode = 'regex'
+      inRegexClass = false
+      continue
+    }
+    cur().code += ch
+    cur().codeNoStrings += ch
+    updatePrevSignificant(prevSig, cur().codeNoStrings, ch)
   }
-  return out
+
+  return lines.map((entry) => ({
+    code: entry.code,
+    codeNoStrings: entry.codeNoStrings,
+    comments: entry.comments.filter((c) => c.length > 0),
+    commentText: entry.comments.filter((c) => c.length > 0).join(' '),
+  }))
+}
+
+/** Build a comment/string-masked version of a file preserving exact line count and length offsets. */
+function buildMaskedCodeForTests(filePath, content) {
+  return scanFileLines(filePath, content)
+    .map((entry) => entry.codeNoStrings)
+    .join('\n')
 }
 
 function findBalancedBraceBody(text, openBraceIdx) {
   let depth = 0
-  let i = openBraceIdx
-  while (i < text.length) {
-    const ch = text[i]
-    const next = text[i + 1]
-    if (ch === '/' && next === '/') {
-      while (i < text.length && text[i] !== '\n') i += 1
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      const end = text.indexOf('*/', i + 2)
-      i = end === -1 ? text.length : end + 2
-      continue
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      const quote = ch
-      i += 1
-      while (i < text.length) {
-        if (text[i] === '\\' && quote !== '`') {
-          i += 2
-          continue
-        }
-        if (text[i] === quote) {
-          i += 1
-          break
-        }
-        i += 1
-      }
-      continue
-    }
-    if (ch === '{') depth += 1
-    else if (ch === '}') {
+  for (let i = openBraceIdx; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1
+    else if (text[i] === '}') {
       depth -= 1
       if (depth === 0) return text.slice(openBraceIdx + 1, i)
     }
-    i += 1
   }
   return null
 }
 
-function isCLikeBodyEmpty(body) {
-  return stripCLikeCommentsAndStrings(body, { allowBacktick: true }).trim() === ''
+function isMaskedBodyEmpty(body) {
+  return body.replace(/\s+/g, '') === ''
 }
 
 function findGoEmptyTests(filePath, content) {
   const violations = []
-  const masked = stripCLikeCommentsPreserveLines(content, { allowBacktick: true })
+  const masked = buildMaskedCodeForTests(filePath, content)
   const patterns = [
     /func\s+(Test[A-Za-z0-9_]*)\s*\([^)]*\*testing\.T[^)]*\)\s*\{/g,
-    /\.Run\s*\([^,\n]+,\s*func\s*\([^)]*\*testing\.T[^)]*\)\s*\{/g,
+    /\.Run\s*\(\s*""\s*,\s*func\s*\([^)]*\*testing\.T[^)]*\)\s*\{/g,
+    /\.Run\s*\(\s*[A-Za-z_][A-Za-z0-9_.]*\s*,\s*func\s*\([^)]*\*testing\.T[^)]*\)\s*\{/g,
   ]
   for (const re of patterns) {
     for (const match of masked.matchAll(re)) {
       const openIdx = match.index + match[0].length - 1
-      const body = findBalancedBraceBody(content, openIdx)
-      if (body !== null && isCLikeBodyEmpty(body)) {
+      const body = findBalancedBraceBody(masked, openIdx)
+      if (body !== null && isMaskedBodyEmpty(body)) {
         const name = match[1] || 't.Run subtest'
         violations.push({
           file: filePath,
-          line: lineNumberAt(content, match.index),
+          line: lineNumberAt(masked, match.index),
           rule: 'empty_test_body',
           detail: `Empty Go test body (${name})`,
           fix: 'Add meaningful assertions covering the expected contract, or delete the dead test placeholder.',
@@ -215,22 +346,47 @@ function findGoEmptyTests(filePath, content) {
 
 function findJsEmptyTests(filePath, content) {
   const violations = []
-  const masked = stripCLikeCommentsPreserveLines(content, { allowBacktick: true })
-  const re = /(?:^|[\s;(])(test|it)(?:\.each\s*\([\s\S]*?\))?\s*\([^,\n]+,\s*(?:async\s*)?(?:\([^)]*\)\s*=>|function(?:\s+\w+)?\s*\([^)]*\))\s*\{/g
+  const masked = buildMaskedCodeForTests(filePath, content)
+  const re =
+    /(?:^|[\s;(])(test|it)(?:\.each\s*\([\s\S]*?\))?\s*\(\s*(?:""|[A-Za-z_$][A-Za-z0-9_$.]*)\s*,\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>\s*\{|(?:^|[\s;(])(test|it)(?:\.each\s*\([\s\S]*?\))?\s*\(\s*(?:""|[A-Za-z_$][A-Za-z0-9_$.]*)\s*,\s*(?:async\s*)?function(?:\s+\w+)?\s*\([^)]*\)\s*\{/g
   for (const match of masked.matchAll(re)) {
+    const fnName = match[1] || match[2]
     const openIdx = match.index + match[0].length - 1
-    const body = findBalancedBraceBody(content, openIdx)
-    if (body !== null && isCLikeBodyEmpty(body)) {
+    const body = findBalancedBraceBody(masked, openIdx)
+    if (body !== null && isMaskedBodyEmpty(body)) {
       violations.push({
         file: filePath,
-        line: lineNumberAt(content, match.index + match[0].indexOf(match[1])),
+        line: lineNumberAt(masked, match.index + match[0].indexOf(fnName)),
         rule: 'empty_test_body',
-        detail: `Empty JS/TS test body (${match[1]})`,
+        detail: `Empty JS/TS test body (${fnName})`,
         fix: 'Add meaningful assertions verifying observable behavior, or delete the empty test case.',
       })
     }
   }
   return violations
+}
+
+function isPythonBodyEmpty(rawBodyLines) {
+  let inDocstring = ''
+  let sawDocstring = false
+  for (const raw of rawBodyLines) {
+    const stripped = stripPythonTrailingComment(raw).trim()
+    if (!stripped) continue
+    if (inDocstring) {
+      if (stripped.includes(inDocstring)) inDocstring = ''
+      continue
+    }
+    if (!sawDocstring && (stripped.startsWith('"""') || stripped.startsWith("'''"))) {
+      const delim = stripped.slice(0, 3)
+      sawDocstring = true
+      const rest = stripped.slice(3)
+      if (!rest.includes(delim)) inDocstring = delim
+      continue
+    }
+    if (stripped === 'pass' || stripped === '...') continue
+    return false
+  }
+  return true
 }
 
 function stripPythonTrailingComment(line) {
@@ -262,41 +418,35 @@ function stripPythonTrailingComment(line) {
   return line
 }
 
-function isPythonBodyEmpty(rawBodyLines) {
-  let inDocstring = ''
-  let sawDocstring = false
-  for (const raw of rawBodyLines) {
-    const stripped = stripPythonTrailingComment(raw).trim()
-    if (!stripped) continue
-    if (inDocstring) {
-      const end = stripped.indexOf(inDocstring)
-      if (end !== -1) inDocstring = ''
-      continue
-    }
-    if (!sawDocstring && (stripped.startsWith('"""') || stripped.startsWith("'''"))) {
-      const delim = stripped.slice(0, 3)
-      sawDocstring = true
-      const rest = stripped.slice(3)
-      if (!rest.includes(delim)) inDocstring = delim
-      continue
-    }
-    if (stripped === 'pass' || stripped === '...') continue
-    return false
-  }
-  return true
-}
-
 function findPythonEmptyTests(filePath, content) {
   const violations = []
   const lines = String(content || '').split(/\r?\n/)
-  const defRe = /^([ \t]*)(?:async\s+)?def\s+(test_[A-Za-z0-9_]*)\s*\(.*\)\s*(?:->\s*[^:]+)?\s*:(.*)$/
+  const headerStartRe = /^([ \t]*)(?:async\s+)?def\s+(test_[A-Za-z0-9_]*)\s*\(/
   for (let i = 0; i < lines.length; i += 1) {
-    const match = defRe.exec(lines[i])
+    const match = headerStartRe.exec(lines[i])
     if (!match) continue
     const indent = match[1].length
     const name = match[2]
-    const inlineBody = match[3]
-    if (inlineBody && stripPythonTrailingComment(inlineBody).trim() !== '') {
+    // Track parentheses across multi-line Python signatures until the closing `:` header terminator.
+    let parenDepth = 0
+    let headerEnd = -1
+    let inlineBody = ''
+    for (let k = i; k < lines.length; k += 1) {
+      const codePart = stripPythonTrailingComment(lines[k])
+      for (let c = 0; c < codePart.length; c += 1) {
+        const ch = codePart[c]
+        if (ch === '(') parenDepth += 1
+        else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1)
+        else if (ch === ':' && parenDepth === 0) {
+          headerEnd = k
+          inlineBody = codePart.slice(c + 1)
+          break
+        }
+      }
+      if (headerEnd !== -1) break
+    }
+    if (headerEnd === -1) continue
+    if (inlineBody.trim() !== '') {
       if (isPythonBodyEmpty([inlineBody])) {
         violations.push({
           file: filePath,
@@ -306,10 +456,11 @@ function findPythonEmptyTests(filePath, content) {
           fix: 'Add assertions covering the expected behavior, or delete the empty test function.',
         })
       }
+      i = headerEnd
       continue
     }
     const bodyLines = []
-    for (let j = i + 1; j < lines.length; j += 1) {
+    for (let j = headerEnd + 1; j < lines.length; j += 1) {
       const cur = lines[j]
       if (cur.trim() === '' || cur.trim().startsWith('#')) {
         bodyLines.push(cur)
@@ -328,6 +479,7 @@ function findPythonEmptyTests(filePath, content) {
         fix: 'Add assertions covering the expected behavior, or delete the empty test function.',
       })
     }
+    i = headerEnd
   }
   return violations
 }
@@ -340,60 +492,6 @@ export function findEmptyTests(filePath, content) {
   return findJsEmptyTests(filePath, content)
 }
 
-function splitLineCodeAndComments(line, isPython) {
-  let code = ''
-  const comments = []
-  let quote = ''
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]
-    const next = line[i + 1]
-    if (quote) {
-      code += ch
-      if (ch === '\\' && quote !== '`') {
-        if (i + 1 < line.length) code += line[i + 1]
-        i += 1
-        continue
-      }
-      if (ch === quote) quote = ''
-      continue
-    }
-    if (isPython) {
-      if (ch === '"' || ch === "'") {
-        quote = ch
-        code += ch
-        continue
-      }
-      if (ch === '#') {
-        comments.push(line.slice(i))
-        break
-      }
-      code += ch
-      continue
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      quote = ch
-      code += ch
-      continue
-    }
-    if (ch === '/' && next === '/') {
-      comments.push(line.slice(i))
-      break
-    }
-    if (ch === '/' && next === '*') {
-      const close = line.indexOf('*/', i + 2)
-      if (close === -1) {
-        comments.push(line.slice(i))
-        break
-      }
-      comments.push(line.slice(i, close + 2))
-      i = close + 1
-      continue
-    }
-    code += ch
-  }
-  return { code, commentText: comments.join(' ') }
-}
-
 function stripCommentDelimiters(commentText) {
   return String(commentText || '')
     .replace(/\/\*|\*\/|\/\//g, ' ')
@@ -401,13 +499,25 @@ function stripCommentDelimiters(commentText) {
     .replace(/\s+/g, '')
 }
 
-function hasReasonComment(rawLine, fileContent, lineNo) {
-  const { commentText } = splitLineCodeAndComments(rawLine, false)
-  if (stripCommentDelimiters(commentText).length >= 4) return true
-  if (fileContent && lineNo >= 2) {
-    const lines = fileContent.split(/\r?\n/)
-    const prev = (lines[lineNo - 2] || '').trim()
-    if (/^(?:\/\/|\/\*|\*)/.test(prev) && stripCommentDelimiters(prev).length >= 4) {
+function lineInfoFor(file, line, text, lineCtxCache, fileContents) {
+  if (fileContents.has(file)) {
+    if (!lineCtxCache.has(file)) {
+      lineCtxCache.set(file, scanFileLines(file, fileContents.get(file)))
+    }
+    const arr = lineCtxCache.get(file)
+    if (line >= 1 && line <= arr.length) return arr[line - 1]
+  }
+  return scanFileLines(file, text)[0]
+}
+
+function hasReasonComment(info, file, line, lineCtxCache, fileContents) {
+  if (stripCommentDelimiters(info.commentText).length >= 4) return true
+  if (fileContents.has(file) && line >= 2) {
+    if (!lineCtxCache.has(file)) {
+      lineCtxCache.set(file, scanFileLines(file, fileContents.get(file)))
+    }
+    const prev = lineCtxCache.get(file)[line - 2]
+    if (prev && prev.code.trim() === '' && stripCommentDelimiters(prev.commentText).length >= 4) {
       return true
     }
   }
@@ -416,11 +526,12 @@ function hasReasonComment(rawLine, fileContent, lineNo) {
 
 export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
   const violations = []
+  const lineCtxCache = new Map()
   for (const { file, line, text } of addedEntries) {
     if (!isTestFile(file)) continue
+    const info = lineInfoFor(file, line, text, lineCtxCache, fileContents)
     if (file.endsWith('_test.go')) {
-      const { code } = splitLineCodeAndComments(text, false)
-      if (/\b[A-Za-z_]\w*\.SkipNow\s*\(\s*\)|\b[A-Za-z_]\w*\.Skipf?\s*\(\s*(?:""|``)?\s*\)/.test(code)) {
+      if (/\b[A-Za-z_]\w*\.SkipNow\s*\(\s*\)|\b[A-Za-z_]\w*\.Skipf?\s*\(\s*(?:"\s*"|`\s*`)?\s*\)/.test(info.code)) {
         violations.push({
           file,
           line,
@@ -432,11 +543,10 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
       continue
     }
     if (file.endsWith('.py')) {
-      const { code } = splitLineCodeAndComments(text, true)
-      const trimmed = code.trim()
+      const trimmed = info.code.trim()
       if (
-        /^@(?:unittest|pytest\.mark)\.skip\s*(?:\(\s*(?:reason\s*=\s*)?(?:""|'')?\s*\))?$/.test(trimmed) ||
-        /\bpytest\.skip\s*\(\s*(?:reason\s*=\s*)?(?:""|'')?\s*\)/.test(trimmed)
+        /^@(?:unittest|pytest\.mark)\.skip\s*(?:\(\s*(?:reason\s*=\s*)?(?:"\s*"|'\s*')?\s*\))?$/.test(trimmed) ||
+        /\bpytest\.skip\s*\(\s*(?:reason\s*=\s*)?(?:"\s*"|'\s*')?\s*\)/.test(trimmed)
       ) {
         violations.push({
           file,
@@ -448,10 +558,8 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
       }
       continue
     }
-    const { code } = splitLineCodeAndComments(text, false)
-    const codeNoStrings = stripCLikeCommentsAndStrings(code, { allowBacktick: true })
-    if (/\b(?:it|test|describe)\.(?:skip|todo)\s*\(|\b(?:xit|xtest|xdescribe)\s*\(/.test(codeNoStrings)) {
-      if (!hasReasonComment(text, fileContents.get(file) || '', line)) {
+    if (/\b(?:it|test|describe)\.(?:skip|todo)\s*\(|\b(?:xit|xtest|xdescribe)\s*\(/.test(info.codeNoStrings)) {
+      if (!hasReasonComment(info, file, line, lineCtxCache, fileContents)) {
         violations.push({
           file,
           line,
@@ -466,8 +574,8 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
 }
 
 function checkCLikeSuppressionComment(commentText) {
-  const nolintMatch = commentText.match(/\/\/\s*nolint\b([^\n]*)/)
-  if (nolintMatch) {
+  const nolintMatch = commentText.match(/(?:\/\/|\/\*|\*|^)\s*nolint\b([^\n*]*)/)
+  if (nolintMatch && /nolint/.test(commentText)) {
     const rest = nolintMatch[1]
     const hasRule = /^:\s*[A-Za-z0-9_,-]+/.test(rest)
     const reasonMatch = rest.match(/\/\/\s*(.*)$/)
@@ -500,14 +608,14 @@ function checkCLikeSuppressionComment(commentText) {
     }
   }
 
-  if (/\/\/\s*@ts-nocheck\b/.test(commentText)) {
+  if (/@ts-nocheck\b/.test(commentText)) {
     return {
       detail: 'Disallowed @ts-nocheck comment in non-generated file',
       fix: 'Remove @ts-nocheck and resolve the underlying TypeScript errors.',
     }
   }
 
-  const tsDirMatch = commentText.match(/\/\/\s*(@ts-(?:ignore|expect-error))\b(.*)$/)
+  const tsDirMatch = commentText.match(/(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?:\*\/|$)/)
   if (tsDirMatch) {
     const reason = tsDirMatch[2].replace(/^\s*(?:--|:|-)?\s*/, '').replace(/\s+/g, '')
     if (reason.length < 4) {
@@ -551,15 +659,16 @@ function checkPythonSuppressionComment(commentText) {
 
 export function findUnreasonedSuppressionsInDiff(addedEntries, fileContents = new Map()) {
   const violations = []
+  const lineCtxCache = new Map()
   for (const { file, line, text } of addedEntries) {
     if (!isCodeFile(file)) continue
     if (isGeneratedFile(file, fileContents.get(file) || '')) continue
     const isPython = file.endsWith('.py')
-    const { commentText } = splitLineCodeAndComments(text, isPython)
-    if (!commentText) continue
+    const info = lineInfoFor(file, line, text, lineCtxCache, fileContents)
+    if (!info.commentText) continue
     const hit = isPython
-      ? checkPythonSuppressionComment(commentText)
-      : checkCLikeSuppressionComment(commentText)
+      ? checkPythonSuppressionComment(info.commentText)
+      : checkCLikeSuppressionComment(info.commentText)
     if (hit) {
       violations.push({
         file,
@@ -573,13 +682,32 @@ export function findUnreasonedSuppressionsInDiff(addedEntries, fileContents = ne
   return violations
 }
 
+/**
+ * Strictly parse `BASELINE_CEILINGS = Object.freeze({ ... })`.
+ * Every entry must be a plain base-10 non-negative integer literal; expressions,
+ * hex numbers, or identifiers return `null` so checkRatchetCeilings fails closed.
+ */
 export function parseSpecHygieneCeilings(sourceText) {
-  const match = String(sourceText || '').match(/export\s+const\s+BASELINE_CEILINGS\s*=\s*Object\.freeze\(\s*\{([\s\S]*?)\}\s*\)/)
+  const match = String(sourceText || '').match(
+    /export\s+const\s+BASELINE_CEILINGS\s*=\s*Object\.freeze\(\s*\{([\s\S]*?)\}\s*\)/,
+  )
   if (!match) return null
+  const commentsRemoved = scanFileLines('check-spec-hygiene.mjs', match[1])
+    .map((entry) => entry.code)
+    .join('\n')
+  const trimmed = commentsRemoved.trim()
+  if (!trimmed) return {}
   const out = {}
-  const body = stripCLikeCommentsPreserveLines(match[1], { allowBacktick: false })
-  for (const entry of body.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(-?\d+)/g)) {
-    out[entry[1]] = Number(entry[2])
+  const parts = trimmed.split(',')
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i].trim()
+    if (!part) {
+      if (i === parts.length - 1) continue
+      return null
+    }
+    const kv = part.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(0|[1-9]\d*)$/)
+    if (!kv) return null
+    out[kv[1]] = Number(kv[2])
   }
   return out
 }
@@ -605,21 +733,19 @@ export function checkRatchetCeilings({ baseSpecText, targetSpecText, baseGoBasel
             file: SPEC_HYGIENE_PATH,
             line: 1,
             rule: 'ratchet_loosened',
-            detail: 'Could not parse BASELINE_CEILINGS in target scripts/ops/check-spec-hygiene.mjs',
-            fix: 'Preserve the Object.freeze({ ... }) integer ceiling map and only lower its values.',
+            detail: 'Could not strictly parse BASELINE_CEILINGS integer literals in scripts/ops/check-spec-hygiene.mjs',
+            fix: 'Keep every BASELINE_CEILINGS entry as a plain non-negative base-10 integer literal and only lower values.',
           })
         } else {
           for (const [key, baseVal] of Object.entries(baseCeilings)) {
             if (!Object.hasOwn(targetCeilings, key)) {
-              if (baseVal > 0) {
-                violations.push({
-                  file: SPEC_HYGIENE_PATH,
-                  line: 1,
-                  rule: 'ratchet_loosened',
-                  detail: `BASELINE_CEILINGS.${key} (was ${baseVal}) was removed`,
-                  fix: `Restore ${key}: ${baseVal} (or lower) and resolve violations instead of removing the ceiling.`,
-                })
-              }
+              violations.push({
+                file: SPEC_HYGIENE_PATH,
+                line: 1,
+                rule: 'ratchet_loosened',
+                detail: `BASELINE_CEILINGS.${key} (was ${baseVal}) was removed`,
+                fix: `Restore ${key}: ${baseVal} (or lower). Removing keys bypasses effectiveCeilings enforcement.`,
+              })
               continue
             }
             if (targetCeilings[key] > baseVal) {
@@ -662,10 +788,20 @@ export function checkRatchetCeilings({ baseSpecText, targetSpecText, baseGoBasel
         })
         return violations
       }
+      if (!Array.isArray(targetJson?.entries)) {
+        violations.push({
+          file: GO_LAYER_BASELINE_PATH,
+          line: 1,
+          rule: 'ratchet_loosened',
+          detail: `${GO_LAYER_BASELINE_PATH} field "entries" must be an array`,
+          fix: 'Keep "entries" as a JSON array of { source, target, origin } objects.',
+        })
+        return violations
+      }
       const baseKeys = new Set(
-        (Array.isArray(baseJson.entries) ? baseJson.entries : []).map((e) => `${e.source} -> ${e.target}`),
+        (Array.isArray(baseJson?.entries) ? baseJson.entries : []).map((e) => `${e.source} -> ${e.target}`),
       )
-      for (const entry of Array.isArray(targetJson.entries) ? targetJson.entries : []) {
+      for (const entry of targetJson.entries) {
         const key = `${entry.source} -> ${entry.target}`
         if (baseKeys.has(key)) continue
         const validUpstreamSync =
@@ -693,26 +829,44 @@ export function parseUnifiedDiffAddedLines(diffText) {
   const touchedFiles = new Set()
   let currentFile = ''
   let newLineNo = 0
+  let remainingOld = 0
+  let remainingNew = 0
+  let inHunk = false
 
   for (const rawLine of String(diffText || '').split('\n')) {
-    if (rawLine.startsWith('diff --git ')) {
+    if (!inHunk && rawLine.startsWith('diff --git ')) {
       const match = rawLine.match(/^diff --git a\/(.+?) b\/(.+)$/)
       currentFile = match ? match[2].replace(/^"|"$/g, '') : ''
       newLineNo = 0
       continue
     }
-    if (rawLine.startsWith('@@ ')) {
-      const match = rawLine.match(/\+(\d+)(?:,\d+)?/)
-      newLineNo = match ? Number(match[1]) : 0
+    if (!inHunk && rawLine.startsWith('@@ ')) {
+      const match = rawLine.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
+      if (match) {
+        remainingOld = match[2] === undefined ? 1 : Number(match[2])
+        newLineNo = Number(match[3])
+        remainingNew = match[4] === undefined ? 1 : Number(match[4])
+        inHunk = remainingOld > 0 || remainingNew > 0
+      }
       continue
     }
-    if (!currentFile || rawLine.startsWith('+++') || rawLine.startsWith('---')) continue
+    if (!currentFile || !inHunk) continue
     if (rawLine.startsWith('+')) {
       touchedFiles.add(currentFile)
       addedEntries.push({ file: currentFile, line: newLineNo, text: rawLine.slice(1) })
       newLineNo += 1
+      remainingNew = Math.max(0, remainingNew - 1)
+    } else if (rawLine.startsWith('-')) {
+      remainingOld = Math.max(0, remainingOld - 1)
     } else if (rawLine.startsWith(' ')) {
       newLineNo += 1
+      remainingOld = Math.max(0, remainingOld - 1)
+      remainingNew = Math.max(0, remainingNew - 1)
+    } else if (rawLine.startsWith('\\')) {
+      continue
+    }
+    if (remainingOld === 0 && remainingNew === 0) {
+      inHunk = false
     }
   }
   return { addedEntries, touchedFiles }
@@ -748,7 +902,7 @@ export function runHygieneCheck({ cwd = process.cwd(), staged = false, base = ''
     const headCheck = runGit(repoRoot, ['rev-parse', '--verify', 'HEAD^{commit}'])
     baseRef = headCheck.status === 0 ? headCheck.stdout.trim() : EMPTY_TREE_SHA
     headRef = ''
-    diffArgs = ['diff', '--cached', '--no-color', '--no-ext-diff', '-U0', baseRef]
+    diffArgs = ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-renames', '-U0', baseRef]
     nameStatusArgs = ['diff', '--cached', '--name-status', '--no-renames', baseRef]
   } else {
     if (!baseRef || !headRef) {
@@ -758,7 +912,7 @@ export function runHygieneCheck({ cwd = process.cwd(), staged = false, base = ''
     if (mbRes.status === 0 && mbRes.stdout.trim()) {
       baseRef = mbRes.stdout.trim()
     }
-    diffArgs = ['diff', '--no-color', '--no-ext-diff', '-U0', `${baseRef}..${headRef}`]
+    diffArgs = ['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `${baseRef}..${headRef}`]
     nameStatusArgs = ['diff', '--name-status', '--no-renames', `${baseRef}..${headRef}`]
   }
 
