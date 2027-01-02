@@ -81,6 +81,7 @@ type DeviceActionResponse = {
 const CLI_AUTH_AUTO_CLOSE_DELAY_MS = 800
 const CLI_AUTH_CLOSE_FALLBACK_DELAY_MS = 300
 const APP_AUTH_CLOSE_FALLBACK_DELAY_MS = 4500
+const CLI_CLIENT_NAME_RE = /(?:^|[\s_-])cli(?:$|[\s_-])/i
 const PENDING_AUTO_APPROVE_KEY = 'omnimux:cli-login:pending-auto-approve'
 const PENDING_AUTO_APPROVE_TTL_MS = 5 * 60 * 1000
 const PENDING_AUTO_APPROVE_CLOCK_SKEW_MS = 5_000
@@ -279,8 +280,7 @@ export function CliLogin() {
       : decisionClientName
     )?.trim() || ''
   const isCliClient =
-    !effectiveClientName ||
-    /(?:^|[\s_-])cli(?:$|[\s_-])/i.test(effectiveClientName)
+    !effectiveClientName || CLI_CLIENT_NAME_RE.test(effectiveClientName)
   const requestClientName = effectiveClientName || 'OmniMux CLI'
   const ClientIcon = isCliClient ? Terminal : ShieldCheck
 
@@ -532,7 +532,8 @@ export function CliLogin() {
       }
       const resolvedName =
         resolvedMetadata?.verification_context.client_name?.trim() || ''
-      const resolvedIsCli = !resolvedName || /\bcli\b/i.test(resolvedName)
+      const resolvedIsCli =
+        !resolvedName || CLI_CLIENT_NAME_RE.test(resolvedName)
       setDecisionClientName(resolvedName)
       setStatus(action === 'approve' ? 'approved' : 'denied')
       if (action === 'deny') {

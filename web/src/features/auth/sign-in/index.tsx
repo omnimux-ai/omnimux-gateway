@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useSearch, Link } from '@tanstack/react-router'
-import { ShieldCheck, Terminal } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { resolveWebAuthCapabilities } from '@/features/auth/lib/auth-mode'
@@ -56,7 +56,7 @@ export function SignIn() {
         <div className='space-y-3'>
           {showCliContext && (
             <div className='border-border/80 bg-card text-foreground/80 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium'>
-              <Terminal className='size-3.5 shrink-0' aria-hidden='true' />
+              <ShieldCheck className='size-3.5 shrink-0' aria-hidden='true' />
               <span>{t('Sign in to continue authorization')}</span>
             </div>
           )}
