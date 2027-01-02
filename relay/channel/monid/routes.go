@@ -536,7 +536,7 @@ func buildSocialPlan(mappedModel string, rawBody []byte) (*ExecutionPlan, *CallE
 		}, nil
 
 	default:
-		return nil, newCallError(400, "invalid_request", "unsupported monid model")
+		return nil, newCallError(400, "invalid_request", "unsupported data model")
 	}
 }
 
