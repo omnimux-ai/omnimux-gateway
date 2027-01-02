@@ -681,15 +681,20 @@ export function isDestructiveResetCommand(command) {
   })
 }
 
+function commandBaseName(token) {
+  return token ? token.split('/').pop() : ''
+}
+
 function skipEnvPrefixIndex(tokens) {
   let idx = 0
   while (idx < tokens.length) {
     const tok = tokens[idx]
+    const base = commandBaseName(tok)
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
       idx += 1
       continue
     }
-    if (tok === 'env') {
+    if (base === 'env') {
       idx += 1
       while (idx < tokens.length && tokens[idx].startsWith('-')) {
         const flag = tokens[idx]
@@ -697,7 +702,14 @@ function skipEnvPrefixIndex(tokens) {
           idx += 1
           break
         }
-        if ((flag === '-u' || flag === '-C' || flag === '-S' || flag === '--unset' || flag === '--chdir') && tokens[idx + 1]) {
+        if ((flag === '-S' || flag === '--split-string') && tokens[idx + 1]) {
+          // Stop here so callers that recurse on env -S handle its inner command directly.
+          return tokens.length
+        }
+        if (flag.startsWith('--split-string=')) {
+          return tokens.length
+        }
+        if ((flag === '-u' || flag === '-C' || flag === '--unset' || flag === '--chdir') && tokens[idx + 1]) {
           idx += 2
           continue
         }
@@ -705,7 +717,7 @@ function skipEnvPrefixIndex(tokens) {
       }
       continue
     }
-    if (tok === 'command' || tok === 'exec') {
+    if (base === 'command' || base === 'exec') {
       idx += 1
       while (idx < tokens.length && tokens[idx].startsWith('-')) {
         const flag = tokens[idx]
@@ -775,6 +787,26 @@ function commandTokenSegments(command, cwd) {
           results.push(...commandTokenSegments(segment[scriptIdx + 1], segCwd))
         }
       }
+      // Recurse into `env -S "<cmd>"` / `env --split-string="<cmd>"` (including /usr/bin/env).
+      for (let i = 0; i < segment.length; i += 1) {
+        if (commandBaseName(segment[i]) !== 'env') continue
+        for (let j = i + 1; j < segment.length; j += 1) {
+          const tok = segment[j]
+          if (tok === '--' || !tok.startsWith('-')) break
+          if ((tok === '-S' || tok === '--split-string') && segment[j + 1]) {
+            results.push(...commandTokenSegments(segment[j + 1], segCwd))
+            break
+          }
+          if (tok.startsWith('--split-string=')) {
+            results.push(...commandTokenSegments(tok.slice('--split-string='.length), segCwd))
+            break
+          }
+          if ((tok === '-u' || tok === '-C' || tok === '--unset' || tok === '--chdir') && segment[j + 1]) {
+            j += 1
+          }
+        }
+        break
+      }
       results.push({ tokens: segment, cwd: segCwd })
       // Only top-level sequential joins (`;`, `&&`, `||`) change cwd for subsequent segments.
       if (prevJoinOp !== '|' && nextJoinOp !== '|') {
@@ -814,7 +846,8 @@ const PUSH_VALUE_FLAGS = new Set(['--repo', '-o', '--push-option', '--receive-pa
 function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
   for (let i = 0; i < cmdIdx; i += 1) {
     const token = tokens[i]
-    if (!token || token === 'env' || token === 'command' || token === 'exec') continue
+    const base = commandBaseName(token)
+    if (!token || base === 'env' || base === 'command' || base === 'exec') continue
     const eq = token.indexOf('=')
     if (eq === -1) continue
     const name = token.slice(0, eq)
@@ -934,8 +967,8 @@ function hasCommitHookBypassFlag(args) {
       const cluster = token.slice(1)
       for (let j = 0; j < cluster.length; j += 1) {
         const ch = cluster[j]
-        if (ch === 'S') {
-          // -S accepts an optional attached keyid; stop scanning this cluster so keyid chars never match -n.
+        if (ch === 'S' || ch === 'u') {
+          // -S and -u accept optional attached values (keyid / untracked mode); stop scanning this cluster so they never match -n.
           break
         }
         if (ch === 'n') return token

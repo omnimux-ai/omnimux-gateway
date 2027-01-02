@@ -91,6 +91,15 @@ test('findBareSkipsInDiff blocks bare skips and allows reasoned skips or skipIf'
     findBareSkipsInDiff([{ file: 'services/x/test_x.py', line: 2, text: `${PY_UNI_SKIP}("requires GPU runtime")` }]).length,
     0,
   )
+  // Skip markers inside string literals (e.g. test assertions about skip syntax) do not false-positive
+  assert.equal(
+    findBareSkipsInDiff([{ file: 'pkg/a_test.go', line: 4, text: `\tassert.Contains(t, src, "${SKIP_CALL}()")` }]).length,
+    0,
+  )
+  assert.equal(
+    findBareSkipsInDiff([{ file: 'services/x/test_a.py', line: 2, text: '    assert "pytest.' + 'skip()" in src' }]).length,
+    0,
+  )
 })
 
 test('findUnreasonedSuppressionsInDiff blocks bare suppressions and ignores generated files or string literals', () => {
@@ -159,6 +168,10 @@ test('findUnreasonedSuppressionsInDiff blocks bare suppressions and ignores gene
     findUnreasonedSuppressionsInDiff([{ file: 'services/x/a.py', line: 1, text: `x = 1  ${PY_TYPE_IGNORE}[arg-type]` }]).length,
     0,
   )
+  assert.equal(
+    findUnreasonedSuppressionsInDiff([{ file: 'services/x/a.py', line: 1, text: `x = 1  ${PY_TYPE_IGNORE}[   ]` }]).length,
+    1,
+  )
 })
 
 test('checkRatchetCeilings blocks loosened ceilings and untagged baseline additions', () => {
@@ -197,6 +210,9 @@ test('checkRatchetCeilings blocks loosened ceilings and untagged baseline additi
     checkRatchetCeilings({ baseGoBaselineText: baseGo, targetGoBaselineText: JSON.stringify({ entries: {} }) }).length,
     1,
   )
+  const nullEntryRes = checkRatchetCeilings({ baseGoBaselineText: baseGo, targetGoBaselineText: JSON.stringify({ entries: [null] }) })
+  assert.equal(nullEntryRes.length, 1)
+  assert.equal(nullEntryRes[0].rule, 'ratchet_loosened')
 
   // Deleting a 0 ceiling or using non-integer expressions must fail closed
   const zeroSpec = 'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0,\n})\n'

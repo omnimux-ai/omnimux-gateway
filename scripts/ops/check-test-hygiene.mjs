@@ -524,6 +524,42 @@ function hasReasonComment(info, file, line, lineCtxCache, fileContents) {
   return false
 }
 
+function hasBareSkipOutsideStrings(code, lang) {
+  let quote = ''
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code[i]
+    if (quote) {
+      if (ch === '\\' && !(lang === 'go' && quote === '`')) {
+        i += 1
+        continue
+      }
+      if (ch === quote) quote = ''
+      continue
+    }
+    if (ch === '"' || ch === "'" || (lang === 'go' && ch === '`')) {
+      quote = ch
+      continue
+    }
+    if (lang === 'go') {
+      const rest = code.slice(i)
+      const match = rest.match(/^[A-Za-z_]\w*\.(SkipNow|Skipf?)\s*\(\s*(?:"\s*"|`\s*`)?\s*\)/)
+      if (match && (i === 0 || !/[A-Za-z0-9_]/.test(code[i - 1]))) {
+        return true
+      }
+    } else if (lang === 'py') {
+      const rest = code.slice(i)
+      if (i === 0 && /^@(?:unittest|pytest\.mark)\.skip\s*(?:\(\s*(?:reason\s*=\s*)?(?:"\s*"|'\s*')?\s*\))?$/.test(rest.trim())) {
+        return true
+      }
+      const match = rest.match(/^pytest\.skip\s*\(\s*(?:reason\s*=\s*)?(?:"\s*"|'\s*')?\s*\)/)
+      if (match && (i === 0 || !/[A-Za-z0-9_]/.test(code[i - 1]))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
   const violations = []
   const lineCtxCache = new Map()
@@ -531,7 +567,7 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
     if (!isTestFile(file)) continue
     const info = lineInfoFor(file, line, text, lineCtxCache, fileContents)
     if (file.endsWith('_test.go')) {
-      if (/\b[A-Za-z_]\w*\.SkipNow\s*\(\s*\)|\b[A-Za-z_]\w*\.Skipf?\s*\(\s*(?:"\s*"|`\s*`)?\s*\)/.test(info.code)) {
+      if (hasBareSkipOutsideStrings(info.code, 'go')) {
         violations.push({
           file,
           line,
@@ -543,11 +579,7 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
       continue
     }
     if (file.endsWith('.py')) {
-      const trimmed = info.code.trim()
-      if (
-        /^@(?:unittest|pytest\.mark)\.skip\s*(?:\(\s*(?:reason\s*=\s*)?(?:"\s*"|'\s*')?\s*\))?$/.test(trimmed) ||
-        /\bpytest\.skip\s*\(\s*(?:reason\s*=\s*)?(?:"\s*"|'\s*')?\s*\)/.test(trimmed)
-      ) {
+      if (hasBareSkipOutsideStrings(info.code.trim(), 'py')) {
         violations.push({
           file,
           line,
@@ -644,7 +676,7 @@ function checkPythonSuppressionComment(commentText) {
   const typeIgnoreMatch = commentText.match(/#\s*type:\s*ignore\b(.*)$/)
   if (typeIgnoreMatch) {
     const rest = typeIgnoreMatch[1].trim()
-    const hasBracketCode = /^\[\s*[A-Za-z0-9_.,\s-]+\s*\]/.test(rest)
+    const hasBracketCode = /^\[\s*(?=[A-Za-z0-9_])[A-Za-z0-9_.,\s-]*\]/.test(rest)
     const hasReason = /(?:--|#|—)\s*\S/.test(rest) && rest.replace(/^.*?(?:--|#|—)/, '').replace(/\s+/g, '').length >= 4
     if (!hasBracketCode && !hasReason) {
       return {
@@ -799,9 +831,21 @@ export function checkRatchetCeilings({ baseSpecText, targetSpecText, baseGoBasel
         return violations
       }
       const baseKeys = new Set(
-        (Array.isArray(baseJson?.entries) ? baseJson.entries : []).map((e) => `${e.source} -> ${e.target}`),
+        (Array.isArray(baseJson?.entries) ? baseJson.entries : [])
+          .filter((e) => e && typeof e === 'object' && typeof e.source === 'string' && typeof e.target === 'string')
+          .map((e) => `${e.source} -> ${e.target}`),
       )
       for (const entry of targetJson.entries) {
+        if (!entry || typeof entry !== 'object' || typeof entry.source !== 'string' || !entry.source.trim() || typeof entry.target !== 'string' || !entry.target.trim()) {
+          violations.push({
+            file: GO_LAYER_BASELINE_PATH,
+            line: 1,
+            rule: 'ratchet_loosened',
+            detail: `Malformed entry in ${GO_LAYER_BASELINE_PATH}: each entry must be an object with non-empty string source and target`,
+            fix: 'Repair the entry object with { source, target, origin } fields.',
+          })
+          continue
+        }
         const key = `${entry.source} -> ${entry.target}`
         if (baseKeys.has(key)) continue
         const validUpstreamSync =
@@ -909,9 +953,10 @@ export function runHygieneCheck({ cwd = process.cwd(), staged = false, base = ''
       throw new Error('Provide either --staged or both --base <sha> and --head <sha>.')
     }
     const mbRes = runGit(repoRoot, ['merge-base', baseRef, headRef])
-    if (mbRes.status === 0 && mbRes.stdout.trim()) {
-      baseRef = mbRes.stdout.trim()
+    if (mbRes.status !== 0 || !mbRes.stdout.trim()) {
+      throw new Error(`git merge-base failed for ${baseRef} and ${headRef}: ${(mbRes.stderr || 'no common ancestor').trim()}`)
     }
+    baseRef = mbRes.stdout.trim()
     diffArgs = ['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `${baseRef}..${headRef}`]
     nameStatusArgs = ['diff', '--name-status', '--no-renames', `${baseRef}..${headRef}`]
   }

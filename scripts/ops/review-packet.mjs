@@ -221,7 +221,9 @@ function isGateFile(filePath) {
     p.startsWith('scripts/ops/ci-scope') ||
     p.startsWith('scripts/ops/review-packet') ||
     p.startsWith('scripts/ops/pr-enqueue') ||
+    p.startsWith('scripts/ops/pr-wait') ||
     p.startsWith('scripts/ops/required-pr-checks') ||
+    p.startsWith('scripts/ops/cli-release-guard') ||
     p.startsWith('scripts/ops/backend-ci') ||
     p.startsWith('scripts/ops/frontend-ci') ||
     p === 'scripts/ops/go-layer-deps-baseline.json' ||
@@ -333,26 +335,29 @@ export function analyzeReviewRisks({ files = [], diff = '', fileContents = new M
     if (rawLine.startsWith('-')) {
       const content = rawLine.slice(1)
       remainingOld = Math.max(0, remainingOld - 1)
-      if (isModifiedExistingTest && ASSERTION_RE.test(content)) {
-        removedAssertionsByFile.set(currentFile, (removedAssertionsByFile.get(currentFile) || 0) + 1)
-      }
-      if (isModifiedExistingTest && STRONG_ASSERTION_RE.test(content)) {
-        hunkRemovedStrong += 1
+      if (isModifiedExistingTest) {
+        const codeOnly = scanFileLines(currentFile, content)[0].codeNoStrings
+        if (ASSERTION_RE.test(codeOnly)) {
+          removedAssertionsByFile.set(currentFile, (removedAssertionsByFile.get(currentFile) || 0) + 1)
+        }
+        if (STRONG_ASSERTION_RE.test(codeOnly)) {
+          hunkRemovedStrong += 1
+        }
       }
     } else if (rawLine.startsWith('+')) {
       const content = rawLine.slice(1)
       const lineNo = newLineNo
       newLineNo += 1
       remainingNew = Math.max(0, remainingNew - 1)
-      if (isModifiedExistingTest) {
-        if (STRONG_ASSERTION_RE.test(content)) hunkAddedStrong += 1
-        if (WEAK_ASSERTION_RE.test(content)) {
+      const needInfo = isTestFile(currentFile) || CODE_FILE_RE.test(currentFile)
+      const info = needInfo ? lineInfoFor(currentFile, lineNo, content) : null
+      if (isModifiedExistingTest && info) {
+        if (STRONG_ASSERTION_RE.test(info.codeNoStrings)) hunkAddedStrong += 1
+        if (WEAK_ASSERTION_RE.test(info.codeNoStrings)) {
           hunkAddedWeak += 1
           if (!hunkFirstWeakLine) hunkFirstWeakLine = lineNo
         }
       }
-      const needInfo = isTestFile(currentFile) || CODE_FILE_RE.test(currentFile)
-      const info = needInfo ? lineInfoFor(currentFile, lineNo, content) : null
       if (isTestFile(currentFile) && info && SKIP_MARKER_RE.test(info.codeNoStrings)) {
         addedSkips.push({ file: currentFile, line: lineNo, snippet: content.trim().slice(0, 100) })
       }
