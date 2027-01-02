@@ -100,3 +100,11 @@ func TestChannelOtherSettingsValidateAndLookupImageCapabilities(t *testing.T) {
 	_, ok = settings.LookupImageCapability("missing-model")
 	assert.False(t, ok)
 }
+
+func TestImageModelCapabilitySupportsAutoSize(t *testing.T) {
+	assert.True(t, ImageModelCapability{}.SupportsAutoSize())
+	assert.True(t, ImageModelCapability{SizeMode: ImageSizeModeRatio}.SupportsAutoSize())
+	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModePixel}.SupportsAutoSize())
+	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModeGeminiPixel}.SupportsAutoSize())
+	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModeTierOnly}.SupportsAutoSize())
+}

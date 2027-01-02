@@ -35,6 +35,17 @@ type ImageModelCapability struct {
 	MaxReferences int      `json:"max_references,omitempty"`
 }
 
+// SupportsAutoSize reports whether the channel's upstream wire protocol preserves
+// an explicit "auto" aspect ratio rather than collapsing it to a fixed pixel box.
+func (c ImageModelCapability) SupportsAutoSize() bool {
+	switch c.SizeMode {
+	case ImageSizeModePixel, ImageSizeModeGeminiPixel, ImageSizeModeTierOnly:
+		return false
+	default:
+		return true
+	}
+}
+
 // Validate enforces structural invariants for one model capability declaration.
 func (c ImageModelCapability) Validate() error {
 	if len(c.Operations) == 0 {

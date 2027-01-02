@@ -474,7 +474,13 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 
 	allowedByGroup := make(map[string]map[string]map[string]struct{}, len(visible))
 	for group := range visible {
-		allowed := effectiveVideoAllowedDimensionValues(p.EffectiveVideo, group, dimKeys)
+		var variants []modelcontracts.Operation
+		if p.EffectiveVideo != nil {
+			variants = p.EffectiveVideo.Groups[group]
+		} else if p.EffectiveImage != nil {
+			variants = p.EffectiveImage.Groups[group]
+		}
+		allowed := effectiveOperationsAllowedDimensionValues(variants, dimKeys)
 		if groupDims := p.groupBillingDimensions[group]; len(groupDims) > 0 {
 			if allowed == nil {
 				allowed = make(map[string]map[string]struct{}, len(dimKeys))
@@ -533,12 +539,8 @@ func (p Pricing) deriveTaskUsageQuote(features billingexpr.ExprFeatures, visible
 	}
 }
 
-func effectiveVideoAllowedDimensionValues(ev *EffectiveVideo, group string, dimKeys []string) map[string]map[string]struct{} {
-	if ev == nil || len(dimKeys) == 0 {
-		return nil
-	}
-	variants := ev.Groups[group]
-	if len(variants) == 0 {
+func effectiveOperationsAllowedDimensionValues(variants []modelcontracts.Operation, dimKeys []string) map[string]map[string]struct{} {
+	if len(variants) == 0 || len(dimKeys) == 0 {
 		return nil
 	}
 	allowedByDim := make(map[string]map[string]struct{})

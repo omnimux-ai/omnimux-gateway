@@ -94,13 +94,13 @@ type Pricing struct {
 	// The shared pricing cache keeps channel variants for all served groups.
 	// Only the caller-scoped projection is serialized.
 	videoOperationsByGroup map[string][]modelcontracts.Operation
-	imageOperationsByGroup map[string][]string
+	imageOperationsByGroup map[string][]modelcontracts.Operation
 	groupBillingDimensions map[string]map[string]map[string]struct{}
 }
 
 type EffectiveImage struct {
-	Version string              `json:"version"`
-	Groups  map[string][]string `json:"groups"`
+	Version string                                `json:"version"`
+	Groups  map[string][]modelcontracts.Operation `json:"groups"`
 }
 
 // ImageCapabilitiesForGroups projects declared image operations scoped to the
@@ -109,7 +109,7 @@ func (p Pricing) ImageCapabilitiesForGroups(groupRatios map[string]float64) *Eff
 	if p.Contract == nil || p.Contract.Family != "image" || len(p.imageOperationsByGroup) == 0 {
 		return nil
 	}
-	groups := make(map[string][]string)
+	groups := make(map[string][]modelcontracts.Operation)
 	for group, ops := range p.imageOperationsByGroup {
 		if _, visible := groupRatios[group]; visible && group != "" && group != "auto" {
 			groups[group] = slices.Clone(ops)
@@ -150,7 +150,7 @@ func (p Pricing) ProjectImageContractForGroups(effective *EffectiveImage) *model
 	allowed := make(map[string]struct{})
 	for _, ops := range effective.Groups {
 		for _, op := range ops {
-			allowed[op] = struct{}{}
+			allowed[op.ID] = struct{}{}
 		}
 	}
 	copyContract := *p.Contract
@@ -558,7 +558,7 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	return operationsByModel, nil
 }
 
-func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChannel, useCache bool) (map[string]map[string][]string, error) {
+func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChannel, useCache bool) (map[string]map[string][]modelcontracts.Operation, error) {
 	var imageAbilities []AbilityWithChannel
 	channelIDs := make(map[int]struct{})
 	for _, ability := range enableAbilities {
@@ -590,7 +590,7 @@ func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	}
 
 	type groupAccum struct {
-		ops         map[string]struct{}
+		caps        []dto.ImageModelCapability
 		hasDeclared bool
 		hasMissing  bool
 	}
@@ -610,7 +610,7 @@ func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 		}
 		acc := groups[ability.Group]
 		if acc == nil {
-			acc = &groupAccum{ops: make(map[string]struct{})}
+			acc = &groupAccum{}
 			groups[ability.Group] = acc
 		}
 		var other dto.ChannelOtherSettings
@@ -626,27 +626,37 @@ func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 			continue
 		}
 		acc.hasDeclared = true
-		for _, op := range capability.Operations {
-			acc.ops[op] = struct{}{}
-		}
+		acc.caps = append(acc.caps, capability)
 	}
 	if useCache {
 		channelSyncLock.RUnlock()
 	}
 
-	result := make(map[string]map[string][]string)
+	result := make(map[string]map[string][]modelcontracts.Operation)
 	for modelName, groups := range accums {
+		contract, ok := modelcontracts.For(modelName)
+		if !ok || contract.Family != "image" {
+			continue
+		}
 		for group, acc := range groups {
 			// Leave groups unmodified while any channel lacks a valid declaration
 			// (e.g. during compat rollout) to avoid masking active legacy traffic.
 			if !acc.hasDeclared || acc.hasMissing {
 				continue
 			}
-			ops := slices.Sorted(maps.Keys(acc.ops))
-			if result[modelName] == nil {
-				result[modelName] = make(map[string][]string)
+			projected := make([]modelcontracts.Operation, 0, len(contract.Operations))
+			for _, op := range contract.Operations {
+				if narrowed, supported := modelcontracts.ProjectImageOperationForCapabilities(op, acc.caps); supported {
+					projected = append(projected, narrowed)
+				}
 			}
-			result[modelName][group] = ops
+			if len(projected) == 0 {
+				continue
+			}
+			if result[modelName] == nil {
+				result[modelName] = make(map[string][]modelcontracts.Operation)
+			}
+			result[modelName][group] = projected
 		}
 	}
 	return result, nil
