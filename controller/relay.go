@@ -111,9 +111,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				_ = ws.SetWriteDeadline(time.Now().Add(time.Second))
 				helper.WssError(c, ws, newAPIError.ToOpenAIError())
 			case types.RelayFormatClaude:
+				claudeErr := newAPIError.ToClaudeError()
+				if !c.Writer.Written() && newAPIError.GetErrorType() == types.ErrorTypeNewAPIError &&
+					newAPIError.GetErrorCode() == types.ErrorCodeInvalidRequest && newAPIError.StatusCode == http.StatusBadRequest {
+					claudeErr.Type = "invalid_request_error"
+				}
 				c.JSON(newAPIError.StatusCode, gin.H{
 					"type":  "error",
-					"error": newAPIError.ToClaudeError(),
+					"error": claudeErr,
 				})
 			default:
 				writeOpenAIRelayError(c, relayFormat, newAPIError)
@@ -285,8 +290,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}
 }
 
-// fork: normalize only local account-quota failures at the OpenAI HTTP boundary.
-// Internal billing errors and upstream errors retain their retry/channel semantics.
+// fork: normalize local account-quota failures (OpenAI text) and local 400
+// invalid_request validation failures at the HTTP boundary without altering
+// internal error source, retry, or channel semantics.
 func writeOpenAIRelayError(c *gin.Context, format types.RelayFormat, apiErr *types.NewAPIError) {
 	status := apiErr.StatusCode
 	body := apiErr.ToOpenAIError()
@@ -299,6 +305,9 @@ func writeOpenAIRelayError(c *gin.Context, format types.RelayFormat, apiErr *typ
 		// DSH classifies flattened messages; amounts such as 403.00 can look
 		// like an auth status. Keep numeric diagnostics in the server log.
 		body.Message = common.MessageWithRequestId("insufficient_quota: Account balance or subscription quota is insufficient for this request. 用户余额或订阅额度不足，无法完成此次请求。", c.GetString(common.RequestIdKey))
+	} else if !c.Writer.Written() && apiErr.GetErrorType() == types.ErrorTypeNewAPIError &&
+		apiErr.GetErrorCode() == types.ErrorCodeInvalidRequest && status == http.StatusBadRequest {
+		body.Type = "invalid_request_error"
 	}
 	c.JSON(status, gin.H{"error": body})
 }
