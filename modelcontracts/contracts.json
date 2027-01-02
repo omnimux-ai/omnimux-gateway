@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "f55b0f8b5b240211",
+  "version": "b6082f5f00a230bb",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -13654,12 +13654,14 @@
       "model_id": "nano-banana-2-lite",
       "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "419b5bb5bf4fc9ed",
+      "contractVersion": "81795de4b990a296",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
       "brand_name": "Google",
-      "status": "documented",
+      "status": "partial",
+      "basis": "line_restricted",
+      "service_notes": "当前公开线路仅接受 application/json 请求（不支持 multipart/form-data 文件上传），固定输出 1K 分辨率，画幅比例支持 auto 及 14 种预设比例（不接受像素尺寸）；不支持参考图编辑的分组会在路由与能力投影层显式裁剪为仅文生图。",
       "operation_ids": [
         "text_to_image",
         "image_to_image"
@@ -13677,15 +13679,53 @@
           ],
           "parameters": [
             {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K"
+              ],
+              "default": "1K",
+              "fixed": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "官方定价与网关校验层均仅开放 1K 一档"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "2:3",
+                "3:2",
+                "3:4",
+                "4:3",
+                "4:5",
+                "5:4",
+                "9:16",
+                "16:9",
+                "21:9",
+                "1:4",
+                "4:1",
+                "1:8",
+                "8:1"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "网关允许 auto 或 14 种预设宽高比，不接受像素尺寸"
+              }
+            },
+            {
               "name": "seed",
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647,
-              "step": 1,
               "default": 0,
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
+                "note": "沿用平台标准生图可选 seed 参数"
               }
             },
             {
@@ -13693,11 +13733,10 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 4,
-              "step": 1,
               "default": 1,
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布数量上限"
+                "note": "沿用平台标准生图可选 n 参数"
               }
             },
             {
@@ -13711,7 +13750,7 @@
               "default": "medium",
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
+                "note": "沿用平台标准生图可选 quality 参数"
               }
             }
           ],
@@ -13750,15 +13789,53 @@
           ],
           "parameters": [
             {
+              "name": "resolution",
+              "type": "enum",
+              "enum": [
+                "1K"
+              ],
+              "default": "1K",
+              "fixed": "1K",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "官方定价与网关校验层均仅开放 1K 一档"
+              }
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "enum",
+              "enum": [
+                "auto",
+                "1:1",
+                "2:3",
+                "3:2",
+                "3:4",
+                "4:3",
+                "4:5",
+                "5:4",
+                "9:16",
+                "16:9",
+                "21:9",
+                "1:4",
+                "4:1",
+                "1:8",
+                "8:1"
+              ],
+              "default": "auto",
+              "limitSource": {
+                "kind": "policy_conservative",
+                "note": "网关允许 auto 或 14 种预设宽高比，不接受像素尺寸"
+              }
+            },
+            {
               "name": "seed",
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647,
-              "step": 1,
               "default": 0,
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布取值范围"
+                "note": "沿用平台标准生图可选 seed 参数"
               }
             },
             {
@@ -13766,11 +13843,10 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 4,
-              "step": 1,
               "default": 1,
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "平台既有参数表；上游未公布数量上限"
+                "note": "沿用平台标准生图可选 n 参数"
               }
             },
             {
@@ -13784,7 +13860,7 @@
               "default": "medium",
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "前端既有参数表；上游未公布枚举"
+                "note": "沿用平台标准生图可选 quality 参数"
               }
             }
           ],

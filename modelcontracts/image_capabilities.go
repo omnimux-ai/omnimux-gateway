@@ -14,11 +14,19 @@ var semanticKTierRe = regexp.MustCompile(`^\d+(?:\.\d+)?[kK]$`)
 // ImageRouteIntent captures the normalized operation and constraint axes used
 // to filter image channels before dispatch.
 type ImageRouteIntent struct {
-	Model          string
-	Operation      string // text_to_image | image_to_image | image_upscale | layer_decomposition
-	Version        string // flare | sunburst for GPT Image 2.6 family
-	Resolution     string // lowercase tier: 1k | 1.5k | 2k | 4k | 8k
-	ReferenceCount int
+	Model           string
+	Operation       string // text_to_image | image_to_image | image_upscale | layer_decomposition
+	Version         string // flare | sunburst for GPT Image 2.6 family
+	Resolution      string // lowercase tier: 1k | 1.5k | 2k | 4k | 8k
+	AspectRatio     string // lowercase "auto" or W:H ratio
+	Quality         string
+	Complexity      string
+	OutputFormat    string
+	Background      string
+	ThinkingLevel   string
+	MediaResolution string
+	Count           int
+	ReferenceCount  int
 }
 
 // ToGPTImage26Intent converts the unified intent into the legacy GPT Image 2.6
@@ -70,11 +78,93 @@ func ImageCapabilityAllows(capability kitdto.ImageModelCapability, intent *Image
 			return false
 		}
 	}
+	if len(capability.UnsupportedParams) > 0 {
+		if strings.TrimSpace(intent.Quality) != "" && slices.Contains(capability.UnsupportedParams, "quality") {
+			return false
+		}
+		if strings.TrimSpace(intent.Complexity) != "" && slices.Contains(capability.UnsupportedParams, "complexity") {
+			return false
+		}
+		if strings.TrimSpace(intent.OutputFormat) != "" && slices.Contains(capability.UnsupportedParams, "output_format") {
+			return false
+		}
+		if strings.TrimSpace(intent.Background) != "" && slices.Contains(capability.UnsupportedParams, "background") {
+			return false
+		}
+		if strings.TrimSpace(intent.ThinkingLevel) != "" && slices.Contains(capability.UnsupportedParams, "thinking_level") {
+			return false
+		}
+		if strings.TrimSpace(intent.MediaResolution) != "" && slices.Contains(capability.UnsupportedParams, "media_resolution") {
+			return false
+		}
+		if strings.TrimSpace(intent.AspectRatio) != "" && slices.Contains(capability.UnsupportedParams, "aspect_ratio") {
+			return false
+		}
+		if intent.Count > 1 && slices.Contains(capability.UnsupportedParams, "n") {
+			return false
+		}
+	}
+	if ratio := strings.ToLower(strings.TrimSpace(intent.AspectRatio)); ratio != "" && len(capability.AspectRatios) > 0 {
+		if !slices.ContainsFunc(capability.AspectRatios, func(allowed string) bool {
+			return strings.EqualFold(strings.TrimSpace(allowed), ratio)
+		}) {
+			return false
+		}
+	}
 	return true
 }
 
+// ImageCapabilitiesEquivalent reports whether two declarations expose the same
+// normalized operations, protocol, size behavior, ratios, resolutions, versions,
+// unsupported parameters, and reference ceiling.
+func ImageCapabilitiesEquivalent(a, b kitdto.ImageModelCapability) bool {
+	return imageCapabilitySignature(a) == imageCapabilitySignature(b)
+}
+
+func imageCapabilitySignature(c kitdto.ImageModelCapability) string {
+	ops := normalizedSortedSlice(c.Operations, false)
+	res := normalizedSortedSlice(c.Resolutions, true)
+	vers := normalizedSortedSlice(c.Versions, true)
+	ratios := normalizedSortedSlice(c.AspectRatios, true)
+	unsupported := normalizedSortedSlice(c.UnsupportedParams, true)
+	edits := strings.TrimSpace(c.EditsProtocol)
+	if edits == "" {
+		edits = kitdto.ImageEditsProtocolNone
+	}
+	return fmt.Sprintf("ops=%s|edits=%s|size=%s|4k=%s|res=%s|ver=%s|ar=%s|unsup=%s|max=%d",
+		strings.Join(ops, ","),
+		edits,
+		strings.TrimSpace(c.SizeMode),
+		strings.TrimSpace(c.Size4K),
+		strings.Join(res, ","),
+		strings.Join(vers, ","),
+		strings.Join(ratios, ","),
+		strings.Join(unsupported, ","),
+		c.MaxReferences,
+	)
+}
+
+func normalizedSortedSlice(values []string, lower bool) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		v := strings.TrimSpace(value)
+		if lower {
+			v = strings.ToLower(v)
+		}
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // ProjectImageOperationForCapabilities narrows one contract image operation to
-// the union of capabilities actually served by matching channel declarations.
+// the strict intersection supported by every matching channel declaration so
+// mixed groups never advertise parameters or modes rejected by a sibling channel.
 // Returns (Operation{}, false) when no capability serves op.
 func ProjectImageOperationForCapabilities(op Operation, caps []kitdto.ImageModelCapability) (Operation, bool) {
 	matching := make([]kitdto.ImageModelCapability, 0, len(caps))
@@ -96,51 +186,85 @@ func ProjectImageOperationForCapabilities(op Operation, caps []kitdto.ImageModel
 	}
 
 	cloned := cloneOperation(op)
-	anySupportsAuto := slices.ContainsFunc(matching, func(c kitdto.ImageModelCapability) bool {
-		return c.SupportsAutoSize()
+	allSupportsAuto := !slices.ContainsFunc(matching, func(c kitdto.ImageModelCapability) bool {
+		return !c.SupportsAutoSize()
 	})
-	resUnion, allDeclareRes := unionNonEmptyLower(matching, func(c kitdto.ImageModelCapability) []string {
+	resSet, hasResSet := intersectDeclaredLower(matching, func(c kitdto.ImageModelCapability) []string {
 		return c.Resolutions
 	})
-	verUnion, allDeclareVer := unionNonEmptyLower(matching, func(c kitdto.ImageModelCapability) []string {
+	if hasResSet && len(resSet) == 0 {
+		return Operation{}, false
+	}
+	verSet, hasVerSet := intersectDeclaredLower(matching, func(c kitdto.ImageModelCapability) []string {
 		return c.Versions
 	})
-	maxRefs, allDeclareMaxRefs := maxPositiveInt(matching, func(c kitdto.ImageModelCapability) int {
+	if hasVerSet && len(verSet) == 0 {
+		return Operation{}, false
+	}
+	ratioSet, hasRatioSet := intersectDeclaredLower(matching, func(c kitdto.ImageModelCapability) []string {
+		return c.AspectRatios
+	})
+	if hasRatioSet && len(ratioSet) == 0 {
+		return Operation{}, false
+	}
+	unsupportedSet := unionAnyLower(matching, func(c kitdto.ImageModelCapability) []string {
+		return c.UnsupportedParams
+	})
+	minMaxRefs, hasMaxRefs := minPositiveInt(matching, func(c kitdto.ImageModelCapability) int {
 		return c.MaxReferences
 	})
+
+	if len(unsupportedSet) > 0 && len(cloned.Parameters) > 0 {
+		kept := make([]Parameter, 0, len(cloned.Parameters))
+		for _, param := range cloned.Parameters {
+			if _, drop := unsupportedSet[strings.ToLower(strings.TrimSpace(param.Name))]; drop {
+				continue
+			}
+			kept = append(kept, param)
+		}
+		cloned.Parameters = kept
+	}
 
 	for i := range cloned.Parameters {
 		param := &cloned.Parameters[i]
 		switch param.Name {
 		case "aspect_ratio":
-			if !anySupportsAuto {
+			if hasRatioSet {
+				narrowEnumToSet(param, ratioSet)
+			}
+			if !allSupportsAuto {
 				dropAutoEnumValue(param)
 			}
 		case "size":
 			if allKTierEnumValues(param.Enum) {
-				if allDeclareRes {
-					narrowEnumToSet(param, resUnion)
+				if hasResSet {
+					narrowEnumToSet(param, resSet)
 				}
-			} else if !anySupportsAuto {
-				dropAutoEnumValue(param)
+			} else {
+				if hasRatioSet {
+					narrowEnumToSet(param, ratioSet)
+				}
+				if !allSupportsAuto {
+					dropAutoEnumValue(param)
+				}
 			}
 		case "resolution":
-			if allDeclareRes {
-				narrowEnumToSet(param, resUnion)
+			if hasResSet {
+				narrowEnumToSet(param, resSet)
 			}
 		case "version":
-			if allDeclareVer {
-				narrowEnumToSet(param, verUnion)
+			if hasVerSet {
+				narrowEnumToSet(param, verSet)
 			}
 		}
 	}
 
-	if allDeclareRes && len(cloned.Output.Sizes) > 0 {
+	if hasResSet && len(cloned.Output.Sizes) > 0 {
 		filtered := make([]string, 0, len(cloned.Output.Sizes))
 		for _, size := range cloned.Output.Sizes {
 			trimmed := strings.TrimSpace(size)
 			if semanticKTierRe.MatchString(trimmed) {
-				if _, ok := resUnion[strings.ToLower(trimmed)]; ok {
+				if _, ok := resSet[strings.ToLower(trimmed)]; ok {
 					filtered = append(filtered, size)
 				}
 			} else {
@@ -152,18 +276,18 @@ func ProjectImageOperationForCapabilities(op Operation, caps []kitdto.ImageModel
 		}
 	}
 
-	if allDeclareMaxRefs && maxRefs > 0 {
+	if hasMaxRefs && minMaxRefs > 0 {
 		for i := range cloned.Inputs {
 			input := &cloned.Inputs[i]
 			if input.Type != "image" || input.Role == "mask" {
 				continue
 			}
-			if input.Max == nil || *input.Max > maxRefs {
-				v := maxRefs
+			if input.Max == nil || *input.Max > minMaxRefs {
+				v := minMaxRefs
 				input.Max = &v
 			}
-			if input.Min != nil && *input.Min > maxRefs {
-				v := maxRefs
+			if input.Min != nil && *input.Min > minMaxRefs {
+				v := minMaxRefs
 				input.Min = &v
 			}
 		}
@@ -248,38 +372,61 @@ func cloneOperation(op Operation) Operation {
 	return cloned
 }
 
-func unionNonEmptyLower(caps []kitdto.ImageModelCapability, pick func(kitdto.ImageModelCapability) []string) (map[string]struct{}, bool) {
-	union := make(map[string]struct{})
+func intersectDeclaredLower(caps []kitdto.ImageModelCapability, pick func(kitdto.ImageModelCapability) []string) (map[string]struct{}, bool) {
+	var intersection map[string]struct{}
 	for _, cap := range caps {
 		values := pick(cap)
 		if len(values) == 0 {
-			return nil, false
+			continue
 		}
+		current := make(map[string]struct{}, len(values))
 		for _, v := range values {
+			trimmed := strings.ToLower(strings.TrimSpace(v))
+			if trimmed != "" {
+				current[trimmed] = struct{}{}
+			}
+		}
+		if len(current) == 0 {
+			continue
+		}
+		if intersection == nil {
+			intersection = current
+			continue
+		}
+		for k := range intersection {
+			if _, ok := current[k]; !ok {
+				delete(intersection, k)
+			}
+		}
+	}
+	return intersection, intersection != nil
+}
+
+func unionAnyLower(caps []kitdto.ImageModelCapability, pick func(kitdto.ImageModelCapability) []string) map[string]struct{} {
+	union := make(map[string]struct{})
+	for _, cap := range caps {
+		for _, v := range pick(cap) {
 			trimmed := strings.ToLower(strings.TrimSpace(v))
 			if trimmed != "" {
 				union[trimmed] = struct{}{}
 			}
 		}
 	}
-	if len(union) == 0 {
-		return nil, false
-	}
-	return union, true
+	return union
 }
 
-func maxPositiveInt(caps []kitdto.ImageModelCapability, pick func(kitdto.ImageModelCapability) int) (int, bool) {
-	maxVal := 0
+func minPositiveInt(caps []kitdto.ImageModelCapability, pick func(kitdto.ImageModelCapability) int) (int, bool) {
+	minVal := 0
 	for _, cap := range caps {
 		v := pick(cap)
 		if v <= 0 {
-			return 0, false
+			continue
 		}
-		if v > maxVal {
-			maxVal = v
+		if minVal == 0 || v < minVal {
+			minVal = v
 		}
 	}
-	return maxVal, maxVal > 0
+	return minVal, minVal > 0
 }
 
 func allKTierEnumValues(values []any) bool {

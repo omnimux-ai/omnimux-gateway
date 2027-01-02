@@ -2,9 +2,27 @@ package dto
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
+
+var imageAspectRatioRe = regexp.MustCompile(`^\d+:\d+$`)
+
+var ValidImageUnsupportedParams = []string{
+	"aspect_ratio",
+	"size",
+	"resolution",
+	"quality",
+	"complexity",
+	"background",
+	"thinking_level",
+	"media_resolution",
+	"output_format",
+	"seed",
+	"n",
+	"version",
+}
 
 const (
 	ImageOpTextToImage        = "text_to_image"
@@ -26,24 +44,33 @@ const (
 // ImageModelCapability declares the verified operations and wire protocol for
 // one public image model on a physical channel.
 type ImageModelCapability struct {
-	Operations    []string `json:"operations"`
-	EditsProtocol string   `json:"edits_protocol,omitempty"`
-	SizeMode      string   `json:"size_mode,omitempty"`
-	Size4K        string   `json:"size_4k,omitempty"`
-	Resolutions   []string `json:"resolutions,omitempty"`
-	Versions      []string `json:"versions,omitempty"`
-	MaxReferences int      `json:"max_references,omitempty"`
+	Operations        []string `json:"operations"`
+	EditsProtocol     string   `json:"edits_protocol,omitempty"`
+	SizeMode          string   `json:"size_mode,omitempty"`
+	Size4K            string   `json:"size_4k,omitempty"`
+	Resolutions       []string `json:"resolutions,omitempty"`
+	Versions          []string `json:"versions,omitempty"`
+	AspectRatios      []string `json:"aspect_ratios,omitempty"`
+	UnsupportedParams []string `json:"unsupported_params,omitempty"`
+	MaxReferences     int      `json:"max_references,omitempty"`
 }
 
 // SupportsAutoSize reports whether the channel's upstream wire protocol preserves
 // an explicit "auto" aspect ratio rather than collapsing it to a fixed pixel box.
 func (c ImageModelCapability) SupportsAutoSize() bool {
+	if slices.Contains(c.UnsupportedParams, "aspect_ratio") {
+		return false
+	}
 	switch c.SizeMode {
 	case ImageSizeModePixel, ImageSizeModeGeminiPixel, ImageSizeModeTierOnly:
 		return false
-	default:
-		return true
 	}
+	if len(c.AspectRatios) > 0 {
+		return slices.ContainsFunc(c.AspectRatios, func(ratio string) bool {
+			return strings.EqualFold(strings.TrimSpace(ratio), "auto")
+		})
+	}
+	return true
 }
 
 // Validate enforces structural invariants for one model capability declaration.
@@ -105,8 +132,28 @@ func (c ImageModelCapability) Validate() error {
 	if err := validateUniqueEnumSlice(c.Versions, []string{"flare", "sunburst"}, "version"); err != nil {
 		return err
 	}
+	if err := validateUniqueAspectRatios(c.AspectRatios); err != nil {
+		return err
+	}
+	if err := validateUniqueEnumSlice(c.UnsupportedParams, ValidImageUnsupportedParams, "unsupported_param"); err != nil {
+		return err
+	}
 	if c.MaxReferences < 0 {
 		return fmt.Errorf("image_capabilities max_references must be non-negative")
+	}
+	return nil
+}
+
+func validateUniqueAspectRatios(values []string) error {
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if value != "auto" && !imageAspectRatioRe.MatchString(value) {
+			return fmt.Errorf("invalid image_capabilities aspect_ratio %q", value)
+		}
+		if _, dup := seen[value]; dup {
+			return fmt.Errorf("duplicate image_capabilities aspect_ratio %q", value)
+		}
+		seen[value] = struct{}{}
 	}
 	return nil
 }

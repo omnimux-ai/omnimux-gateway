@@ -168,6 +168,8 @@ func rejectNonJSONImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", seedreamImageModelName), "invalid_request", http.StatusBadRequest)
 	case isNanoBanana21ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana21ImageModelName), "invalid_request", http.StatusBadRequest)
+	case isNanoBanana2LiteImageName(modelName):
+		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana2LiteImageModelName), "invalid_request", http.StatusBadRequest)
 	case isGPTImage26ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", gptImage26ImageModelName), "invalid_request", http.StatusBadRequest)
 	case isNanoBanana3ImageName(modelName):
@@ -982,6 +984,11 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			Operation:      kitdto.ImageOpTextToImage,
 			Version:        params.Version,
 			Resolution:     strings.ToLower(strings.TrimSpace(params.Resolution)),
+			AspectRatio:    strings.ToLower(strings.TrimSpace(params.Size)),
+			Quality:        strings.ToLower(strings.TrimSpace(params.Quality)),
+			Complexity:     strings.ToLower(strings.TrimSpace(params.Complexity)),
+			OutputFormat:   strings.ToLower(strings.TrimSpace(params.OutputFormat)),
+			Count:          1,
 			ReferenceCount: len(params.ImageURLs),
 		}
 		if len(params.ImageURLs) > 0 {
@@ -2139,6 +2146,17 @@ func normalizeImageEditBody(body map[string]any) {
 	}
 }
 
+// normalizeImageURLsJSONEditBody canonicalizes reference images onto image_urls
+// for upstreams whose declared edits_protocol is image_urls_json.
+func normalizeImageURLsJSONEditBody(body map[string]any) {
+	if refs := referenceURLsFromBody(body); len(refs) > 0 {
+		body["image_urls"] = refs
+	}
+	for _, legacy := range []string{"images", "input_reference", "image"} {
+		delete(body, legacy)
+	}
+}
+
 func normalizeEvoLinkGPTImageBody(body map[string]any) error {
 	if quality, exists := body["quality"]; exists {
 		switch quality {
@@ -2202,6 +2220,76 @@ func grokImagineImageUpstreamModel(name string) string {
 	}
 }
 
+const nanoBanana2LiteImageModelName = "nano-banana-2-lite"
+
+func isNanoBanana2LiteImageName(name string) bool {
+	return strings.EqualFold(strings.TrimSpace(name), nanoBanana2LiteImageModelName)
+}
+
+func IsNanoBanana2LiteImageModel(info *relaycommon.RelayInfo) bool {
+	if info == nil {
+		return false
+	}
+	return isNanoBanana2LiteImageName(info.OriginModelName) || isNanoBanana2LiteImageName(info.GetUpstreamModelName())
+}
+
+// validateNanoBanana2LiteImageRequest enforces the verified surface for
+// nano-banana-2-lite: optional aspect_ratio/size from the Gemini ratio set,
+// 1K-only output, optional seed/quality, and JSON reference edits.
+func validateNanoBanana2LiteImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	for _, m := range mvpPassthroughMaps(raw) {
+		if value, exists := m["resolution"]; exists && value != nil {
+			res, ok := value.(string)
+			if !ok || (strings.TrimSpace(res) != "" && !strings.EqualFold(strings.TrimSpace(res), "1k")) {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite only supports 1K resolution"), "invalid_request", http.StatusBadRequest)
+			}
+		}
+	}
+	var ratioParts [2]string
+	for idx, key := range []string{"size", "aspect_ratio"} {
+		value, exists := raw[key]
+		if !exists || value == nil {
+			continue
+		}
+		rawSize, ok := value.(string)
+		if !ok {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite %s must be auto or a supported aspect ratio", key), "invalid_request", http.StatusBadRequest)
+		}
+		norm := strings.ToLower(strings.TrimSpace(rawSize))
+		if norm == "" {
+			continue
+		}
+		if _, ok := nanoBanana21SupportedSizes[norm]; !ok {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite %s must be auto or a supported aspect ratio", key), "invalid_request", http.StatusBadRequest)
+		}
+		ratioParts[idx] = norm
+	}
+	if ratioParts[0] != "" && ratioParts[1] != "" && ratioParts[0] != ratioParts[1] {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("size and aspect_ratio must match when both are provided"), "invalid_request", http.StatusBadRequest)
+	}
+	refs := referenceImageURLs(req)
+	if len(refs) == 0 {
+		refs = referenceURLsFromBody(raw)
+	}
+	if isImageEditRequestPath(c) && len(refs) == 0 {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("image_urls or images is required for image edit"), "invalid_request", http.StatusBadRequest)
+	}
+	if info != nil && info.TaskRelayInfo != nil {
+		if isImageEditRequestPath(c) || len(refs) > 0 {
+			info.Action = constant.TaskActionImageEdit
+		} else {
+			info.Action = constant.TaskActionGenerate
+		}
+		info.HasReferenceImages = len(refs) > 0
+	}
+	c.Set("task_request", req)
+	return nil
+}
+
 func validateChannelDeclaredImageCapability(c *gin.Context, info *relaycommon.RelayInfo, cap kitdto.ImageModelCapability, req relaycommon.TaskSubmitReq) *dto.TaskError {
 	var raw map[string]any
 	if c != nil {
@@ -2252,16 +2340,60 @@ func validateChannelDeclaredImageCapability(c *gin.Context, info *relaycommon.Re
 			}
 		}
 	}
+	aspectRatio := ""
+	if raw != nil {
+		if ar, ok := raw["aspect_ratio"].(string); ok && strings.TrimSpace(ar) != "" {
+			aspectRatio = strings.ToLower(strings.TrimSpace(ar))
+		} else if sz, ok := raw["size"].(string); ok && strings.TrimSpace(sz) != "" {
+			szLower := strings.ToLower(strings.TrimSpace(sz))
+			if szLower == "auto" || strings.Contains(szLower, ":") {
+				aspectRatio = szLower
+			}
+		}
+	}
+	quality, complexity, outputFormat, background, thinkingLevel, mediaResolution := "", "", "", "", "", ""
+	count := 0
+	if raw != nil {
+		if v, ok := raw["quality"].(string); ok {
+			quality = strings.ToLower(strings.TrimSpace(v))
+		}
+		if v, ok := raw["complexity"].(string); ok {
+			complexity = strings.ToLower(strings.TrimSpace(v))
+		}
+		if v, ok := raw["output_format"].(string); ok {
+			outputFormat = strings.ToLower(strings.TrimSpace(v))
+		}
+		if v, ok := raw["background"].(string); ok {
+			background = strings.ToLower(strings.TrimSpace(v))
+		}
+		if v, ok := raw["thinking_level"].(string); ok {
+			thinkingLevel = strings.ToLower(strings.TrimSpace(v))
+		}
+		if v, ok := raw["media_resolution"].(string); ok {
+			mediaResolution = strings.ToLower(strings.TrimSpace(v))
+		}
+		if n, ok := raw["n"].(float64); ok && n >= 1 {
+			count = int(n)
+		}
+	}
 	intent := &modelcontracts.ImageRouteIntent{
-		Model:          info.OriginModelName,
-		Operation:      op,
-		Version:        version,
-		Resolution:     resolution,
-		ReferenceCount: refCount,
+		Model:           info.OriginModelName,
+		Operation:       op,
+		Version:         version,
+		Resolution:      resolution,
+		AspectRatio:     aspectRatio,
+		Quality:         quality,
+		Complexity:      complexity,
+		OutputFormat:    outputFormat,
+		Background:      background,
+		ThinkingLevel:   thinkingLevel,
+		MediaResolution: mediaResolution,
+		Count:           count,
+		ReferenceCount:  refCount,
 	}
 	if !modelcontracts.ImageCapabilityAllows(cap, intent) {
 		return service.TaskErrorWrapperLocal(
-			fmt.Errorf("selected channel does not accept %s for %s", op, info.OriginModelName),
+			fmt.Errorf("selected channel does not accept %s or requested parameters for %s", op, info.OriginModelName),
 			string(dto.FilterImageCapability),
 			http.StatusBadRequest,
 		)
@@ -2313,6 +2445,9 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	}
 	if IsNanoBanana21ImageModel(info) {
 		return validateNanoBanana21ImageRequest(c, info, req)
+	}
+	if IsNanoBanana2LiteImageModel(info) {
+		return validateNanoBanana2LiteImageRequest(c, info, req)
 	}
 	if IsGPTImage26Model(info) {
 		return validateGPTImage26ImageRequest(c, info, req)

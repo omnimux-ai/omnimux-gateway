@@ -508,13 +508,19 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 		return fmt.Sprintf("%s/v1/image/generations", strings.TrimRight(a.baseURL, "/")), nil
 	}
 	if IsGrokImagineImage(info) {
-		if IsGPTImage26Model(info) {
-			usesOpenAIJSONEdits := gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName())
-			if cap, hasCap := lookupChannelImageCapability(info); hasCap {
-				usesOpenAIJSONEdits = cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits
+		hasRefs := IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)
+		if cap, hasCap := lookupChannelImageCapability(info); hasCap {
+			switch cap.EditsProtocol {
+			case kitdto.ImageEditsProtocolOpenAIJSONEdits:
+				if hasRefs {
+					return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
+				}
+			case kitdto.ImageEditsProtocolImageURLsJSON, kitdto.ImageEditsProtocolNone, "":
+				return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
 			}
-			if usesOpenAIJSONEdits &&
-				(IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)) {
+		}
+		if IsGPTImage26Model(info) {
+			if gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName()) && hasRefs {
 				return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 			}
 			return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
@@ -668,6 +674,12 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 				}
 				if err := normalizeEvoLinkGPTImageBody(bodyMap); err != nil {
 					return nil, err
+				}
+			} else if IsGrokImagineImage(info) {
+				if cap, hasCap := lookupChannelImageCapability(info); hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolImageURLsJSON {
+					normalizeImageURLsJSONEditBody(bodyMap)
+				} else if IsImageEditRequest(info) {
+					normalizeImageEditBody(bodyMap)
 				}
 			} else if IsImageEditRequest(info) {
 				normalizeImageEditBody(bodyMap)

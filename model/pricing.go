@@ -514,6 +514,7 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	}
 
 	operationsByModel := make(map[string]map[string][]modelcontracts.Operation)
+	videoChannelSigs := make(map[string]map[string]map[string]struct{})
 	for _, ability := range managedAbilities {
 		channel := channelsByID[ability.ChannelId]
 		if channel == nil || channel.Status != common.ChannelStatusEnabled {
@@ -527,10 +528,34 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 			groups = make(map[string][]modelcontracts.Operation)
 			operationsByModel[ability.Model] = groups
 		}
-		groups[ability.Group] = append(groups[ability.Group], videoChannelOperations(rules, generation, channel, ability.Model)...)
+		channelOps := videoChannelOperations(rules, generation, channel, ability.Model)
+		if len(channelOps) > 0 {
+			sortedOps := slices.Clone(channelOps)
+			slices.SortFunc(sortedOps, func(a, b modelcontracts.Operation) int {
+				return strings.Compare(a.ID, b.ID)
+			})
+			if encoded, err := common.Marshal(sortedOps); err == nil {
+				if videoChannelSigs[ability.Model] == nil {
+					videoChannelSigs[ability.Model] = make(map[string]map[string]struct{})
+				}
+				if videoChannelSigs[ability.Model][ability.Group] == nil {
+					videoChannelSigs[ability.Model][ability.Group] = make(map[string]struct{})
+				}
+				videoChannelSigs[ability.Model][ability.Group][string(encoded)] = struct{}{}
+			}
+		}
+		groups[ability.Group] = append(groups[ability.Group], channelOps...)
 	}
 	if useCache {
 		channelSyncLock.RUnlock()
+	}
+
+	for modelName, groups := range videoChannelSigs {
+		for group, sigs := range groups {
+			if len(sigs) > 1 {
+				common.SysError(fmt.Sprintf("video_group_capability_divergence model=%s group=%s distinct_variants=%d", modelName, group, len(sigs)))
+			}
+		}
 	}
 
 	for modelName, groups := range operationsByModel {
@@ -643,6 +668,12 @@ func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 			// (e.g. during compat rollout) to avoid masking active legacy traffic.
 			if !acc.hasDeclared || acc.hasMissing {
 				continue
+			}
+			for i := 1; i < len(acc.caps); i++ {
+				if !modelcontracts.ImageCapabilitiesEquivalent(acc.caps[0], acc.caps[i]) {
+					common.SysError(fmt.Sprintf("image_group_capability_divergence model=%s group=%s channels=%d", modelName, group, len(acc.caps)))
+					break
+				}
 			}
 			projected := make([]modelcontracts.Operation, 0, len(contract.Operations))
 			for _, op := range contract.Operations {

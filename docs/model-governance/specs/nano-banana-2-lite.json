@@ -9,8 +9,10 @@
     "text_to_image",
     "image_to_image"
   ],
-  "status": "documented",
-  "checked_at": "2026-10-05",
+  "status": "partial",
+  "basis": "line_restricted",
+  "checked_at": "2027-01-02",
+  "service_notes": "当前公开线路仅接受 application/json 请求（不支持 multipart/form-data 文件上传），固定输出 1K 分辨率，画幅比例支持 auto 及 14 种预设比例（不接受像素尺寸）；不支持参考图编辑的分组会在路由与能力投影层显式裁剪为仅文生图。",
   "sources": [
     {
       "claim": "官方定价页将 Nano Banana 2 Lite 的 Model ID 列为 gemini-3.1-flash-lite-image",
@@ -35,6 +37,12 @@
       "url": "https://ai.google.dev/gemini-api/docs/pricing",
       "quote": "Designed as the efficiency specialist of the image generation family, the Gemini 3.1 Flash Lite Image model is designed for ultra-low latency and cost-effective image generation",
       "retrieved_at": "2026-10-05"
+    },
+    {
+      "claim": "网关校验层限制 nano-banana-2-lite 仅支持 1K 分辨率与 auto 或 14 种预设比例，并要求 size 与 aspect_ratio 一致",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "if !ok || (strings.TrimSpace(res) != \"\" && !strings.EqualFold(strings.TrimSpace(res), \"1k\")) {\n\t\t\t\treturn service.TaskErrorWrapperLocal(fmt.Errorf(\"nano-banana-2-lite only supports 1K resolution\"), \"invalid_request\", http.StatusBadRequest)\n\t\t\t}",
+      "retrieved_at": "2027-01-02"
     }
   ],
   "reference_images": {
@@ -52,6 +60,103 @@
   },
   "output_sizes": [
     "1K"
+  ],
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "1K"
+      ],
+      "default": "1K",
+      "fixed": "1K",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "官方定价与网关校验层均仅开放 1K 一档"
+      }
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "1:1",
+        "2:3",
+        "3:2",
+        "3:4",
+        "4:3",
+        "4:5",
+        "5:4",
+        "9:16",
+        "16:9",
+        "21:9",
+        "1:4",
+        "4:1",
+        "1:8",
+        "8:1"
+      ],
+      "default": "auto",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "网关允许 auto 或 14 种预设宽高比，不接受像素尺寸"
+      }
+    },
+    {
+      "name": "seed",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647,
+      "default": 0,
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "沿用平台标准生图可选 seed 参数"
+      }
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 1,
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "沿用平台标准生图可选 n 参数"
+      }
+    },
+    {
+      "name": "quality",
+      "type": "enum",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "沿用平台标准生图可选 quality 参数"
+      }
+    }
   ],
   "output_formats": null,
   "prompt_max_chars": null,

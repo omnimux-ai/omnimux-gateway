@@ -3,6 +3,7 @@ package middleware
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,6 +14,9 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
+
+var imageKTierSizeRe = regexp.MustCompile(`^\d+(?:\.\d+)?k$`)
+var imageAspectRatioValueRe = regexp.MustCompile(`^\d+:\d+$`)
 
 // Legacy 2.5 models are governed by ImageTaskContract and standard_image_request
 // rather than channels.settings.$.image_capabilities.
@@ -104,27 +108,72 @@ func prepareImageCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 				resolution = res
 			}
 		}
-	} else if strings.EqualFold(strings.TrimSpace(modelName), "seedream-5-5") {
-		if rawSize, ok := raw["size"].(string); ok {
-			size := strings.ToLower(strings.TrimSpace(rawSize))
-			if size == "1k" || size == "1.5k" || size == "2k" {
-				resolution = size
-			}
+	} else if rawSize, ok := raw["size"].(string); ok {
+		size := strings.ToLower(strings.TrimSpace(rawSize))
+		if imageKTierSizeRe.MatchString(size) {
+			resolution = size
 		}
 	}
+
+	aspectRatio := extractImageAspectRatio(raw)
+	quality := extractOptionalLowerString(raw, "quality")
+	complexity := extractOptionalLowerString(raw, "complexity")
+	outputFormat := extractOptionalLowerString(raw, "output_format")
+	background := extractOptionalLowerString(raw, "background")
+	thinkingLevel := extractOptionalLowerString(raw, "thinking_level")
+	mediaResolution := extractOptionalLowerString(raw, "media_resolution")
+	count := extractImageCount(raw)
 
 	operation, refCount := classifyImageOperation(c.Request.URL.Path, modelName, raw)
 	service.GetChannelConstraints(c).AddFilter(taskdto.ChannelFilter{
 		Kind: taskdto.FilterImageCapability,
 		ImageRequest: &modelcontracts.ImageRouteIntent{
-			Model:          modelName,
-			Operation:      operation,
-			Version:        version,
-			Resolution:     resolution,
-			ReferenceCount: refCount,
+			Model:           modelName,
+			Operation:       operation,
+			Version:         version,
+			Resolution:      resolution,
+			AspectRatio:     aspectRatio,
+			Quality:         quality,
+			Complexity:      complexity,
+			OutputFormat:    outputFormat,
+			Background:      background,
+			ThinkingLevel:   thinkingLevel,
+			MediaResolution: mediaResolution,
+			Count:           count,
+			ReferenceCount:  refCount,
 		},
 	})
 	return nil
+}
+
+func extractOptionalLowerString(raw map[string]any, key string) string {
+	val, ok := raw[key].(string)
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(val))
+}
+
+func extractImageAspectRatio(raw map[string]any) string {
+	if ar := extractOptionalLowerString(raw, "aspect_ratio"); ar != "" {
+		return ar
+	}
+	sz := extractOptionalLowerString(raw, "size")
+	if sz == "auto" || imageAspectRatioValueRe.MatchString(sz) {
+		return sz
+	}
+	return ""
+}
+
+func extractImageCount(raw map[string]any) int {
+	val, exists := raw["n"]
+	if !exists || val == nil {
+		return 0
+	}
+	if n, ok := val.(float64); ok && n >= 1 {
+		return int(n)
+	}
+	return 0
 }
 
 func classifyImageOperation(path, modelName string, raw map[string]any) (string, int) {

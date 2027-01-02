@@ -37,6 +37,16 @@ func TestImageModelCapabilityValidate(t *testing.T) {
 			SizeMode:      ImageSizeModeRatio,
 			Resolutions:   []string{"1k", "2k", "4k", "8k"},
 		},
+		"explicit aspect ratios and unsupported params": {
+			Operations:        []string{ImageOpTextToImage, ImageOpImageToImage},
+			EditsProtocol:     ImageEditsProtocolOpenAIJSONEdits,
+			SizeMode:          ImageSizeModePixel,
+			Resolutions:       []string{"1k", "2k", "4k"},
+			Versions:          []string{"flare", "sunburst"},
+			AspectRatios:      []string{"1:1", "16:9", "9:16"},
+			UnsupportedParams: []string{"quality", "complexity"},
+			MaxReferences:     16,
+		},
 	}
 	for name, cap := range validCases {
 		t.Run("valid/"+name, func(t *testing.T) {
@@ -58,9 +68,14 @@ func TestImageModelCapabilityValidate(t *testing.T) {
 		"invalid size_4k":            {Operations: []string{ImageOpTextToImage}, SizeMode: ImageSizeModePixel, Size4K: "2048"},
 		"invalid resolution case":    {Operations: []string{ImageOpTextToImage}, Resolutions: []string{"2K"}},
 		"duplicate resolution":       {Operations: []string{ImageOpTextToImage}, Resolutions: []string{"1k", "1k"}},
-		"invalid version":            {Operations: []string{ImageOpTextToImage}, Versions: []string{"turbo"}},
-		"duplicate version":          {Operations: []string{ImageOpTextToImage}, Versions: []string{"flare", "flare"}},
-		"negative max_references":    {Operations: []string{ImageOpTextToImage}, MaxReferences: -1},
+		"invalid version":             {Operations: []string{ImageOpTextToImage}, Versions: []string{"turbo"}},
+		"duplicate version":           {Operations: []string{ImageOpTextToImage}, Versions: []string{"flare", "flare"}},
+		"invalid aspect ratio":        {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1024x1024"}},
+		"uppercase auto aspect ratio": {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"AUTO"}},
+		"duplicate aspect ratio":      {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1:1", "1:1"}},
+		"invalid unsupported param":   {Operations: []string{ImageOpTextToImage}, UnsupportedParams: []string{"prompt"}},
+		"duplicate unsupported param": {Operations: []string{ImageOpTextToImage}, UnsupportedParams: []string{"quality", "quality"}},
+		"negative max_references":     {Operations: []string{ImageOpTextToImage}, MaxReferences: -1},
 	}
 	for name, cap := range invalidCases {
 		t.Run("invalid/"+name, func(t *testing.T) {
@@ -107,4 +122,7 @@ func TestImageModelCapabilitySupportsAutoSize(t *testing.T) {
 	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModePixel}.SupportsAutoSize())
 	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModeGeminiPixel}.SupportsAutoSize())
 	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModeTierOnly}.SupportsAutoSize())
+	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModeRatio, AspectRatios: []string{"1:1", "16:9"}}.SupportsAutoSize())
+	assert.True(t, ImageModelCapability{SizeMode: ImageSizeModeRatio, AspectRatios: []string{"auto", "1:1"}}.SupportsAutoSize())
+	assert.False(t, ImageModelCapability{SizeMode: ImageSizeModeRatio, UnsupportedParams: []string{"aspect_ratio"}}.SupportsAutoSize())
 }
