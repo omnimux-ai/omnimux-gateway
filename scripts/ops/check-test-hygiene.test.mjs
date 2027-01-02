@@ -222,6 +222,8 @@ test('checkRatchetCeilings blocks loosened ceilings and untagged baseline additi
     'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0 + 99,\n})\n',
     'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0x10,\n})\n',
     'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: Number(5),\n})\n',
+    'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0,\n  /* }) */\n  routingBlocks: 99,\n})\n',
+    'export const BASELINE_CEILINGS = Object.freeze({\n  routingBlocks: 0, // })\n  routingBlocks: 99,\n})\n',
   ]) {
     assert.equal(checkRatchetCeilings({ baseSpecText: zeroSpec, targetSpecText: bypass }).length, 1, bypass)
   }
@@ -298,6 +300,30 @@ test('lexer, multi-line signatures, whitespace skips, and hunk parsing handle ed
       [{ file: 'web/src/a.ts', line: 1, text: `/* ${ESLINT_DISABLE} no-console --` }],
       new Map([['web/src/a.ts', bareStarMultiBlock]]),
     ).length,
+    1,
+  )
+  // Compliant directive starting on line 2+ inside a multi-line block comment passes
+  const line2Disable = ['/*', ` * ${ESLINT_DISABLE} no-console --`, ' * needed for CLI output', ' */'].join('\n')
+  assert.equal(
+    findUnreasonedSuppressionsInDiff(
+      [{ file: 'web/src/a.ts', line: 2, text: ` * ${ESLINT_DISABLE} no-console --` }],
+      new Map([['web/src/a.ts', line2Disable]]),
+    ).length,
+    0,
+  )
+  const line2TsExpect = ['/*', ` * ${'@ts-expect-error'}`, ' * upstream type bug', ' */'].join('\n')
+  assert.equal(
+    findUnreasonedSuppressionsInDiff(
+      [{ file: 'web/src/a.ts', line: 2, text: ` * ${'@ts-expect-error'}` }],
+      new Map([['web/src/a.ts', line2TsExpect]]),
+    ).length,
+    0,
+  )
+  // Postfix ++ followed by division does not swallow trailing suppression comments
+  assert.equal(
+    findUnreasonedSuppressionsInDiff([
+      { file: 'web/src/a.ts', line: 1, text: `const z = x++ / y // ${ESLINT_DISABLE}` },
+    ]).length,
     1,
   )
 

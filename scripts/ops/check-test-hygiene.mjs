@@ -58,6 +58,7 @@ function lineNumberAt(text, index) {
 
 function looksLikeRegexStart(prevSignificant) {
   if (!prevSignificant) return true
+  if (prevSignificant.postfixIncDec) return false
   if ('([,{;=!:?&|+-*%^~'.includes(prevSignificant.char)) return true
   return /^(?:return|typeof|case|in|of|throw|yield|await|void|delete|new|else|do)$/.test(
     prevSignificant.word,
@@ -70,7 +71,9 @@ function updatePrevSignificant(state, codeSoFar, ch) {
     const tail = codeSoFar.match(/[A-Za-z0-9_$]+$/)
     state.word = tail ? tail[0] : ch
     state.char = ch
+    state.postfixIncDec = false
   } else {
+    state.postfixIncDec = (ch === '+' || ch === '-') && /(?:\+\+|--)$/.test(codeSoFar)
     state.word = ''
     state.char = ch
   }
@@ -87,10 +90,10 @@ export function scanFileLines(filePath, content) {
   const src = String(content || '')
   const isPython = String(filePath || '').endsWith('.py')
   const isGo = String(filePath || '').endsWith('.go')
-  const lines = [{ code: '', comments: [], codeNoStrings: '', inMultilineString: false }]
+  const lines = [{ code: '', comments: [], codeNoStrings: '', inMultilineString: false, inBlockComment: false }]
 
-  const pushNewLine = (startsInMultiline = false) => {
-    lines.push({ code: '', comments: [], codeNoStrings: '', inMultilineString: startsInMultiline })
+  const pushNewLine = (startsInMultiline = false, startsInBlockComment = false) => {
+    lines.push({ code: '', comments: [], codeNoStrings: '', inMultilineString: startsInMultiline, inBlockComment: startsInBlockComment })
   }
   const cur = () => lines[lines.length - 1]
   const appendComment = (ch, sameBlock) => {
@@ -109,7 +112,7 @@ export function scanFileLines(filePath, content) {
   let mode = 'code' // 'code' | 'line-comment' | 'block-comment' | 'str' | 'triple' | 'regex'
   let delim = ''
   let inRegexClass = false
-  const prevSig = { char: '', word: '' }
+  const prevSig = { char: '', word: '', postfixIncDec: false }
 
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i]
@@ -133,7 +136,7 @@ export function scanFileLines(filePath, content) {
         continue
       }
       if (ch === '\n') {
-        pushNewLine()
+        pushNewLine(false, true)
         cur().comments.push('')
       } else {
         appendComment(ch, true)
@@ -263,6 +266,7 @@ export function scanFileLines(filePath, content) {
     if (ch === '/' && next === '*') {
       mode = 'block-comment'
       cur().comments.push('/*')
+      cur().inBlockComment = true
       i += 1
       continue
     }
@@ -291,6 +295,7 @@ export function scanFileLines(filePath, content) {
     comments: entry.comments.filter((c) => c.length > 0),
     commentText: entry.comments.filter((c) => c.length > 0).join(' '),
     inMultilineString: entry.inMultilineString,
+    inBlockComment: entry.inBlockComment,
   }))
 }
 
@@ -495,7 +500,7 @@ export function findEmptyTests(filePath, content) {
 function stripCommentDelimiters(commentText) {
   return String(commentText || '')
     .replace(/\/\*|\*\/|\/\//g, ' ')
-    .replace(/^\s*\*\s?/g, ' ')
+    .replace(/\*/g, ' ')
     .replace(/\s+/g, '')
 }
 
@@ -693,17 +698,21 @@ function checkPythonSuppressionComment(commentText) {
 function fullBlockCommentAt(file, line, fallbackText, lineCtxCache, fileContents) {
   const info = lineInfoFor(file, line, fallbackText, lineCtxCache, fileContents)
   if (!info.commentText) return ''
-  if (!info.commentText.includes('/*') || info.commentText.includes('*/') || !fileContents.has(file)) {
+  const needsMerge =
+    fileContents.has(file) &&
+    (info.inBlockComment || info.commentText.includes('/*')) &&
+    !info.commentText.includes('*/')
+  if (!needsMerge) {
     return info.commentText
   }
   const arr = lineCtxCache.get(file)
   if (!arr) return info.commentText
   const parts = [info.commentText]
   for (let idx = line; idx < arr.length; idx += 1) {
-    const nextComment = arr[idx]?.commentText || ''
-    if (!nextComment) break
-    parts.push(nextComment)
-    if (nextComment.includes('*/')) break
+    const nextEntry = arr[idx]
+    if (!nextEntry || !nextEntry.inBlockComment || !nextEntry.commentText) break
+    parts.push(nextEntry.commentText)
+    if (nextEntry.commentText.includes('*/')) break
   }
   return parts.join(' ')
 }
@@ -741,14 +750,15 @@ export function findUnreasonedSuppressionsInDiff(addedEntries, fileContents = ne
  * hex numbers, or identifiers return `null` so checkRatchetCeilings fails closed.
  */
 export function parseSpecHygieneCeilings(sourceText) {
-  const match = String(sourceText || '').match(
+  // Strip comments and string literals BEFORE locating the object body so `/* }) */` or `// })` cannot truncate capture.
+  const stripped = scanFileLines('check-spec-hygiene.mjs', String(sourceText || ''))
+    .map((entry) => entry.codeNoStrings)
+    .join('\n')
+  const match = stripped.match(
     /export\s+const\s+BASELINE_CEILINGS\s*=\s*Object\.freeze\(\s*\{([\s\S]*?)\}\s*\)/,
   )
   if (!match) return null
-  const commentsRemoved = scanFileLines('check-spec-hygiene.mjs', match[1])
-    .map((entry) => entry.code)
-    .join('\n')
-  const trimmed = commentsRemoved.trim()
+  const trimmed = match[1].trim()
   if (!trimmed) return {}
   const out = {}
   const parts = trimmed.split(',')

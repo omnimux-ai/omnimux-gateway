@@ -685,6 +685,69 @@ function commandBaseName(token) {
   return token ? token.split('/').pop() : ''
 }
 
+/**
+ * Parse `env` options char-by-char so attached values of `-u`/`-C` (like `-uS`
+ * or `-CS`) are never misclassified as `-S`, and `-S`/`--split-string` return
+ * both the split payload and any trailing argv tokens appended by `env`.
+ */
+function parseEnvFlags(tokens, startIdx) {
+  let i = startIdx
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    const tok = tokens[i]
+    if (tok === '--') {
+      return { nextIdx: i + 1, splitPayload: null, trailingTokens: [] }
+    }
+    if (tok === '--split-string') {
+      return {
+        nextIdx: tokens.length,
+        splitPayload: tokens[i + 1] ?? '',
+        trailingTokens: tokens.slice(i + 2),
+      }
+    }
+    if (tok.startsWith('--split-string=')) {
+      return {
+        nextIdx: tokens.length,
+        splitPayload: tok.slice('--split-string='.length),
+        trailingTokens: tokens.slice(i + 1),
+      }
+    }
+    if (tok === '--unset' || tok === '--chdir') {
+      i += 2
+      continue
+    }
+    if (tok.startsWith('--')) {
+      i += 1
+      continue
+    }
+    const cluster = tok.slice(1)
+    let consumedTwo = false
+    for (let j = 0; j < cluster.length; j += 1) {
+      const ch = cluster[j]
+      if (ch === 'u' || ch === 'C') {
+        if (j === cluster.length - 1) consumedTwo = true
+        break
+      }
+      if (ch === 'S') {
+        const attached = cluster.slice(j + 1)
+        if (attached) {
+          return {
+            nextIdx: tokens.length,
+            splitPayload: attached,
+            trailingTokens: tokens.slice(i + 1),
+          }
+        }
+        return {
+          nextIdx: tokens.length,
+          splitPayload: tokens[i + 1] ?? '',
+          trailingTokens: tokens.slice(i + 2),
+        }
+      }
+    }
+    i += consumedTwo ? 2 : 1
+  }
+  return { nextIdx: i, splitPayload: null, trailingTokens: [] }
+}
+
 function skipEnvPrefixIndex(tokens) {
   let idx = 0
   while (idx < tokens.length) {
@@ -695,23 +758,9 @@ function skipEnvPrefixIndex(tokens) {
       continue
     }
     if (base === 'env') {
-      idx += 1
-      while (idx < tokens.length && tokens[idx].startsWith('-')) {
-        const flag = tokens[idx]
-        if (flag === '--') {
-          idx += 1
-          break
-        }
-        if (/^-[A-Za-z]*S/.test(flag) || flag === '--split-string' || flag.startsWith('--split-string=')) {
-          // Stop here so callers that recurse on env -S handle its inner command directly.
-          return tokens.length
-        }
-        if ((flag === '-u' || flag === '-C' || flag === '--unset' || flag === '--chdir') && tokens[idx + 1]) {
-          idx += 2
-          continue
-        }
-        idx += 1
-      }
+      const parsed = parseEnvFlags(tokens, idx + 1)
+      if (parsed.splitPayload !== null) return tokens.length
+      idx = parsed.nextIdx
       continue
     }
     if (base === 'command' || base === 'exec') {
@@ -773,75 +822,56 @@ function commandTokenSegments(command, cwd) {
   let runningCwd = cwd
   let prevJoinOp = ''
 
+  const expandSegment = (seg, segCwd, depth = 0) => {
+    if (depth >= 8 || !seg.length) return
+    const cmdIdx = skipEnvPrefixIndex(seg)
+    const cmdName = seg[cmdIdx] ? seg[cmdIdx].split('/').pop() : ''
+    if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
+      const scriptIdx = seg.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
+      if (scriptIdx !== -1 && seg[scriptIdx + 1]) {
+        results.push(...commandTokenSegments(seg[scriptIdx + 1], segCwd))
+      }
+    }
+    let envIdx = 0
+    while (envIdx < seg.length) {
+      const tok = seg[envIdx]
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+        envIdx += 1
+        continue
+      }
+      const base = commandBaseName(tok)
+      if (base === 'command' || base === 'exec') {
+        envIdx += 1
+        while (envIdx < seg.length && seg[envIdx].startsWith('-')) {
+          const flag = seg[envIdx]
+          if (flag === '--') {
+            envIdx += 1
+            break
+          }
+          if (flag === '-a' && seg[envIdx + 1]) envIdx += 2
+          else envIdx += 1
+        }
+        continue
+      }
+      if (base === 'env') {
+        const parsed = parseEnvFlags(seg, envIdx + 1)
+        if (parsed.splitPayload !== null) {
+          const combined = [...shellTokens(stripHeredocBodies(parsed.splitPayload)), ...parsed.trailingTokens]
+          expandSegment(combined, segCwd, depth + 1)
+          break
+        }
+        envIdx = parsed.nextIdx
+        continue
+      }
+      break
+    }
+    results.push({ tokens: seg, cwd: segCwd })
+  }
+
   const flush = (nextJoinOp) => {
     const segCwd = runningCwd
     if (segment.length) {
-      const cmdIdx = skipEnvPrefixIndex(segment)
-      const cmdName = segment[cmdIdx] ? segment[cmdIdx].split('/').pop() : ''
-      if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
-        const scriptIdx = segment.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
-        if (scriptIdx !== -1 && segment[scriptIdx + 1]) {
-          results.push(...commandTokenSegments(segment[scriptIdx + 1], segCwd))
-        }
-      }
-      // Recurse into leading `env -S` / `-S<cmd>` / `-iS` / `--split-string` wrappers only, stopping at real commands like `echo`.
-      let envIdx = 0
-      while (envIdx < segment.length) {
-        const tok = segment[envIdx]
-        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
-          envIdx += 1
-          continue
-        }
-        const base = commandBaseName(tok)
-        if (base === 'command' || base === 'exec') {
-          envIdx += 1
-          while (envIdx < segment.length && segment[envIdx].startsWith('-')) {
-            const flag = segment[envIdx]
-            if (flag === '--') {
-              envIdx += 1
-              break
-            }
-            if (flag === '-a' && segment[envIdx + 1]) envIdx += 2
-            else envIdx += 1
-          }
-          continue
-        }
-        if (base === 'env') {
-          envIdx += 1
-          while (envIdx < segment.length && segment[envIdx].startsWith('-')) {
-            const flag = segment[envIdx]
-            if (flag === '--') {
-              envIdx += 1
-              break
-            }
-            const shortSplit = flag.match(/^-[A-Za-z]*S([\s\S]*)$/)
-            if (shortSplit) {
-              const payload = shortSplit[1] || segment[envIdx + 1]
-              if (payload) results.push(...commandTokenSegments(payload, segCwd))
-              envIdx += shortSplit[1] ? 1 : 2
-              break
-            }
-            if (flag === '--split-string' && segment[envIdx + 1]) {
-              results.push(...commandTokenSegments(segment[envIdx + 1], segCwd))
-              envIdx += 2
-              break
-            }
-            if (flag.startsWith('--split-string=')) {
-              results.push(...commandTokenSegments(flag.slice('--split-string='.length), segCwd))
-              envIdx += 1
-              break
-            }
-            if ((flag === '-u' || flag === '-C' || flag === '--unset' || flag === '--chdir') && segment[envIdx + 1]) {
-              envIdx += 2
-              continue
-            }
-            envIdx += 1
-          }
-          continue
-        }
-        break
-      }
-      results.push({ tokens: segment, cwd: segCwd })
+      expandSegment(segment, segCwd, 0)
       // Only top-level sequential joins (`;`, `&&`, `||`) change cwd for subsequent segments.
       if (prevJoinOp !== '|' && nextJoinOp !== '|') {
         const cdTarget = resolveCdTarget(segment, segCwd)
