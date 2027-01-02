@@ -16,7 +16,6 @@
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const TEST_FILE_RE = /(?:_test\.go|\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|cjs)|(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py)$/i
@@ -88,10 +87,10 @@ export function scanFileLines(filePath, content) {
   const src = String(content || '')
   const isPython = String(filePath || '').endsWith('.py')
   const isGo = String(filePath || '').endsWith('.go')
-  const lines = [{ code: '', comments: [], codeNoStrings: '' }]
+  const lines = [{ code: '', comments: [], codeNoStrings: '', inMultilineString: false }]
 
-  const pushNewLine = () => {
-    lines.push({ code: '', comments: [], codeNoStrings: '' })
+  const pushNewLine = (startsInMultiline = false) => {
+    lines.push({ code: '', comments: [], codeNoStrings: '', inMultilineString: startsInMultiline })
   }
   const cur = () => lines[lines.length - 1]
   const appendComment = (ch, sameBlock) => {
@@ -162,7 +161,7 @@ export function scanFileLines(filePath, content) {
         continue
       }
       if (ch === '\n') {
-        pushNewLine()
+        pushNewLine(true)
       } else {
         cur().code += ch
       }
@@ -174,7 +173,7 @@ export function scanFileLines(filePath, content) {
       if (allowBackslash && ch === '\\' && next !== undefined) {
         if (next === '\n') {
           cur().code += '\\'
-          pushNewLine()
+          pushNewLine(delim === '`')
         } else {
           cur().code += ch + next
         }
@@ -190,11 +189,11 @@ export function scanFileLines(filePath, content) {
       }
       if (ch === '\n') {
         if (delim === '`') {
-          pushNewLine()
+          pushNewLine(true)
         } else {
           // Single-line string terminated defensively on raw newline.
           mode = 'code'
-          pushNewLine()
+          pushNewLine(false)
         }
       } else {
         cur().code += ch
@@ -291,6 +290,7 @@ export function scanFileLines(filePath, content) {
     codeNoStrings: entry.codeNoStrings,
     comments: entry.comments.filter((c) => c.length > 0),
     commentText: entry.comments.filter((c) => c.length > 0).join(' '),
+    inMultilineString: entry.inMultilineString,
   }))
 }
 
@@ -566,6 +566,7 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
   for (const { file, line, text } of addedEntries) {
     if (!isTestFile(file)) continue
     const info = lineInfoFor(file, line, text, lineCtxCache, fileContents)
+    if (info.inMultilineString) continue
     if (file.endsWith('_test.go')) {
       if (hasBareSkipOutsideStrings(info.code, 'go')) {
         violations.push({
@@ -620,7 +621,7 @@ function checkCLikeSuppressionComment(commentText) {
     }
   }
 
-  const disableMatch = commentText.match(/(?:eslint|oxlint)-disable(?:-next-line|-line)?\b([\s\S]*?)(?:\*\/|$)/)
+  const disableMatch = commentText.match(/(?:^|\/\/|\/\*|\*)\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?\b([\s\S]*?)(?:\*\/|$)/)
   if (disableMatch) {
     const rest = disableMatch[1].trim()
     const sepIdx = rest.indexOf('--')
@@ -631,7 +632,7 @@ function checkCLikeSuppressionComment(commentText) {
       }
     }
     const rulesPart = rest.slice(0, sepIdx).trim()
-    const reasonPart = rest.slice(sepIdx + 2).replace(/\s+/g, '')
+    const reasonPart = rest.slice(sepIdx + 2).replace(/\*/g, '').replace(/\s+/g, '')
     if (!rulesPart || reasonPart.length < 4) {
       return {
         detail: `Incomplete lint disable comment: ${commentText.trim().slice(0, 100)}`,
@@ -640,16 +641,16 @@ function checkCLikeSuppressionComment(commentText) {
     }
   }
 
-  if (/@ts-nocheck\b/.test(commentText)) {
+  if (/(?:^|\/\/|\/\*|\*)\s*@ts-nocheck\b/.test(commentText)) {
     return {
       detail: 'Disallowed @ts-nocheck comment in non-generated file',
       fix: 'Remove @ts-nocheck and resolve the underlying TypeScript errors.',
     }
   }
 
-  const tsDirMatch = commentText.match(/(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?:\*\/|$)/)
+  const tsDirMatch = commentText.match(/(?:^|\/\/|\/\*|\*)\s*(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?:\*\/|$)/)
   if (tsDirMatch) {
-    const reason = tsDirMatch[2].replace(/^\s*(?:--|:|-)?\s*/, '').replace(/\s+/g, '')
+    const reason = tsDirMatch[2].replace(/^\s*(?:--|:|-)?\s*/, '').replace(/\*/g, '').replace(/\s+/g, '')
     if (reason.length < 4) {
       return {
         detail: `Unreasoned ${tsDirMatch[1]} comment`,
@@ -689,6 +690,24 @@ function checkPythonSuppressionComment(commentText) {
   return null
 }
 
+function fullBlockCommentAt(file, line, fallbackText, lineCtxCache, fileContents) {
+  const info = lineInfoFor(file, line, fallbackText, lineCtxCache, fileContents)
+  if (!info.commentText) return ''
+  if (!info.commentText.includes('/*') || info.commentText.includes('*/') || !fileContents.has(file)) {
+    return info.commentText
+  }
+  const arr = lineCtxCache.get(file)
+  if (!arr) return info.commentText
+  const parts = [info.commentText]
+  for (let idx = line; idx < arr.length; idx += 1) {
+    const nextComment = arr[idx]?.commentText || ''
+    if (!nextComment) break
+    parts.push(nextComment)
+    if (nextComment.includes('*/')) break
+  }
+  return parts.join(' ')
+}
+
 export function findUnreasonedSuppressionsInDiff(addedEntries, fileContents = new Map()) {
   const violations = []
   const lineCtxCache = new Map()
@@ -696,11 +715,13 @@ export function findUnreasonedSuppressionsInDiff(addedEntries, fileContents = ne
     if (!isCodeFile(file)) continue
     if (isGeneratedFile(file, fileContents.get(file) || '')) continue
     const isPython = file.endsWith('.py')
-    const info = lineInfoFor(file, line, text, lineCtxCache, fileContents)
-    if (!info.commentText) continue
+    const commentText = isPython
+      ? lineInfoFor(file, line, text, lineCtxCache, fileContents).commentText
+      : fullBlockCommentAt(file, line, text, lineCtxCache, fileContents)
+    if (!commentText) continue
     const hit = isPython
-      ? checkPythonSuppressionComment(info.commentText)
-      : checkCLikeSuppressionComment(info.commentText)
+      ? checkPythonSuppressionComment(commentText)
+      : checkCLikeSuppressionComment(commentText)
     if (hit) {
       violations.push({
         file,

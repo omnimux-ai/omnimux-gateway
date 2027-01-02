@@ -258,6 +258,49 @@ test('lexer, multi-line signatures, whitespace skips, and hunk parsing handle ed
     0,
   )
 
+  // Multi-line raw/triple-quoted string fixtures containing skip syntax do not false-positive
+  const goSkipFixture = `package p\nvar fixture = \`\n\t${SKIP_CALL}()\n\`\n`
+  assert.equal(
+    findBareSkipsInDiff(
+      [{ file: 'pkg/a_test.go', line: 3, text: `\t${SKIP_CALL}()` }],
+      new Map([['pkg/a_test.go', goSkipFixture]]),
+    ).length,
+    0,
+  )
+  const pySkipFixture = `sample = """\n${PY_UNI_SKIP}()\n"""\n`
+  assert.equal(
+    findBareSkipsInDiff(
+      [{ file: 'services/x/test_a.py', line: 2, text: `${PY_UNI_SKIP}()` }],
+      new Map([['services/x/test_a.py', pySkipFixture]]),
+    ).length,
+    0,
+  )
+  // Valid multi-line lint disable with reason on continuation line passes
+  const validMultiBlock = [`/* ${ESLINT_DISABLE} no-console --`, ' * needed for cli output', ' */'].join('\n')
+  assert.equal(
+    findUnreasonedSuppressionsInDiff(
+      [{ file: 'web/src/a.ts', line: 1, text: `/* ${ESLINT_DISABLE} no-console --` }],
+      new Map([['web/src/a.ts', validMultiBlock]]),
+    ).length,
+    0,
+  )
+  // Prose comments mentioning lint directives do not false-positive
+  assert.equal(
+    findUnreasonedSuppressionsInDiff([
+      { file: 'web/src/a.ts', line: 1, text: `// Avoid ${ESLINT_DISABLE} here` },
+    ]).length,
+    0,
+  )
+  // Multi-line lint disable with only bare asterisk continuation still fails
+  const bareStarMultiBlock = [`/* ${ESLINT_DISABLE} no-console --`, ' * ', ' */'].join('\n')
+  assert.equal(
+    findUnreasonedSuppressionsInDiff(
+      [{ file: 'web/src/a.ts', line: 1, text: `/* ${ESLINT_DISABLE} no-console --` }],
+      new Map([['web/src/a.ts', bareStarMultiBlock]]),
+    ).length,
+    1,
+  )
+
   // Whitespace-only skip reasons fail
   assert.equal(
     findBareSkipsInDiff([{ file: 'pkg/a_test.go', line: 2, text: `\t${SKIP_CALL}("   ")` }]).length,

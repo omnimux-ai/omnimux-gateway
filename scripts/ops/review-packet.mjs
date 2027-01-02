@@ -202,7 +202,7 @@ const STRONG_ASSERTION_RE = /\b(?:assert|require)\.(?:Equal|StrictEqual|EqualVal
 const WEAK_ASSERTION_RE = /\b(?:assert|require)\.(?:NotNil|NotEmpty|NotZero|True)\s*\(|\.(?:toBeDefined|toBeTruthy)\s*\(|\bself\.assert(?:True|IsNotNone)\s*\(/
 const SKIP_MARKER_RE = /\b(?:Skip|Skipf|SkipNow)\s*\(|\b(?:it|test|describe)\.(?:skip|todo|skipIf)\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|\bpytest\.mark\.skip\b|\bunittest\.skip\b|\bpytest\.skip\s*\(/
 const GO_SUPPRESSION_RE = /(?:\/\/|\/\*|\*|^)\s*nolint\b/
-const JS_SUPPRESSION_RE = /(?:eslint|oxlint)-disable(?:-next-line|-line)?\b|@ts-(?:ignore|expect-error|nocheck)\b/
+const JS_SUPPRESSION_RE = /(?:^|\/\/|\/\*|\*)\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?\b|(?:^|\/\/|\/\*|\*)\s*@ts-(?:ignore|expect-error|nocheck)\b/
 const PY_SUPPRESSION_RE = /#\s*(?:noqa|type:\s*ignore)\b/
 
 function isTestFile(filePath) {
@@ -255,6 +255,8 @@ export function analyzeReviewRisks({ files = [], diff = '', fileContents = new M
     }
     if (status.startsWith('D') && paths[0] && isTestFile(paths[0])) {
       deletedTestFiles.push(paths[0])
+    } else if (status.startsWith('R') && paths[0] && paths[1] && isTestFile(paths[0]) && !isTestFile(paths[1])) {
+      deletedTestFiles.push(`${paths[0]} -> ${paths[1]}`)
     }
   }
 

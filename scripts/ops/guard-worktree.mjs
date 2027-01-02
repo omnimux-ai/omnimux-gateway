@@ -702,11 +702,8 @@ function skipEnvPrefixIndex(tokens) {
           idx += 1
           break
         }
-        if ((flag === '-S' || flag === '--split-string') && tokens[idx + 1]) {
+        if (/^-[A-Za-z]*S/.test(flag) || flag === '--split-string' || flag.startsWith('--split-string=')) {
           // Stop here so callers that recurse on env -S handle its inner command directly.
-          return tokens.length
-        }
-        if (flag.startsWith('--split-string=')) {
           return tokens.length
         }
         if ((flag === '-u' || flag === '-C' || flag === '--unset' || flag === '--chdir') && tokens[idx + 1]) {
@@ -787,23 +784,60 @@ function commandTokenSegments(command, cwd) {
           results.push(...commandTokenSegments(segment[scriptIdx + 1], segCwd))
         }
       }
-      // Recurse into `env -S "<cmd>"` / `env --split-string="<cmd>"` (including /usr/bin/env).
-      for (let i = 0; i < segment.length; i += 1) {
-        if (commandBaseName(segment[i]) !== 'env') continue
-        for (let j = i + 1; j < segment.length; j += 1) {
-          const tok = segment[j]
-          if (tok === '--' || !tok.startsWith('-')) break
-          if ((tok === '-S' || tok === '--split-string') && segment[j + 1]) {
-            results.push(...commandTokenSegments(segment[j + 1], segCwd))
-            break
+      // Recurse into leading `env -S` / `-S<cmd>` / `-iS` / `--split-string` wrappers only, stopping at real commands like `echo`.
+      let envIdx = 0
+      while (envIdx < segment.length) {
+        const tok = segment[envIdx]
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+          envIdx += 1
+          continue
+        }
+        const base = commandBaseName(tok)
+        if (base === 'command' || base === 'exec') {
+          envIdx += 1
+          while (envIdx < segment.length && segment[envIdx].startsWith('-')) {
+            const flag = segment[envIdx]
+            if (flag === '--') {
+              envIdx += 1
+              break
+            }
+            if (flag === '-a' && segment[envIdx + 1]) envIdx += 2
+            else envIdx += 1
           }
-          if (tok.startsWith('--split-string=')) {
-            results.push(...commandTokenSegments(tok.slice('--split-string='.length), segCwd))
-            break
+          continue
+        }
+        if (base === 'env') {
+          envIdx += 1
+          while (envIdx < segment.length && segment[envIdx].startsWith('-')) {
+            const flag = segment[envIdx]
+            if (flag === '--') {
+              envIdx += 1
+              break
+            }
+            const shortSplit = flag.match(/^-[A-Za-z]*S([\s\S]*)$/)
+            if (shortSplit) {
+              const payload = shortSplit[1] || segment[envIdx + 1]
+              if (payload) results.push(...commandTokenSegments(payload, segCwd))
+              envIdx += shortSplit[1] ? 1 : 2
+              break
+            }
+            if (flag === '--split-string' && segment[envIdx + 1]) {
+              results.push(...commandTokenSegments(segment[envIdx + 1], segCwd))
+              envIdx += 2
+              break
+            }
+            if (flag.startsWith('--split-string=')) {
+              results.push(...commandTokenSegments(flag.slice('--split-string='.length), segCwd))
+              envIdx += 1
+              break
+            }
+            if ((flag === '-u' || flag === '-C' || flag === '--unset' || flag === '--chdir') && segment[envIdx + 1]) {
+              envIdx += 2
+              continue
+            }
+            envIdx += 1
           }
-          if ((tok === '-u' || tok === '-C' || tok === '--unset' || tok === '--chdir') && segment[j + 1]) {
-            j += 1
-          }
+          continue
         }
         break
       }
@@ -848,6 +882,7 @@ function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
     const token = tokens[i]
     const base = commandBaseName(token)
     if (!token || base === 'env' || base === 'command' || base === 'exec') continue
+    if (token.startsWith('-') && !token.includes('=')) continue
     const eq = token.indexOf('=')
     if (eq === -1) continue
     const name = token.slice(0, eq)
@@ -864,7 +899,8 @@ function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
 
 function isExportHooksPathSegment(tokens) {
   const idx = skipEnvPrefixIndex(tokens)
-  if (tokens[idx] !== 'export') return false
+  const cmd = tokens[idx]
+  if (cmd !== 'export' && cmd !== 'declare' && cmd !== 'typeset') return false
   return hasHooksPathOverrideInEnvPrefix(tokens.slice(idx + 1), tokens.length - idx - 1)
 }
 
@@ -1099,7 +1135,8 @@ function isMainPushRefspec(spec, currentBranch = '') {
 
 function decideGitMutationOrPush(command, cwd) {
   for (const { tokens, cwd: segCwd } of commandTokenSegments(command, cwd)) {
-    if (isExportHooksPathSegment(tokens)) {
+    const envCmdIdx = skipEnvPrefixIndex(tokens)
+    if (hasHooksPathOverrideInEnvPrefix(tokens, envCmdIdx) || isExportHooksPathSegment(tokens)) {
       return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
     }
     const gitCall = parseGitSegment(tokens, segCwd)
