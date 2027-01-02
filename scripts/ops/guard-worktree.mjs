@@ -848,14 +848,7 @@ function commandTokenSegments(command, cwd) {
       return
     }
     let effectiveCwd = segCwd
-    const cmdIdx = skipEnvPrefixIndex(seg)
-    const cmdName = seg[cmdIdx] ? seg[cmdIdx].split('/').pop() : ''
-    if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
-      const scriptIdx = seg.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
-      if (scriptIdx !== -1 && seg[scriptIdx + 1]) {
-        results.push(...commandTokenSegments(seg[scriptIdx + 1], effectiveCwd))
-      }
-    }
+    let hitSplit = false
     let envIdx = 0
     while (envIdx < seg.length) {
       const tok = seg[envIdx]
@@ -883,14 +876,26 @@ function commandTokenSegments(command, cwd) {
           effectiveCwd = resolveGitCwd(effectiveCwd, parsed.chdir)
         }
         if (parsed.splitPayload !== null) {
-          const combined = [...shellTokens(stripHeredocBodies(parsed.splitPayload)), ...parsed.trailingTokens]
+          // Preserve `env` so options inside `-S` payload or trailing argv (`-i`, `-u`, `-C`, `-S`) are re-parsed.
+          const combined = ['env', ...shellTokens(stripHeredocBodies(parsed.splitPayload)), ...parsed.trailingTokens]
           expandSegment(combined, effectiveCwd, depth + 1)
+          hitSplit = true
           break
         }
         envIdx = parsed.nextIdx
         continue
       }
       break
+    }
+    if (!hitSplit) {
+      const cmdIdx = skipEnvPrefixIndex(seg)
+      const cmdName = seg[cmdIdx] ? seg[cmdIdx].split('/').pop() : ''
+      if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
+        const scriptIdx = seg.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
+        if (scriptIdx !== -1 && seg[scriptIdx + 1]) {
+          results.push(...commandTokenSegments(seg[scriptIdx + 1], effectiveCwd))
+        }
+      }
     }
     results.push({ tokens: seg, cwd: effectiveCwd })
   }

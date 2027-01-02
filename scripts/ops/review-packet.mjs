@@ -226,8 +226,7 @@ function isGateFile(filePath) {
     p.startsWith('scripts/ops/cli-release-guard') ||
     p.startsWith('scripts/ops/backend-ci') ||
     p.startsWith('scripts/ops/frontend-ci') ||
-    p === 'scripts/ops/worktree.sh' ||
-    p === 'scripts/ops/go-layer-deps-baseline.json' ||
+    p.startsWith('scripts/ops/worktree.') ||
     /^scripts\/ops\/.*baseline/i.test(p)
   )
 }

@@ -611,16 +611,20 @@ export function findBareSkipsInDiff(addedEntries, fileContents = new Map()) {
   return violations
 }
 
+function isMeaningfulReason(raw) {
+  const cleaned = String(raw || '').replace(/[\s*/:-]+/g, '')
+  return cleaned.length >= 4 && /[A-Za-z0-9\u4e00-\u9fff]/.test(cleaned)
+}
+
 function checkCLikeSuppressionComment(commentText) {
   for (const nolintMatch of commentText.matchAll(/(?:\/\/|\/\*|\*|^)\s*nolint\b([^\n*]*)/g)) {
-    const rest = nolintMatch[1]
-    const hasRule = /^:\s*[A-Za-z0-9_,-]+/.test(rest)
-    const reasonMatch = rest.match(/\/\/\s*(.*)$/)
-    const reasonLen = reasonMatch ? reasonMatch[1].replace(/\s+/g, '').length : 0
-    if (!hasRule || reasonLen < 4) {
+    const seg = nolintMatch[1].split(/(?=\/\/nolint\b)/)[0]
+    const hasRule = /^:\s*[A-Za-z0-9_,-]+/.test(seg)
+    const reasonMatch = seg.match(/\/\/\s*(.*)$/)
+    if (!hasRule || !reasonMatch || !isMeaningfulReason(reasonMatch[1])) {
       return {
         detail: `Unreasoned nolint directive: ${commentText.trim().slice(0, 100)}`,
-        fix: 'Specify the linter name and a reason (>= 4 non-space chars), e.g., //nolint:errcheck // best-effort cleanup.',
+        fix: 'Specify the linter name and a meaningful reason (>= 4 alnum/CJK chars), e.g., //nolint:errcheck // best-effort cleanup.',
       }
     }
   }
@@ -631,15 +635,15 @@ function checkCLikeSuppressionComment(commentText) {
     if (sepIdx === -1) {
       return {
         detail: `Unreasoned lint disable comment: ${commentText.trim().slice(0, 100)}`,
-        fix: 'List the specific rule and append "-- <reason>" (>= 4 non-space chars), or fix the lint finding.',
+        fix: 'List the specific rule and append "-- <reason>" (>= 4 alnum/CJK chars), or fix the lint finding.',
       }
     }
     const rulesPart = rest.slice(0, sepIdx).trim()
-    const reasonPart = rest.slice(sepIdx + 2).replace(/\*/g, '').replace(/\s+/g, '')
-    if (!rulesPart || reasonPart.length < 4) {
+    const reasonPart = rest.slice(sepIdx + 2)
+    if (!rulesPart || !isMeaningfulReason(reasonPart)) {
       return {
         detail: `Incomplete lint disable comment: ${commentText.trim().slice(0, 100)}`,
-        fix: 'List the specific rule and append "-- <reason>" (>= 4 non-space chars), or fix the lint finding.',
+        fix: 'List the specific rule and append "-- <reason>" (>= 4 alnum/CJK chars), or fix the lint finding.',
       }
     }
   }
@@ -651,12 +655,11 @@ function checkCLikeSuppressionComment(commentText) {
     }
   }
 
-  for (const tsDirMatch of commentText.matchAll(/(?:^|\/\/|\/\*|\*)\s*(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?:\*\/|$)/g)) {
-    const reason = tsDirMatch[2].replace(/^[\s:/-]+/, '').replace(/\*/g, '').replace(/\s+/g, '')
-    if (reason.length < 4 || !/[A-Za-z0-9\u4e00-\u9fff]/.test(reason)) {
+  for (const tsDirMatch of commentText.matchAll(/(?:^|\/\/|\/\*|\*)\s*(@ts-(?:ignore|expect-error))\b([\s\S]*?)(?=\/\/\s*@ts-|\*\/|$)/g)) {
+    if (!isMeaningfulReason(tsDirMatch[2])) {
       return {
         detail: `Unreasoned ${tsDirMatch[1]} comment`,
-        fix: `Explain why ${tsDirMatch[1]} is required (>= 4 non-space chars), or fix the type error.`,
+        fix: `Explain why ${tsDirMatch[1]} is required (>= 4 alnum/CJK chars), or fix the type error.`,
       }
     }
   }
@@ -665,8 +668,7 @@ function checkCLikeSuppressionComment(commentText) {
 }
 
 function checkPythonSuppressionComment(commentText) {
-  const noqaMatch = commentText.match(/#\s*noqa\b(.*)$/)
-  if (noqaMatch) {
+  for (const noqaMatch of commentText.matchAll(/#\s*noqa\b([^#]*)/g)) {
     const rest = noqaMatch[1].trim()
     if (!/^:\s*[A-Za-z]+\d*(?:\s*,\s*[A-Za-z]+\d*)*/.test(rest)) {
       return {
@@ -676,15 +678,14 @@ function checkPythonSuppressionComment(commentText) {
     }
   }
 
-  const typeIgnoreMatch = commentText.match(/#\s*type:\s*ignore\b(.*)$/)
-  if (typeIgnoreMatch) {
+  for (const typeIgnoreMatch of commentText.matchAll(/#\s*type:\s*ignore\b(.*)$/g)) {
     const rest = typeIgnoreMatch[1].trim()
     const hasBracketCode = /^\[\s*(?=[A-Za-z0-9_])[A-Za-z0-9_.,\s-]*\]/.test(rest)
-    const hasReason = /(?:--|#|—)\s*\S/.test(rest) && rest.replace(/^.*?(?:--|#|—)/, '').replace(/\s+/g, '').length >= 4
+    const hasReason = /(?:--|#|—)\s*\S/.test(rest) && isMeaningfulReason(rest.replace(/^.*?(?:--|#|—)/, ''))
     if (!hasBracketCode && !hasReason) {
       return {
         detail: `Unreasoned type: ignore directive: ${commentText.trim().slice(0, 100)}`,
-        fix: 'Specify an error code (e.g., # type: ignore[arg-type]) or a reason (>= 4 non-space chars).',
+        fix: 'Specify an error code (e.g., # type: ignore[arg-type]) or a meaningful reason (>= 4 alnum/CJK chars).',
       }
     }
   }

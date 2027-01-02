@@ -340,6 +340,17 @@ test('lexer, multi-line signatures, whitespace skips, and hunk parsing handle ed
     ]).length,
     1,
   )
+  // Punctuation-only reasons and trailing unreasoned duplicates fail
+  for (const [file, text] of [
+    ['web/src/a.ts', `/* ${ESLINT_DISABLE} no-console -- //// */`],
+    ['web/src/a.ts', `// ${TS_IGNORE} a///`],
+    ['web/src/a.ts', `// ${TS_IGNORE} valid reason // ${TS_IGNORE}`],
+    ['pkg/a.go', `x() ${NOLINT}:errcheck // ////`],
+    ['services/x/a.py', `x = 1  ${PY_TYPE_IGNORE}  # ////`],
+    ['services/x/a.py', `x = 1  ${PY_NOQA}: E402  ${PY_NOQA}`],
+  ]) {
+    assert.equal(findUnreasonedSuppressionsInDiff([{ file, line: 1, text }]).length, 1, text)
+  }
 
   // Whitespace-only skip reasons fail
   assert.equal(

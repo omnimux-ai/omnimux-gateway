@@ -412,6 +412,14 @@ try {
     ['isolated worktree: env --argv0 foo git commit --no-verify is refused', () => bash('env --argv0 foo git commit --no-verify -m x', isoWt), 'deny'],
     ['isolated worktree: env -a foo git commit --no-verify is refused', () => bash('env -a foo git commit --no-verify -m x', isoWt), 'deny'],
     ['isolated worktree: env -C primary git commit is refused', () => bash(`env -C ${isoPrimary} git commit -m x`, isoWt), 'deny'],
+    ['isolated worktree: env -C primary bash -c git commit is refused', () => bash(`env -C ${isoPrimary} bash -c "git commit -m x"`, isoWt), 'deny'],
+    ['isolated worktree: env -C primary sh -c git commit is refused', () => bash(`env -C ${isoPrimary} sh -c "git commit -m x"`, isoWt), 'deny'],
+    ['isolated worktree: env -S "-i git commit --no-verify" is refused', () => bash('env -S "-i git commit --no-verify -m x"', isoWt), 'deny'],
+    ['isolated worktree: env -S "-u FOO git commit --no-verify" is refused', () => bash('env -S "-u FOO git commit --no-verify -m x"', isoWt), 'deny'],
+    ['isolated worktree: env -S "-C primary git commit" is refused', () => bash(`env -S "-C ${isoPrimary} git commit -m x"`, isoWt), 'deny'],
+    ['isolated worktree: env -S "-i" -C primary git commit is refused', () => bash(`env -S "-i" -C ${isoPrimary} git commit -m x`, isoWt), 'deny'],
+    ['isolated worktree: env -S "-S git commit --no-verify" is refused', () => bash('env -S "-S \\"git commit --no-verify -m x\\""', isoWt), 'deny'],
+    ['isolated worktree: env -S "-i echo ok" stays allowed', () => bash('env -S "-i echo ok"', isoWt), 'allow'],
     [
       'isolated worktree: 8-level nested env -S fails closed',
       () => {
