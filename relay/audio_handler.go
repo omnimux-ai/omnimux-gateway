@@ -36,20 +36,20 @@ func AudioHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		return types.NewError(err, types.ErrorCodeChannelModelMappedError, types.ErrOptionWithSkipRetry())
 	}
 
-	// fork: 平台训练出的音色只允许其所有者使用（见 model.CheckVoiceCloneAccess）。
+	// fork: 平台训练/复刻/设计的音色只允许其所有者使用（见 model.CheckVoiceCloneAccess）。
 	// 授权判定属于处理器职责，放在这里而不是渠道适配器内，避免纯请求转换函数依赖数据库。
-	//
-	// 只对平台命名空间内的音色发起归属查询：官方预置音色（TTS 3.0 68 款）以及任何外部
-	// 音色代号都不带该前缀，因此既有配音流量不增加任何数据库开销。平台音色代号
-	// 由训练适配器强制落在该命名空间内，不会绕过本校验。
-	trimmedVoice := strings.TrimSpace(request.Voice)
-	if strings.HasPrefix(strings.ToLower(trimmedVoice), taskvolcvoice.VoiceNamespacePrefix) {
-		allowed, ownErr := model.CheckVoiceCloneAccess(info.UserId, trimmedVoice)
+	// 同时覆盖顶层 voice 以及 MiniMax 扩展 metadata.voice_setting.voice_id 与
+	// metadata.timbre_weights[].voice_id，防止经由扩展字段或混音列表越权使用他人音色。
+	for _, voiceID := range collectAudioVoiceIDs(request) {
+		if !strings.HasPrefix(strings.ToLower(voiceID), taskvolcvoice.VoiceNamespacePrefix) {
+			continue
+		}
+		allowed, ownErr := model.CheckVoiceCloneAccess(info.UserId, voiceID)
 		if ownErr != nil {
 			return types.NewError(fmt.Errorf("voice ownership check failed: %w", ownErr), types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 		}
 		if !allowed {
-			return types.NewError(fmt.Errorf("voice %q belongs to another user", trimmedVoice), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+			return types.NewError(fmt.Errorf("voice %q belongs to another user", voiceID), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 		}
 	}
 
@@ -98,4 +98,36 @@ func AudioHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	}
 
 	return nil
+}
+
+func collectAudioVoiceIDs(req *dto.AudioRequest) []string {
+	if req == nil {
+		return nil
+	}
+	var ids []string
+	add := func(raw string) {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			ids = append(ids, trimmed)
+		}
+	}
+	add(req.Voice)
+	if len(req.Metadata) > 0 {
+		var meta struct {
+			VoiceSetting *struct {
+				VoiceID string `json:"voice_id"`
+			} `json:"voice_setting"`
+			TimbreWeights []struct {
+				VoiceID string `json:"voice_id"`
+			} `json:"timbre_weights"`
+		}
+		if common.Unmarshal(req.Metadata, &meta) == nil {
+			if meta.VoiceSetting != nil {
+				add(meta.VoiceSetting.VoiceID)
+			}
+			for _, w := range meta.TimbreWeights {
+				add(w.VoiceID)
+			}
+		}
+	}
+	return ids
 }

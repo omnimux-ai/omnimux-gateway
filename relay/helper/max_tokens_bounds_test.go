@@ -176,3 +176,44 @@ func TestVolcengineTTS3AudioValidationAndTokenCount(t *testing.T) {
 		assert.Equal(t, 19, tokens)
 	})
 }
+
+func TestMiniMaxAudioValidationAndTokenCount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	newSpeechCtx := func(body string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/speech", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		return c
+	}
+
+	t.Run("rejects >10000 billable chars and out-of-range TTS parameters", func(t *testing.T) {
+		for _, body := range []string{
+			`{"model":"minimax-speech-2.8-hd","input":"` + strings.Repeat("汉", 5001) + `"}`,
+			`{"model":"minimax-speech-2.8-hd","input":"hi","speed":2.5}`,
+			`{"model":"minimax-speech-2.8-hd","input":"hi","volume":0}`,
+			`{"model":"minimax-speech-2.8-hd","input":"hi","pitch":13}`,
+			`{"model":"minimax-speech-2.8-hd","input":"hi","metadata":{"voice_modify":{"timbre":101}}}`,
+			`{"model":"minimax-speech-2.8-hd","input":"hi","metadata":{"timbre_weights":[{"voice_id":"v1","weight":0}]}}`,
+			`{"model":"minimax-speech-2.8-hd","input":"hi","metadata":{"output_format":"mp3"}}`,
+		} {
+			_, err := GetAndValidAudioRequest(newSpeechCtx(body), relayconstant.RelayModeAudioSpeech)
+			require.Error(t, err, body)
+		}
+	})
+
+	t.Run("counts Han=2 other=1 in CountRequestToken for MiniMax TTS", func(t *testing.T) {
+		c := newSpeechCtx(`{"model":"minimax-speech-2.8-hd","input":"你好AB"}`)
+		req, err := GetAndValidAudioRequest(c, relayconstant.RelayModeAudioSpeech)
+		require.NoError(t, err)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, "minimax-speech-2.8-hd")
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "minimax-speech-2.8-hd",
+			RelayMode:       relayconstant.RelayModeAudioSpeech,
+			Request:         req,
+		}
+		tokens, err := service.CountRequestToken(c, req.GetTokenCountMeta(), info)
+		require.NoError(t, err)
+		assert.Equal(t, 6, tokens)
+	})
+}

@@ -65,6 +65,10 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 		return 0, nil
 	}
 	if info.RelayMode == constant2.RelayModeAudioTranscription || info.RelayMode == constant2.RelayModeAudioTranslation {
+		reqModel := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
+		if reqModel == "" && info != nil {
+			reqModel = info.OriginModelName
+		}
 		if strings.HasPrefix(c.Request.Header.Get("Content-Type"), "multipart/") {
 			multiForm, err := common.ParseMultipartFormReusable(c)
 			if err == nil {
@@ -87,6 +91,9 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 					if duration < 0 {
 						duration = 0
 					}
+					if dto.IsMiniMaxASRModel(reqModel) && duration > dto.MiniMaxASRMaxDurationSeconds {
+						return 0, asMediaInputError(fmt.Errorf("audio duration %.2fs exceeds MiniMax ASR maximum %ds", duration, dto.MiniMaxASRMaxDurationSeconds))
+					}
 					// 一分钟 1000 token，与 $price / minute 对齐。
 					totalAudioToken += common.QuotaRound(math.Ceil(duration) / 60.0 * 1000)
 				}
@@ -105,7 +112,7 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 	}
 	tkm := 0
 
-	if info != nil && info.RelayMode == constant2.RelayModeAudioSpeech && dto.IsVolcengineTTS3Model(model) {
+	if info != nil && info.RelayMode == constant2.RelayModeAudioSpeech && (dto.IsVolcengineTTS3Model(model) || dto.IsMiniMaxTTSModel(model)) {
 		billableText := meta.CombineText
 		if billableText == "" {
 			if audioReq, ok := info.Request.(*dto.AudioRequest); ok && audioReq != nil {
@@ -127,6 +134,9 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 					}
 				}
 			}
+		}
+		if dto.IsMiniMaxTTSModel(model) {
+			return dto.CountMiniMaxTTSBillableChars(billableText), nil
 		}
 		return dto.CountVolcengineTTS3BillableChars(billableText), nil
 	}

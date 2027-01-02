@@ -3,6 +3,7 @@ package relay
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
@@ -44,6 +45,7 @@ import (
 	taskgoeasy "github.com/QuantumNous/new-api/relay/channel/task/goeasy"
 	taskgxgenai "github.com/QuantumNous/new-api/relay/channel/task/gxgenai"
 	jspluginadaptor "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
+	taskminimaxspeech "github.com/QuantumNous/new-api/relay/channel/task/minimaxspeech"
 	tasksora "github.com/QuantumNous/new-api/relay/channel/task/sora"
 	taskvolcvoice "github.com/QuantumNous/new-api/relay/channel/task/volcvoice"
 	"github.com/QuantumNous/new-api/relay/channel/tencent"
@@ -207,6 +209,9 @@ func getForkTaskAdaptor(platform constant.TaskPlatform) channel.TaskAdaptor {
 	if platform == constant.TaskPlatformVoiceClone {
 		return &taskvolcvoice.TaskAdaptor{}
 	}
+	if platform == constant.TaskPlatformMiniMaxSpeech {
+		return &taskminimaxspeech.TaskAdaptor{}
+	}
 	if channelType, err := strconv.ParseInt(string(platform), 10, 64); err == nil {
 		switch int(channelType) {
 		case constant.ChannelTypeGxgenAI:
@@ -261,6 +266,17 @@ func getTaskAdaptorForRequest(c *gin.Context, platform constant.TaskPlatform) (c
 		// 出厂插件任务互不干扰。
 		if originModel == taskvolcvoice.PublicModelVoiceClone {
 			return constant.TaskPlatformVoiceClone, &taskvolcvoice.TaskAdaptor{}
+		}
+		if c.Request != nil && c.Request.URL != nil {
+			path := c.Request.URL.Path
+			if strings.HasPrefix(path, "/v1/audio/speech/async") ||
+				strings.HasPrefix(path, "/v1/audio/voices/clone") ||
+				strings.HasPrefix(path, "/v1/audio/voices/design") {
+				return constant.TaskPlatformMiniMaxSpeech, &taskminimaxspeech.TaskAdaptor{}
+			}
+		}
+		if originModel == taskminimaxspeech.PublicModelVoiceClone || originModel == taskminimaxspeech.PublicModelVoiceDesign {
+			return constant.TaskPlatformMiniMaxSpeech, &taskminimaxspeech.TaskAdaptor{}
 		}
 		if value, exists := c.Get(pluginruntime.ContextKeyPinnedPlugin); exists {
 			if pinned, ok := value.(pluginruntime.PinnedPlugin); ok && pinned.Plugin != nil {

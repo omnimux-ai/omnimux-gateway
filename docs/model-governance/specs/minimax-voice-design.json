@@ -1,0 +1,85 @@
+{
+  "model_id": "minimax-voice-design",
+  "display_name": "MiniMax Voice Design",
+  "family": "audio",
+  "vendor": "MiniMax",
+  "vendor_model_id": "voice_design",
+  "capability": "文生音色设计（根据文本描述生成自定义音色 ID 与试听音频）",
+  "operations": [
+    "voice_design"
+  ],
+  "status": "documented",
+  "checked_at": "2027-01-02",
+  "endpoints": [
+    {
+      "name": "audio_voices_design",
+      "method": "POST",
+      "path": "/v1/audio/voices/design"
+    },
+    {
+      "name": "audio_voices_list",
+      "method": "GET",
+      "path": "/v1/audio/voices"
+    },
+    {
+      "name": "audio_voices_delete",
+      "method": "DELETE",
+      "path": "/v1/audio/voices/{voice_id}"
+    }
+  ],
+  "sources": [
+    {
+      "claim": "音色设计支持输入 prompt 描述与 preview_text 试听文本，试听文本最大长度 500 字符（prompt_max_chars = 500）",
+      "url": "https://platform.minimax.cn/docs/api-reference/voice-design-design",
+      "quote": "试听音频的合成将收取 2.00\n            元/万字符的费用，详见[产品定价](/pricing/overview#models/speech)。\n          maxLength: 500",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "官方按量付费价格：音色设计 $3 / voice，试听文本 $30 / M characters",
+      "url": "https://platform.minimax.io/docs/pricing/overview",
+      "quote": "| **Voice Design** | \\$3 / voice | \\$30 / M characters |",
+      "retrieved_at": "2027-01-02"
+    }
+  ],
+  "audio_kind": "voice-clone",
+  "input_formats": [
+    "text"
+  ],
+  "max_input_bytes": null,
+  "max_input_seconds": null,
+  "output_formats": [
+    "json"
+  ],
+  "voices": null,
+  "languages": null,
+  "prompt_max_chars": 500,
+  "parameters": [
+    {
+      "name": "aigc_watermark",
+      "type": "boolean",
+      "default": false,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "是否在试听音频末尾添加音频节奏标识"
+      }
+    }
+  ],
+  "unknowns": [
+    "本模型为纯文本描述生成音色，不直接接受音频文件输入，故 max_input_bytes 与 max_input_seconds 记 null",
+    "官方未单独公布 prompt 描述字符上限与语种枚举，voices 与 languages 记 null"
+  ],
+  "notes": "MiniMax 音色设计能力，根据文本描述生成专属音色 ID 与试听音频；网关自动分配 omnimux_mm_vd_ 命名空间并写入归属表实现多租户隔离，创建时一次性收齐音色费与试听字符费。",
+  "billing": {
+    "unit": "per_voice",
+    "unit_label": {
+      "zh": "每个设计音色",
+      "en": "per designed voice"
+    },
+    "pricing_basis": "upfront_voice_plus_preview_chars",
+    "unit_price_usd": 3,
+    "notes": {
+      "zh": "官方按量付费价：音色设计 $3.00/音色（国内站 ¥9.90/音色），试听文本另按 $30/百万字符（国内站 ¥2.00/万字符）计费。网关在创建音色时一次性收齐。",
+      "en": "Official pay-as-you-go pricing: $3.00 per designed voice (CN ¥9.90/voice); preview text is billed at $30 per 1M chars (CN ¥2.00/10k chars). Charged upfront at creation time on the gateway."
+    }
+  }
+}

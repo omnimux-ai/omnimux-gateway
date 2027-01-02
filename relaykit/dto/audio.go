@@ -13,6 +13,13 @@ const (
 	// VolcengineTTS3MaxBillableChars is the official per-request billable
 	// character limit for Doubao TTS 3.0 (Han characters count as 2, others 1).
 	VolcengineTTS3MaxBillableChars = 10000
+
+	// MiniMax speech official limits (Han characters count as 2, others 1).
+	MiniMaxTTSSyncMaxBillableChars     = 10000
+	MiniMaxTTSAsyncMaxBillableChars    = 100000
+	MiniMaxTTSAsyncZipMaxBillableChars = 1000000
+	MiniMaxASRMaxDurationSeconds       = 500
+	MiniMaxASRMaxFileBytes             = 50 << 20
 )
 
 type AudioRequest struct {
@@ -23,6 +30,8 @@ type AudioRequest struct {
 	ResponseFormat string          `json:"response_format,omitempty" form:"response_format"`
 	Speed          *float64        `json:"speed,omitempty" form:"speed"`
 	StreamFormat   string          `json:"stream_format,omitempty" form:"stream_format"`
+	Stream         *bool           `json:"stream,omitempty" form:"stream"`
+	TimestampLevel string          `json:"timestamp_level,omitempty" form:"timestamp_level"`
 	Metadata       json.RawMessage `json:"metadata,omitempty"`
 
 	// ASR / URL-first 扩展入参
@@ -75,10 +84,24 @@ func IsVolcengineTTS3Model(modelName string) bool {
 		strings.HasPrefix(lower, "doubao-seed-tts-3")
 }
 
-// CountVolcengineTTS3BillableChars counts billable characters according to
-// Volcengine Doubao TTS 3.0 rules: Han ideographs (including Japanese kanji)
-// count as 2 characters; all other runes count as 1.
-func CountVolcengineTTS3BillableChars(text string) int {
+// IsMiniMaxTTSModel reports whether modelName identifies a MiniMax Speech TTS model.
+func IsMiniMaxTTSModel(modelName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelName))
+	lower = strings.TrimPrefix(lower, "minimax-")
+	return strings.HasPrefix(lower, "speech-2.8-") ||
+		strings.HasPrefix(lower, "speech-2.6-") ||
+		strings.HasPrefix(lower, "speech-2.5-") ||
+		strings.HasPrefix(lower, "speech-02-") ||
+		strings.HasPrefix(lower, "speech-01-")
+}
+
+// IsMiniMaxASRModel reports whether modelName identifies a MiniMax ASR model.
+func IsMiniMaxASRModel(modelName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelName))
+	return lower == "minimax-asr-1.0" || lower == "asr-1.0"
+}
+
+func countHanDoubleBillableChars(text string) int {
 	total := 0
 	for _, r := range text {
 		if unicode.Is(unicode.Han, r) {
@@ -88,6 +111,19 @@ func CountVolcengineTTS3BillableChars(text string) int {
 		}
 	}
 	return total
+}
+
+// CountVolcengineTTS3BillableChars counts billable characters according to
+// Volcengine Doubao TTS 3.0 rules: Han ideographs (including Japanese kanji)
+// count as 2 characters; all other runes count as 1.
+func CountVolcengineTTS3BillableChars(text string) int {
+	return countHanDoubleBillableChars(text)
+}
+
+// CountMiniMaxTTSBillableChars counts billable characters according to
+// MiniMax Speech rules: Han ideographs count as 2 characters; all other runes count as 1.
+func CountMiniMaxTTSBillableChars(text string) int {
+	return countHanDoubleBillableChars(text)
 }
 
 func (r *AudioRequest) GetURL() string {
@@ -113,7 +149,13 @@ func (r *AudioRequest) GetTokenCountMeta() *types.TokenCountMeta {
 }
 
 func (r *AudioRequest) IsStream(c *http.Request) bool {
-	return r.StreamFormat == "sse"
+	if r.StreamFormat == "sse" {
+		return true
+	}
+	if r.Stream != nil && *r.Stream {
+		return true
+	}
+	return false
 }
 
 func (r *AudioRequest) SetModelName(modelName string) {

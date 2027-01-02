@@ -500,6 +500,61 @@ var nativeTaskUsageSpecs = func() map[string]NativeTaskUsageSpec {
 	register(perUnitSpec("Image generation unit price", "图片生成单价"), "midjourney")
 	register(perUnitSpec("Video generation unit price", "视频生成单价"), "grok-imagine-video-1-5")
 	register(perUnitSpec("Voice clone unit price", "音色克隆单价"), "volc-voice-clone")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"units": {
+				Type: "number",
+				Unit: "count",
+				UnitLabel: jsplugin.LocalizedText{
+					"en": "voice",
+					"zh": "个",
+				},
+				Description: jsplugin.LocalizedText{
+					"en": "Voice clone unit price",
+					"zh": "音色复刻单价",
+				},
+			},
+			"characters": {
+				Type: "number",
+				Unit: "token",
+				Description: jsplugin.LocalizedText{
+					"en": "Preview speech unit price",
+					"zh": "试听语音合成单价",
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Voice only", Facts: map[string]any{"units": 1, "characters": 0}},
+			{Label: "Voice with 100-char preview", Facts: map[string]any{"units": 1, "characters": 100}},
+		},
+	}, "minimax-voice-clone")
+	register(NativeTaskUsageSpec{
+		Schema: map[string]jsplugin.UsageFieldSchema{
+			"units": {
+				Type: "number",
+				Unit: "count",
+				UnitLabel: jsplugin.LocalizedText{
+					"en": "voice",
+					"zh": "个",
+				},
+				Description: jsplugin.LocalizedText{
+					"en": "Voice design unit price",
+					"zh": "音色设计单价",
+				},
+			},
+			"characters": {
+				Type: "number",
+				Unit: "token",
+				Description: jsplugin.LocalizedText{
+					"en": "Preview speech unit price",
+					"zh": "试听语音合成单价",
+				},
+			},
+		},
+		Examples: []jsplugin.UsageExample{
+			{Label: "Voice with 100-char preview", Facts: map[string]any{"units": 1, "characters": 100}},
+		},
+	}, "minimax-voice-design")
 
 	// Stage-settled credit tasks.
 	register(stageSettledCreditSpec(),

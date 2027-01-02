@@ -320,6 +320,40 @@ func CheckVoiceCloneAccess(userID int, speakerID string) (allowed bool, err erro
 	return true, nil
 }
 
+// MarkVoiceCloneDeleted marks an active owned voice record as deleted so
+// future synthesis requests fail closed while preventing ownership reuse.
+func MarkVoiceCloneDeleted(userID int, speakerID string) error {
+	if DB == nil || userID <= 0 {
+		return errors.New("invalid voice clone delete request")
+	}
+	code := strings.TrimSpace(speakerID)
+	if code == "" {
+		return errors.New("voice speaker_id is required")
+	}
+	return DB.Model(&VoiceClone{}).
+		Where("speaker_id = ? AND user_id = ? AND status = ?", code, userID, "active").
+		Updates(map[string]any{
+			"status":     "deleted",
+			"updated_at": common.GetTimestamp(),
+		}).Error
+}
+
+// ListActiveVoiceClonesByUser returns all active voice records owned by userID,
+// newest first.
+func ListActiveVoiceClonesByUser(userID int) ([]VoiceClone, error) {
+	if DB == nil || userID <= 0 {
+		return nil, nil
+	}
+	var rows []VoiceClone
+	err := DB.Where("user_id = ? AND status = ?", userID, "active").
+		Order("created_at DESC, id DESC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // GetVoiceCloneTasksByUser lists a user's successfully trained voices, newest
 // first, so a caller can render the user's own voice library.
 func GetVoiceCloneTasksByUser(userID int) ([]*Task, error) {

@@ -1,0 +1,112 @@
+{
+  "model_id": "minimax-voice-clone",
+  "display_name": "MiniMax Voice Clone",
+  "family": "audio",
+  "vendor": "MiniMax",
+  "vendor_model_id": "voice_clone",
+  "capability": "音色快速复刻（上传 10 秒到 5 分钟音频生成专属音色 ID，支持可选 8 秒示例音频与试听合成）",
+  "operations": [
+    "voice_clone"
+  ],
+  "status": "documented",
+  "checked_at": "2027-01-02",
+  "endpoints": [
+    {
+      "name": "audio_voices_clone",
+      "method": "POST",
+      "path": "/v1/audio/voices/clone"
+    },
+    {
+      "name": "audio_voices_list",
+      "method": "GET",
+      "path": "/v1/audio/voices"
+    },
+    {
+      "name": "audio_voices_delete",
+      "method": "DELETE",
+      "path": "/v1/audio/voices/{voice_id}"
+    }
+  ],
+  "sources": [
+    {
+      "claim": "待复刻音频格式为 mp3/m4a/wav，时长 10 秒至 5 分钟（300 秒，max_input_seconds = 300），大小不超过 20 MB（20971520 字节，max_input_bytes = 20971520）",
+      "url": "https://platform.minimax.cn/docs/guides/speech-voice-clone",
+      "quote": "上传的音频文件格式需为：mp3、m4a、wav 格式； 上传的音频文件的时长最少应不低于 10 秒，最长应不超过 5 分钟； 上传的音频文件大小需不超过 20mb。",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "试听文本限制 1000 字符以内（prompt_max_chars = 1000）",
+      "url": "https://platform.minimax.cn/docs/api-reference/voice-cloning-clone",
+      "quote": "复刻试听参数，限制 1000 字符以内。",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "官方按量付费价格：快速复刻 $1.5 / voice，可选试听按所选合成模型单价计费",
+      "url": "https://platform.minimax.io/docs/pricing/overview",
+      "quote": "| **Voice Cloning** | \\$1.5 / voice | Selected model's rate |",
+      "retrieved_at": "2027-01-02"
+    }
+  ],
+  "audio_kind": "voice-clone",
+  "input_formats": [
+    "mp3",
+    "m4a",
+    "wav"
+  ],
+  "max_input_bytes": 20971520,
+  "max_input_seconds": 300,
+  "output_formats": [
+    "json"
+  ],
+  "voices": null,
+  "languages": null,
+  "prompt_max_chars": 1000,
+  "parameters": [
+    {
+      "name": "accuracy",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.7,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "配合 text_validation 使用的 ASR 相似度阈值 [0, 1]"
+      }
+    },
+    {
+      "name": "need_noise_reduction",
+      "type": "boolean",
+      "default": false,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "是否开启降噪"
+      }
+    },
+    {
+      "name": "need_volume_normalization",
+      "type": "boolean",
+      "default": false,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "是否开启音量归一化"
+      }
+    }
+  ],
+  "unknowns": [
+    "复刻模型本身不限定音色数量上限（voices 记 null），语言覆盖随所选试听与合成模型而定"
+  ],
+  "notes": "MiniMax 音色快速复刻能力，网关支持直接上传音频文件或 JSON base64 一步完成上传与复刻；自动添加 omnimux_mm_vc_ 命名空间并写入归属表实现多租户隔离，创建时一次性收齐音色费及可选试听字符费。",
+  "billing": {
+    "unit": "per_voice",
+    "unit_label": {
+      "zh": "每个复刻音色",
+      "en": "per cloned voice"
+    },
+    "pricing_basis": "upfront_voice_plus_preview_chars",
+    "unit_price_usd": 1.5,
+    "notes": {
+      "zh": "官方按量付费价：快速复刻 $1.50/音色（国内站 ¥9.90/音色），试听文本另按所选语音合成模型字符单价计费。网关在创建音色时一次性收齐。",
+      "en": "Official pay-as-you-go pricing: $1.50 per cloned voice (CN ¥9.90/voice); optional preview text is billed at the selected TTS model rate. Charged upfront at creation time on the gateway."
+    }
+  }
+}

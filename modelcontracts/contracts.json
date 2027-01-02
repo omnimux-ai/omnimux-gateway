@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "6edfeb558e18be84",
+  "version": "363021003fd7c411",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -10715,6 +10715,154 @@
         }
       }
     },
+    "minimax-asr-1.0": {
+      "model_id": "minimax-asr-1.0",
+      "display_name": "MiniMax ASR 1.0",
+      "schemaVersion": "2.0",
+      "contractVersion": "36af311f0daa3875",
+      "execution_status": "live",
+      "family": "audio",
+      "brand_id": "minimax",
+      "brand_name": "MiniMax",
+      "status": "documented",
+      "operation_ids": [
+        "speech_to_text"
+      ],
+      "operations": [
+        {
+          "id": "speech_to_text",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "audio",
+              "type": "audio",
+              "required": true,
+              "allowedMimes": [
+                "wav",
+                "aiff",
+                "flac",
+                "m4a",
+                "mp3",
+                "aac",
+                "opus",
+                "ogg"
+              ],
+              "maxSizeMb": 50,
+              "maxDurationSec": 500
+            }
+          ],
+          "parameters": [
+            {
+              "name": "response_format",
+              "type": "enum",
+              "enum": [
+                "json",
+                "verbose_json",
+                "srt",
+                "vtt"
+              ],
+              "default": "json",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "MiniMax /v1/speech_to_text 官方支持 json、verbose_json、srt、vtt"
+              }
+            },
+            {
+              "name": "timestamp_level",
+              "type": "enum",
+              "enum": [
+                "sentence",
+                "word"
+              ],
+              "default": "sentence",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "verbose_json/srt/vtt 下支持句段与字/词级时间戳"
+              }
+            },
+            {
+              "name": "stream",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "stream=true 仅支持 response_format=json"
+              }
+            }
+          ],
+          "output": {
+            "type": "text",
+            "formats": [
+              "json",
+              "verbose_json",
+              "srt",
+              "vtt"
+            ]
+          }
+        }
+      ],
+      "audio_kind": "asr",
+      "input_formats": [
+        "wav",
+        "aiff",
+        "flac",
+        "m4a",
+        "mp3",
+        "aac",
+        "opus",
+        "ogg"
+      ],
+      "max_input_bytes": 52428800,
+      "max_input_seconds": 500,
+      "languages": [
+        "zh",
+        "yue",
+        "en",
+        "ja",
+        "ko",
+        "th",
+        "vi",
+        "id",
+        "ms",
+        "fil",
+        "ar",
+        "tr",
+        "fr",
+        "de",
+        "es",
+        "it",
+        "pt",
+        "pl",
+        "ru",
+        "uk"
+      ],
+      "endpoints": [
+        {
+          "name": "audio_transcriptions",
+          "method": "POST",
+          "path": "/v1/audio/transcriptions"
+        }
+      ],
+      "output_formats": [
+        "json",
+        "verbose_json",
+        "srt",
+        "vtt"
+      ],
+      "billing": {
+        "unit": "per_token",
+        "unit_label": {
+          "en": "per 1M audio tokens",
+          "zh": "每百万音频词元"
+        },
+        "unit_price_usd": 6.333333,
+        "pricing_basis": "duration_tokens",
+        "notes": {
+          "en": "Official pay-as-you-go pricing: $0.38/hour for asr-1.0 (CN ¥2.50/hour), converted at 1,000 audio tokens per minute. Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方按量付费价：asr-1.0 为 $0.38/小时（国内站 ¥2.50/小时）。网关按每分钟 1000 音频词元换算，实际结算遵循计费表达式与分组倍率配置。"
+        }
+      }
+    },
     "minimax-h3": {
       "model_id": "minimax-h3",
       "display_name": "MiniMax H3",
@@ -11900,6 +12048,762 @@
         "notes": {
           "en": "Official standard paid pricing: USD 0.80 per 1M input tokens, USD 3.10 per 1M output tokens, and USD 0.05 per 1M prompt cache reads. Effective charges follow gateway billing expressions and group multipliers.",
           "zh": "官方标准付费价：输入 $0.80 / 1M、输出 $3.10 / 1M、缓存读取 $0.05 / 1M。实际结算遵循网关计费表达式与分组倍率配置。"
+        }
+      }
+    },
+    "minimax-speech-2.8-hd": {
+      "model_id": "minimax-speech-2.8-hd",
+      "display_name": "MiniMax Speech 2.8 HD",
+      "schemaVersion": "2.0",
+      "contractVersion": "eba5058b903481dc",
+      "execution_status": "live",
+      "family": "audio",
+      "brand_id": "minimax",
+      "brand_name": "MiniMax",
+      "status": "documented",
+      "operation_ids": [
+        "text_to_speech",
+        "emotion_control"
+      ],
+      "operations": [
+        {
+          "id": "text_to_speech",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "speed",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.speed 官方取值范围 [0.5, 2]"
+              }
+            },
+            {
+              "name": "vol",
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 10,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+              }
+            },
+            {
+              "name": "pitch",
+              "type": "integer",
+              "minimum": -12,
+              "maximum": 12,
+              "default": 0,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.pitch 官方取值范围 [-12, 12]"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp3",
+                "pcm",
+                "flac",
+                "wav",
+                "pcmu_raw",
+                "pcmu_wav",
+                "opus"
+              ],
+              "default": "mp3",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "audio_setting.format 官方枚举值"
+              }
+            },
+            {
+              "name": "stream",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "同步 HTTP 接口支持 stream=true SSE 流式输出"
+              }
+            }
+          ],
+          "output": {
+            "type": "audio",
+            "formats": [
+              "mp3",
+              "pcm",
+              "flac",
+              "wav",
+              "pcmu_raw",
+              "pcmu_wav",
+              "opus"
+            ]
+          }
+        },
+        {
+          "id": "emotion_control",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "speed",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.speed 官方取值范围 [0.5, 2]"
+              }
+            },
+            {
+              "name": "vol",
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 10,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+              }
+            },
+            {
+              "name": "pitch",
+              "type": "integer",
+              "minimum": -12,
+              "maximum": 12,
+              "default": 0,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.pitch 官方取值范围 [-12, 12]"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp3",
+                "pcm",
+                "flac",
+                "wav",
+                "pcmu_raw",
+                "pcmu_wav",
+                "opus"
+              ],
+              "default": "mp3",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "audio_setting.format 官方枚举值"
+              }
+            },
+            {
+              "name": "stream",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "同步 HTTP 接口支持 stream=true SSE 流式输出"
+              }
+            }
+          ],
+          "output": {
+            "type": "audio",
+            "formats": [
+              "mp3",
+              "pcm",
+              "flac",
+              "wav",
+              "pcmu_raw",
+              "pcmu_wav",
+              "opus"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "max_input_bytes",
+        "max_input_seconds"
+      ],
+      "audio_kind": "tts",
+      "input_formats": [
+        "text"
+      ],
+      "languages": [
+        "zh",
+        "yue",
+        "en",
+        "es",
+        "fr",
+        "ru",
+        "de",
+        "pt",
+        "ar",
+        "it",
+        "ja",
+        "ko",
+        "id",
+        "vi",
+        "tr",
+        "nl",
+        "uk",
+        "th",
+        "pl",
+        "ro",
+        "el",
+        "cs",
+        "fi",
+        "hi",
+        "bg",
+        "da",
+        "he",
+        "ms",
+        "fa",
+        "sk",
+        "sv",
+        "hr",
+        "fil",
+        "hu",
+        "no",
+        "sl",
+        "ca",
+        "nn",
+        "ta",
+        "af"
+      ],
+      "endpoints": [
+        {
+          "name": "audio_speech",
+          "method": "POST",
+          "path": "/v1/audio/speech"
+        },
+        {
+          "name": "audio_speech_async",
+          "method": "POST",
+          "path": "/v1/audio/speech/async"
+        },
+        {
+          "name": "audio_speech_ws",
+          "method": "GET",
+          "path": "/v1/audio/speech/ws"
+        },
+        {
+          "name": "audio_speech_ws_bidi",
+          "method": "GET",
+          "path": "/v1/audio/speech/ws/bidi"
+        }
+      ],
+      "output_formats": [
+        "mp3",
+        "pcm",
+        "flac",
+        "wav",
+        "pcmu_raw",
+        "pcmu_wav",
+        "opus"
+      ],
+      "prompt_max_chars": 10000,
+      "billing": {
+        "unit": "per_million_chars",
+        "unit_label": {
+          "en": "per 1M billable chars",
+          "zh": "每百万计费字符"
+        },
+        "unit_price_usd": 100,
+        "pricing_basis": "input_chars",
+        "notes": {
+          "en": "Official pay-as-you-go pricing: $100 per 1M billable chars for speech-2.8-hd (CN ¥3.50/10k chars; 2 per Han character, 1 per other character). Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方按量付费价：speech-2.8-hd 为 $100/百万计费字符（国内站 ¥3.50/万字符，汉字计 2 字符，其余计 1 字符）。实际结算遵循计费表达式与分组倍率配置。"
+        }
+      }
+    },
+    "minimax-speech-2.8-turbo": {
+      "model_id": "minimax-speech-2.8-turbo",
+      "display_name": "MiniMax Speech 2.8 Turbo",
+      "schemaVersion": "2.0",
+      "contractVersion": "343a0f26a47127f8",
+      "execution_status": "live",
+      "family": "audio",
+      "brand_id": "minimax",
+      "brand_name": "MiniMax",
+      "status": "documented",
+      "operation_ids": [
+        "text_to_speech",
+        "emotion_control"
+      ],
+      "operations": [
+        {
+          "id": "text_to_speech",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "speed",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.speed 官方取值范围 [0.5, 2]"
+              }
+            },
+            {
+              "name": "vol",
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 10,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+              }
+            },
+            {
+              "name": "pitch",
+              "type": "integer",
+              "minimum": -12,
+              "maximum": 12,
+              "default": 0,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.pitch 官方取值范围 [-12, 12]"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp3",
+                "pcm",
+                "flac",
+                "wav",
+                "pcmu_raw",
+                "pcmu_wav",
+                "opus"
+              ],
+              "default": "mp3",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "audio_setting.format 官方枚举值"
+              }
+            },
+            {
+              "name": "stream",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "同步 HTTP 接口支持 stream=true SSE 流式输出"
+              }
+            }
+          ],
+          "output": {
+            "type": "audio",
+            "formats": [
+              "mp3",
+              "pcm",
+              "flac",
+              "wav",
+              "pcmu_raw",
+              "pcmu_wav",
+              "opus"
+            ]
+          }
+        },
+        {
+          "id": "emotion_control",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "speed",
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.speed 官方取值范围 [0.5, 2]"
+              }
+            },
+            {
+              "name": "vol",
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 10,
+              "default": 1,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.vol 官方取值范围 (0, 10]"
+              }
+            },
+            {
+              "name": "pitch",
+              "type": "integer",
+              "minimum": -12,
+              "maximum": 12,
+              "default": 0,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "voice_setting.pitch 官方取值范围 [-12, 12]"
+              }
+            },
+            {
+              "name": "output_format",
+              "type": "enum",
+              "enum": [
+                "mp3",
+                "pcm",
+                "flac",
+                "wav",
+                "pcmu_raw",
+                "pcmu_wav",
+                "opus"
+              ],
+              "default": "mp3",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "audio_setting.format 官方枚举值"
+              }
+            },
+            {
+              "name": "stream",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "同步 HTTP 接口支持 stream=true SSE 流式输出"
+              }
+            }
+          ],
+          "output": {
+            "type": "audio",
+            "formats": [
+              "mp3",
+              "pcm",
+              "flac",
+              "wav",
+              "pcmu_raw",
+              "pcmu_wav",
+              "opus"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "max_input_bytes",
+        "max_input_seconds"
+      ],
+      "audio_kind": "tts",
+      "input_formats": [
+        "text"
+      ],
+      "languages": [
+        "zh",
+        "yue",
+        "en",
+        "es",
+        "fr",
+        "ru",
+        "de",
+        "pt",
+        "ar",
+        "it",
+        "ja",
+        "ko",
+        "id",
+        "vi",
+        "tr",
+        "nl",
+        "uk",
+        "th",
+        "pl",
+        "ro",
+        "el",
+        "cs",
+        "fi",
+        "hi",
+        "bg",
+        "da",
+        "he",
+        "ms",
+        "fa",
+        "sk",
+        "sv",
+        "hr",
+        "fil",
+        "hu",
+        "no",
+        "sl",
+        "ca",
+        "nn",
+        "ta",
+        "af"
+      ],
+      "endpoints": [
+        {
+          "name": "audio_speech",
+          "method": "POST",
+          "path": "/v1/audio/speech"
+        },
+        {
+          "name": "audio_speech_async",
+          "method": "POST",
+          "path": "/v1/audio/speech/async"
+        },
+        {
+          "name": "audio_speech_ws",
+          "method": "GET",
+          "path": "/v1/audio/speech/ws"
+        },
+        {
+          "name": "audio_speech_ws_bidi",
+          "method": "GET",
+          "path": "/v1/audio/speech/ws/bidi"
+        }
+      ],
+      "output_formats": [
+        "mp3",
+        "pcm",
+        "flac",
+        "wav",
+        "pcmu_raw",
+        "pcmu_wav",
+        "opus"
+      ],
+      "prompt_max_chars": 10000,
+      "billing": {
+        "unit": "per_million_chars",
+        "unit_label": {
+          "en": "per 1M billable chars",
+          "zh": "每百万计费字符"
+        },
+        "unit_price_usd": 60,
+        "pricing_basis": "input_chars",
+        "notes": {
+          "en": "Official pay-as-you-go pricing: $60 per 1M billable chars for speech-2.8-turbo (CN ¥2.00/10k chars; 2 per Han character, 1 per other character). Effective charges follow gateway billing expressions and group multipliers.",
+          "zh": "官方按量付费价：speech-2.8-turbo 为 $60/百万计费字符（国内站 ¥2.00/万字符，汉字计 2 字符，其余计 1 字符）。实际结算遵循计费表达式与分组倍率配置。"
+        }
+      }
+    },
+    "minimax-voice-clone": {
+      "model_id": "minimax-voice-clone",
+      "display_name": "MiniMax Voice Clone",
+      "schemaVersion": "2.0",
+      "contractVersion": "01a0c357881e832d",
+      "execution_status": "live",
+      "family": "audio",
+      "brand_id": "minimax",
+      "brand_name": "MiniMax",
+      "status": "documented",
+      "operation_ids": [
+        "voice_clone"
+      ],
+      "operations": [
+        {
+          "id": "voice_clone",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "accuracy",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.7,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "配合 text_validation 使用的 ASR 相似度阈值 [0, 1]"
+              }
+            },
+            {
+              "name": "need_noise_reduction",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "是否开启降噪"
+              }
+            },
+            {
+              "name": "need_volume_normalization",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "是否开启音量归一化"
+              }
+            }
+          ],
+          "output": {
+            "type": "audio",
+            "formats": [
+              "json"
+            ]
+          }
+        }
+      ],
+      "audio_kind": "voice-clone",
+      "input_formats": [
+        "mp3",
+        "m4a",
+        "wav"
+      ],
+      "max_input_bytes": 20971520,
+      "max_input_seconds": 300,
+      "endpoints": [
+        {
+          "name": "audio_voices_clone",
+          "method": "POST",
+          "path": "/v1/audio/voices/clone"
+        },
+        {
+          "name": "audio_voices_list",
+          "method": "GET",
+          "path": "/v1/audio/voices"
+        },
+        {
+          "name": "audio_voices_delete",
+          "method": "DELETE",
+          "path": "/v1/audio/voices/{voice_id}"
+        }
+      ],
+      "output_formats": [
+        "json"
+      ],
+      "prompt_max_chars": 1000,
+      "billing": {
+        "unit": "per_voice",
+        "unit_label": {
+          "en": "per cloned voice",
+          "zh": "每个复刻音色"
+        },
+        "unit_price_usd": 1.5,
+        "pricing_basis": "upfront_voice_plus_preview_chars",
+        "notes": {
+          "en": "Official pay-as-you-go pricing: $1.50 per cloned voice (CN ¥9.90/voice); optional preview text is billed at the selected TTS model rate. Charged upfront at creation time on the gateway.",
+          "zh": "官方按量付费价：快速复刻 $1.50/音色（国内站 ¥9.90/音色），试听文本另按所选语音合成模型字符单价计费。网关在创建音色时一次性收齐。"
+        }
+      }
+    },
+    "minimax-voice-design": {
+      "model_id": "minimax-voice-design",
+      "display_name": "MiniMax Voice Design",
+      "schemaVersion": "2.0",
+      "contractVersion": "c1500d5f67c8b163",
+      "execution_status": "live",
+      "family": "audio",
+      "brand_id": "minimax",
+      "brand_name": "MiniMax",
+      "status": "documented",
+      "operation_ids": [
+        "voice_design"
+      ],
+      "operations": [
+        {
+          "id": "voice_design",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "aigc_watermark",
+              "type": "boolean",
+              "default": false,
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "是否在试听音频末尾添加音频节奏标识"
+              }
+            }
+          ],
+          "output": {
+            "type": "audio",
+            "formats": [
+              "json"
+            ]
+          }
+        }
+      ],
+      "unknowns": [
+        "max_input_bytes",
+        "max_input_seconds"
+      ],
+      "audio_kind": "voice-clone",
+      "input_formats": [
+        "text"
+      ],
+      "endpoints": [
+        {
+          "name": "audio_voices_design",
+          "method": "POST",
+          "path": "/v1/audio/voices/design"
+        },
+        {
+          "name": "audio_voices_list",
+          "method": "GET",
+          "path": "/v1/audio/voices"
+        },
+        {
+          "name": "audio_voices_delete",
+          "method": "DELETE",
+          "path": "/v1/audio/voices/{voice_id}"
+        }
+      ],
+      "output_formats": [
+        "json"
+      ],
+      "prompt_max_chars": 500,
+      "billing": {
+        "unit": "per_voice",
+        "unit_label": {
+          "en": "per designed voice",
+          "zh": "每个设计音色"
+        },
+        "unit_price_usd": 3,
+        "pricing_basis": "upfront_voice_plus_preview_chars",
+        "notes": {
+          "en": "Official pay-as-you-go pricing: $3.00 per designed voice (CN ¥9.90/voice); preview text is billed at $30 per 1M chars (CN ¥2.00/10k chars). Charged upfront at creation time on the gateway.",
+          "zh": "官方按量付费价：音色设计 $3.00/音色（国内站 ¥9.90/音色），试听文本另按 $30/百万字符（国内站 ¥2.00/万字符）计费。网关在创建音色时一次性收齐。"
         }
       }
     },

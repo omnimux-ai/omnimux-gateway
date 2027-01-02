@@ -1014,6 +1014,19 @@ func verifySecurityMigrationOnDB(t *testing.T, openDB func() (*gorm.DB, func()),
 		// Foreign owner claim is rejected.
 		_, err = ClaimOrVerifyVoiceCloneOwner(22, "omnimux_mig_spk_1", "task_2")
 		require.ErrorIs(t, err, ErrVoiceCloneOwnedByOther)
+		// Active listing, soft deletion, and fail-closed post-delete access check.
+		require.NoError(t, ConfirmVoiceCloneOwner(11, "omnimux_mig_spk_1", "task_1"))
+		active, err := ListActiveVoiceClonesByUser(11)
+		require.NoError(t, err)
+		require.Len(t, active, 1)
+		assert.Equal(t, "omnimux_mig_spk_1", active[0].SpeakerID)
+		require.NoError(t, MarkVoiceCloneDeleted(11, "omnimux_mig_spk_1"))
+		allowed, err := CheckVoiceCloneAccess(11, "omnimux_mig_spk_1")
+		require.NoError(t, err)
+		assert.False(t, allowed)
+		activeAfterDelete, err := ListActiveVoiceClonesByUser(11)
+		require.NoError(t, err)
+		assert.Empty(t, activeAfterDelete)
 		// lockForUpdate works inside a transaction on this engine.
 		require.NoError(t, db.Create(&User{Id: 11, Username: "mig-lock-user", Password: "x", AffCode: "miglock1", Quota: 50, Status: 1}).Error)
 		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {

@@ -141,3 +141,11 @@ type TaskValidatedBillingProvider interface {
 type TaskValidatedUsageFactsProvider interface {
 	ExtractUsageFactsValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]any, error)
 }
+
+// TaskTokenUsageProvider lets a task adaptor price token-variable billing
+// expressions (for example async TTS sharing a per-character expression with
+// sync HTTP/WebSocket TTS) and reconcile against the submitted usage count.
+type TaskTokenUsageProvider interface {
+	ExtractTokenUsage(c *gin.Context, info *relaycommon.RelayInfo) (int, error)
+	ExtractSubmittedTokenUsage(taskData []byte) (int, bool)
+}

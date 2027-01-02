@@ -1,0 +1,156 @@
+{
+  "model_id": "minimax-asr-1.0",
+  "display_name": "MiniMax ASR 1.0",
+  "family": "audio",
+  "vendor": "MiniMax",
+  "vendor_model_id": "asr-1.0",
+  "capability": "语音识别（多语种混合识别、SSE 流式返回、说话人分离、句词级时间戳与 SRT/VTT 字幕导出）",
+  "operations": [
+    "speech_to_text"
+  ],
+  "status": "documented",
+  "checked_at": "2027-01-02",
+  "endpoints": [
+    {
+      "name": "audio_transcriptions",
+      "method": "POST",
+      "path": "/v1/audio/transcriptions"
+    }
+  ],
+  "sources": [
+    {
+      "claim": "当前对外提供的模型为 asr-1.0，支持多语种混合识别、流式 SSE、说话人分离与字幕导出",
+      "url": "https://platform.minimax.cn/docs/guides/speech-to-text",
+      "quote": "MiniMax 语音识别（ASR）把音频转写成文本，当前对外提供的模型为 `asr-1.0`",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "单次音频时长上限 500 秒（max_input_seconds = 500），超出返回 400",
+      "url": "https://platform.minimax.cn/docs/guides/speech-to-text",
+      "quote": "| 单次时长 | 不超过 **500 秒**；超出返回 `400`，不会被截断 |",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "单次音频大小上限 50 MB（52428800 字节，max_input_bytes = 52428800），超出返回 413",
+      "url": "https://platform.minimax.cn/docs/guides/speech-to-text",
+      "quote": "| 单次大小 | 不超过 **50 MB**；超出返回 `413` |",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "支持音频格式 wav / aiff / flac / alac(m4a) / mp3 / aac / opus / ogg，输出格式 json / verbose_json / srt / vtt",
+      "url": "https://platform.minimax.cn/docs/guides/speech-to-text",
+      "quote": "| 支持格式 | `wav` / `aiff` / `flac` / `alac`(m4a) / `mp3` / `aac` / `opus` / `ogg` |",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "支持 20 个 BCP-47 语言标签，不传时启用混合语言识别",
+      "url": "https://platform.minimax.cn/docs/api-reference/speech-to-text",
+      "quote": "当前支持：`zh`（中文）、`yue`（粤语）、`en`（英语）、`ja`（日语）、`ko`（韩语）、`th`（泰语）、`vi`（越南语）、`id`（印尼语）、`ms`（马来语）、`fil`（菲律宾语）、`ar`（阿拉伯语）、`tr`（土耳其语）、`fr`（法语）、`de`（德语）、`es`（西班牙语）、`it`（意大利语）、`pt`（葡萄牙语）、`pl`（波兰语）、`ru`（俄语）和\n            `uk`（乌克兰语）。",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "官方按量付费价格：asr-1.0 为 $0.38 / hour",
+      "url": "https://platform.minimax.io/docs/pricing/overview",
+      "quote": "| Speech to Text | asr-1.0 | \\$0.38 / hour |",
+      "retrieved_at": "2027-01-02"
+    }
+  ],
+  "audio_kind": "asr",
+  "input_formats": [
+    "wav",
+    "aiff",
+    "flac",
+    "m4a",
+    "mp3",
+    "aac",
+    "opus",
+    "ogg"
+  ],
+  "max_input_bytes": 52428800,
+  "max_input_seconds": 500,
+  "output_formats": [
+    "json",
+    "verbose_json",
+    "srt",
+    "vtt"
+  ],
+  "voices": null,
+  "languages": [
+    "zh",
+    "yue",
+    "en",
+    "ja",
+    "ko",
+    "th",
+    "vi",
+    "id",
+    "ms",
+    "fil",
+    "ar",
+    "tr",
+    "fr",
+    "de",
+    "es",
+    "it",
+    "pt",
+    "pl",
+    "ru",
+    "uk"
+  ],
+  "parameters": [
+    {
+      "name": "response_format",
+      "type": "enum",
+      "enum": [
+        "json",
+        "verbose_json",
+        "srt",
+        "vtt"
+      ],
+      "default": "json",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "MiniMax /v1/speech_to_text 官方支持 json、verbose_json、srt、vtt"
+      }
+    },
+    {
+      "name": "timestamp_level",
+      "type": "enum",
+      "enum": [
+        "sentence",
+        "word"
+      ],
+      "default": "sentence",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "verbose_json/srt/vtt 下支持句段与字/词级时间戳"
+      }
+    },
+    {
+      "name": "stream",
+      "type": "boolean",
+      "default": false,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "stream=true 仅支持 response_format=json"
+      }
+    }
+  ],
+  "unknowns": [
+    "音色：ASR 模型无音色概念，voices 记 null"
+  ],
+  "notes": "MiniMax 语音识别模型 asr-1.0，公开 ID minimax-asr-1.0（兼容原名 asr-1.0）。通过 POST /v1/audio/transcriptions 路由至 POST /v1/speech_to_text。language 通过请求头传给上游，verbose_json/srt/vtt 不能与 stream=true 同时使用。",
+  "billing": {
+    "unit": "per_token",
+    "unit_label": {
+      "zh": "每百万音频词元",
+      "en": "per 1M audio tokens"
+    },
+    "pricing_basis": "duration_tokens",
+    "unit_price_usd": 6.333333,
+    "notes": {
+      "zh": "官方按量付费价：asr-1.0 为 $0.38/小时（国内站 ¥2.50/小时）。网关按每分钟 1000 音频词元换算，实际结算遵循计费表达式与分组倍率配置。",
+      "en": "Official pay-as-you-go pricing: $0.38/hour for asr-1.0 (CN ¥2.50/hour), converted at 1,000 audio tokens per minute. Effective charges follow gateway billing expressions and group multipliers."
+    }
+  }
+}

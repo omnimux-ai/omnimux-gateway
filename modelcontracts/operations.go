@@ -170,6 +170,7 @@ const (
 	operationSpeechToText      = "speech_to_text"
 	operationTextToSpeech      = "text_to_speech"
 	operationVoiceClone        = "voice_clone"
+	operationVoiceDesign       = "voice_design"
 	operationTextToMusic       = "text_to_music"
 	operationSoundEffect       = "sound_effect_generation"
 	operationEmotionControl    = "emotion_control"
@@ -1121,6 +1122,8 @@ func canonicalAudioOperationID(operationID string) string {
 		return operationTextToSpeech
 	case "voice_clone":
 		return operationVoiceClone
+	case "voice_design":
+		return operationVoiceDesign
 	case "music_generation":
 		return operationTextToMusic
 	case "sound_effect_generation":
@@ -1149,7 +1152,7 @@ func audioInputs(spec specFile, operationID string) []Input {
 			input.MaxDurationSec = &seconds
 		}
 		return []Input{input}
-	case operationTextToSpeech, operationVoiceClone, operationTextToMusic, operationEmotionControl:
+	case operationTextToSpeech, operationVoiceClone, operationVoiceDesign, operationTextToMusic, operationEmotionControl:
 		inputs := []Input{textPromptInput()}
 		if media := spec.ReferenceAudios; media != nil && mediaAllowsAny(media.Max) {
 			input := referenceInput("reference_audio", "audio", media)
@@ -1251,6 +1254,7 @@ var operationAliases = map[string][]string{
 	operationChat:           {"chat", "chat_completion", "llm_chat"},
 	operationTextToSpeech:   {"text_to_speech", "tts"},
 	operationVoiceClone:     {"voice_clone", "voice-clone"},
+	operationVoiceDesign:    {"voice_design", "voice-design"},
 	operationSpeechToText:   {"speech_to_text", "transcription"},
 	operationTextToMusic:    {"text_to_music", "music_generation"},
 }
