@@ -360,4 +360,65 @@ func TestMonidErrorMappingsAndInvalidReaderInputs(t *testing.T) {
 	_, eFail := validateTerminalRun("01F", "COMPLETED", []byte(`{"runId":"01F","status":"COMPLETED","providerResponse":{"httpStatus":200},"output":{"success":false}}`))
 	require.NotNil(t, eFail)
 	require.Equal(t, http.StatusBadGateway, eFail.StatusCode)
+
+	// Empty string and empty object output rejected as 502
+	for _, raw := range []string{`{"runId":"01S","status":"COMPLETED","providerResponse":{"httpStatus":200},"output":""}`, `{"runId":"01O","status":"COMPLETED","providerResponse":{"httpStatus":200},"output":{}}`} {
+		_, eEmpty := validateTerminalRun("01E", "COMPLETED", []byte(raw))
+		require.NotNil(t, eEmpty)
+		require.Equal(t, http.StatusBadGateway, eEmpty.StatusCode)
+	}
+
+	// Non-passthrough ConvertOpenAIRequest defers invalid social input to DoRequest -> HTTP 400 (never 500)
+	cBad, _ := newTestGinContext(http.MethodPost, "/v1/chat/completions", []byte(`{"model":"reddit-post","url":"https://evil.example.com/nope"}`))
+	infoBad := &relaycommon.RelayInfo{
+		RelayMode:       relayconstant.RelayModeChatCompletions,
+		OriginModelName: ModelRedditPost,
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "http://127.0.0.1:1", ApiKey: "k", UpstreamModelName: ModelRedditPost},
+	}
+	aBad := &Adaptor{}
+	_, convErr := aBad.ConvertOpenAIRequest(cBad, infoBad, &dto.GeneralOpenAIRequest{Model: ModelRedditPost})
+	require.NoError(t, convErr)
+	respBad, doErr := aBad.DoRequest(cBad, infoBad, nil)
+	require.NoError(t, doErr)
+	require.Equal(t, http.StatusBadRequest, respBad.(*http.Response).StatusCode)
+
+	// Final follow-up poll returning HTTP 429 propagates 429 instead of 504
+	srv429 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"runId":"01P429","status":"RUNNING"}`))
+			return
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"message":"rate limited"}`))
+	}))
+	defer srv429.Close()
+	_, poll429Err := ExecuteRun(t.Context(), srv429.Client(), srv429.URL, "k", RunRequest{Provider: "anyapi", Endpoint: "/web.scrape"}, RunOptions{WaitSec: 1, FollowUpWaitSec: 1, MaxFollowUps: 1})
+	require.NotNil(t, poll429Err)
+	require.Equal(t, http.StatusTooManyRequests, poll429Err.StatusCode)
+
+	// Path-traversal runId rejected before follow-up poll
+	srvTrav := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"runId":"..","status":"RUNNING"}`))
+	}))
+	defer srvTrav.Close()
+	_, travErr := ExecuteRun(t.Context(), srvTrav.Client(), srvTrav.URL, "k", RunRequest{Provider: "anyapi", Endpoint: "/web.scrape"}, RunOptions{WaitSec: 1, FollowUpWaitSec: 1, MaxFollowUps: 1})
+	require.NotNil(t, travErr)
+	require.Equal(t, http.StatusBadGateway, travErr.StatusCode)
+
+	// Malformed Amazon, Shopify, and Reader sourceURL newline sanitization
+	_, amzErr := buildSocialPlan(ModelAmazonProduct, []byte(`{"asin":"B0CHWRXH8B","amazon_domain":"amazon.evil.com"}`))
+	require.NotNil(t, amzErr)
+	slugFtp, domFtp := normalizeShopifyStore("ftp://bad.myshopify.com")
+	require.Empty(t, slugFtp)
+	require.Empty(t, domFtp)
+	require.Equal(t, "", normalizeHandle("https://facebook.com/profile.php?id=123", "facebook.com"))
+	require.Equal(t, "", normalizeHandle("https://evil.example.com/openai", "facebook.com"))
+	_, formatted, fmtErr := formatReaderOutput(&ExecutionPlan{ReaderKind: readerProviderFirecrawl, ReaderFormat: "markdown", ReaderURL: "https://example.com"}, []byte(`{"data":{"markdown":"ok","metadata":{"title":"T","sourceURL":"https://example.com\nInjected: yes"}}}`))
+	require.Nil(t, fmtErr)
+	require.NotContains(t, string(formatted), "\nInjected:")
+	require.NotContains(t, ModelList, ModelFirecrawlScrape)
+	require.NotContains(t, ModelList, ModelAnyAPIWebScrape)
 }

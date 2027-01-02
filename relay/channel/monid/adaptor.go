@@ -28,36 +28,25 @@ type Adaptor struct {
 func (a *Adaptor) Init(info *relaycommon.RelayInfo) {}
 
 func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
+	if info == nil || info.ChannelMeta == nil {
+		return DefaultBaseURL + "/v1/run?output=inline", nil
+	}
 	return resolveBaseURL(info.ChannelBaseUrl) + "/v1/run?output=inline", nil
 }
 
 func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *relaycommon.RelayInfo) error {
+	if req == nil || info == nil || info.ChannelMeta == nil {
+		return errors.New("missing request header or relay metadata")
+	}
 	req.Set("Authorization", "Bearer "+info.ApiKey)
 	req.Set("Content-Type", "application/json")
 	return nil
 }
 
 func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeneralOpenAIRequest) (any, error) {
-	if c == nil {
-		return nil, errors.New("request context is required for monid data routes")
-	}
-	storage, err := common.GetBodyStorage(c)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := storage.Bytes()
-	if err != nil {
-		return nil, err
-	}
-	model := info.OriginModelName
-	if info.UpstreamModelName != "" {
-		model = info.UpstreamModelName
-	}
-	plan, callErr := buildSocialPlan(model, raw)
-	if callErr != nil {
-		return nil, callErr
-	}
-	a.plan = plan
+	// Defer social plan validation to DoRequest so both default and pass-through
+	// channels return HTTP 400 via syntheticErrorResponse instead of TextHelper's
+	// 500 convert_request_failed wrapper.
 	return request, nil
 }
 
@@ -90,6 +79,9 @@ func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayIn
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
+	if c == nil || c.Request == nil || info == nil || info.ChannelMeta == nil {
+		return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "missing request context or channel metadata")), nil
+	}
 	client := a.httpClient
 	if client == nil {
 		client = service.GetHttpClient()

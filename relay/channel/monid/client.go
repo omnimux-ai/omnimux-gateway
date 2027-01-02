@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ const (
 	maxSocialBodyBytes = 8 << 20
 	maxRetryAfterWait  = 3 * time.Second
 )
+
+var validRunIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // RunInput mirrors Monid POST /v1/run input partitions.
 type RunInput struct {
@@ -140,13 +143,21 @@ func ExecuteRun(ctx context.Context, httpClient *http.Client, baseURL, apiKey st
 
 	runID := gjson.GetBytes(respBody, "runId").String()
 	status := gjson.GetBytes(respBody, "status").String()
+	keepPolling := statusCode == http.StatusAccepted || isInProgressStatus(status)
 
-	for polls := 0; runID != "" && (statusCode == http.StatusAccepted || isInProgressStatus(status)) && polls < opts.MaxFollowUps; polls++ {
+	for polls := 0; keepPolling && polls < opts.MaxFollowUps; polls++ {
+		if !validRunIDRe.MatchString(runID) {
+			return nil, newCallError(http.StatusBadGateway, "upstream_error", "upstream data service returned invalid run identifier")
+		}
 		if ctx.Err() != nil {
 			return nil, newCallError(http.StatusGatewayTimeout, "upstream_timeout", "upstream data request timed out")
 		}
-		if statusCode == http.StatusTooManyRequests && retryAfter > 0 {
-			if err := sleepWithContext(ctx, min(retryAfter, maxRetryAfterWait)); err != nil {
+		if statusCode == http.StatusTooManyRequests {
+			wait := retryAfter
+			if wait <= 0 {
+				wait = time.Second
+			}
+			if err := sleepWithContext(ctx, min(wait, maxRetryAfterWait)); err != nil {
 				return nil, newCallError(http.StatusGatewayTimeout, "upstream_timeout", "upstream data request timed out")
 			}
 		}
@@ -164,12 +175,17 @@ func ExecuteRun(ctx context.Context, httpClient *http.Client, baseURL, apiKey st
 			return nil, callErr
 		}
 		if statusCode == http.StatusTooManyRequests {
+			if polls+1 >= opts.MaxFollowUps {
+				return nil, mapMonidHTTPError(statusCode, respBody)
+			}
+			keepPolling = true
 			continue
 		}
 		if statusCode != http.StatusOK && statusCode != http.StatusAccepted {
 			return nil, mapMonidHTTPError(statusCode, respBody)
 		}
 		status = gjson.GetBytes(respBody, "status").String()
+		keepPolling = statusCode == http.StatusAccepted || isInProgressStatus(status)
 	}
 
 	return validateTerminalRun(runID, status, respBody)
@@ -282,7 +298,7 @@ func validateTerminalRun(runID, status string, respBody []byte) (*RunResult, *Ca
 		return nil, newCallError(http.StatusBadGateway, "empty_response", "upstream data provider returned empty output")
 	}
 	outputRaw := bytes.TrimSpace([]byte(outputRes.Raw))
-	if len(outputRaw) == 0 || bytes.Equal(outputRaw, []byte("null")) {
+	if len(outputRaw) == 0 || bytes.Equal(outputRaw, []byte("null")) || bytes.Equal(outputRaw, []byte(`""`)) || bytes.Equal(outputRaw, []byte("{}")) {
 		return nil, newCallError(http.StatusBadGateway, "empty_response", "upstream data provider returned empty output")
 	}
 
@@ -314,11 +330,14 @@ func sanitizeErrorMessage(raw, fallback string) string {
 		return fallback
 	}
 	lower := strings.ToLower(msg)
-	if strings.Contains(lower, "monid_") || strings.Contains(lower, "api key") || strings.Contains(lower, "bearer ") || strings.Contains(lower, "wallet") {
-		return fallback
+	for _, marker := range []string{"monid_", "api key", "apikey", "x-api-key", "bearer ", "wallet", "balance", "credit", "quota", "workspace", "organization", "billing", "insufficient"} {
+		if strings.Contains(lower, marker) {
+			return fallback
+		}
 	}
-	if len(msg) > 200 {
-		return msg[:200]
+	runes := []rune(msg)
+	if len(runes) > 200 {
+		return string(runes[:200])
 	}
 	return msg
 }

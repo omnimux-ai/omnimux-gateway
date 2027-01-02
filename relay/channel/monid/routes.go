@@ -2,7 +2,6 @@ package monid
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -33,8 +32,6 @@ const (
 var ModelList = []string{
 	ModelWebReaderV1,
 	ModelJinaReaderV1,
-	ModelFirecrawlScrape,
-	ModelAnyAPIWebScrape,
 	ModelFacebookPagePosts,
 	ModelFacebookReel,
 	ModelRedditSearch,
@@ -71,12 +68,20 @@ type ExecutionPlan struct {
 var (
 	amazonASINRe     = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 	amazonURLASINRe  = regexp.MustCompile(`(?i)/(?:dp|gp/product|product)/([A-Z0-9]{10})(?:[/?#]|$)`)
-	amazonDomainRe   = regexp.MustCompile(`^(?:www\.)?amazon\.[a-z.]{2,10}$`)
 	shopifySlugRe    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	shopifyDomainRe  = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 	numericDigitsRe  = regexp.MustCompile(`^[0-9]+$`)
 	pinterestPinRe   = regexp.MustCompile(`^https?://(?:[a-z0-9-]+\.)?pinterest\.[a-z]{2,3}(?:\.[a-z]{2})?/pin/(?:[^/?#]*--)?([0-9]+)/?(?:[?#].*)?$`)
 	redditPostPathRe = regexp.MustCompile(`^/r/[^/]+/comments/[^/]+`)
 	singleLineRe     = regexp.MustCompile(`[\r\n]+`)
+
+	allowedAmazonDomains = map[string]bool{
+		"amazon.com": true, "amazon.co.uk": true, "amazon.de": true, "amazon.fr": true,
+		"amazon.it": true, "amazon.es": true, "amazon.co.jp": true, "amazon.ca": true,
+		"amazon.com.au": true, "amazon.com.mx": true, "amazon.com.br": true, "amazon.in": true,
+		"amazon.sg": true, "amazon.nl": true, "amazon.se": true, "amazon.pl": true,
+		"amazon.ae": true, "amazon.sa": true, "amazon.com.be": true, "amazon.com.tr": true,
+	}
 
 	// Longest multi-part suffixes first so ".co.uk" strips before ".uk".
 	shopifyTLDSuffixes = []string{
@@ -99,7 +104,7 @@ func buildReaderPlan(mappedModel string, req *dto.ReaderRequest) (*ExecutionPlan
 		format = "markdown"
 	}
 	if format != "markdown" && format != "json" {
-		return nil, newCallError(400, "invalid_request", fmt.Sprintf("unsupported return_format: %s", format))
+		return nil, newCallError(400, "invalid_request", "unsupported return_format; expected markdown or json")
 	}
 
 	model := strings.TrimSpace(mappedModel)
@@ -171,7 +176,7 @@ func buildReaderPlan(mappedModel string, req *dto.ReaderRequest) (*ExecutionPlan
 		}, nil
 
 	default:
-		return nil, newCallError(400, "invalid_request", fmt.Sprintf("unsupported reader model: %s", model))
+		return nil, newCallError(400, "invalid_request", "unsupported reader model")
 	}
 }
 
@@ -196,9 +201,9 @@ func formatReaderOutput(plan *ExecutionPlan, outputRaw []byte) (string, []byte, 
 		return "", nil, newCallError(502, "empty_response", "upstream reader returned empty markdown")
 	}
 	title = strings.TrimSpace(singleLineRe.ReplaceAllString(title, " "))
-	sourceURL = strings.TrimSpace(sourceURL)
+	sourceURL = strings.TrimSpace(singleLineRe.ReplaceAllString(sourceURL, ""))
 	if sourceURL == "" {
-		sourceURL = plan.ReaderURL
+		sourceURL = strings.TrimSpace(singleLineRe.ReplaceAllString(plan.ReaderURL, ""))
 	}
 
 	if plan.ReaderFormat == "json" {
@@ -401,7 +406,7 @@ func buildSocialPlan(mappedModel string, rawBody []byte) (*ExecutionPlan, *CallE
 		if domain == "" {
 			domain = "amazon.com"
 		}
-		if !amazonDomainRe.MatchString(domain) {
+		if !allowedAmazonDomains[domain] {
 			return nil, newCallError(400, "invalid_request", "invalid amazon_domain")
 		}
 		qp := map[string]any{"asin": asin, "amazon_domain": domain, "timeout": 20}
@@ -428,7 +433,7 @@ func buildSocialPlan(mappedModel string, rawBody []byte) (*ExecutionPlan, *CallE
 		if domain == "" {
 			domain = "amazon.com"
 		}
-		if !amazonDomainRe.MatchString(domain) {
+		if !allowedAmazonDomains[domain] {
 			return nil, newCallError(400, "invalid_request", "invalid amazon_domain")
 		}
 		qp := map[string]any{"k": q, "amazon_domain": domain, "timeout": 20}
@@ -531,13 +536,13 @@ func buildSocialPlan(mappedModel string, rawBody []byte) (*ExecutionPlan, *CallE
 		}, nil
 
 	default:
-		return nil, newCallError(400, "invalid_request", fmt.Sprintf("unsupported monid model: %s", model))
+		return nil, newCallError(400, "invalid_request", "unsupported monid model")
 	}
 }
 
 func isValidHTTPURL(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil {
+	if err != nil || u.Hostname() == "" || u.User != nil {
 		return false
 	}
 	return u.Scheme == "http" || u.Scheme == "https"
@@ -577,11 +582,16 @@ func normalizeHandle(raw string, knownDomains ...string) string {
 		return ""
 	}
 	if strings.Contains(s, "://") {
-		if u, err := url.Parse(s); err == nil {
-			s = strings.Trim(u.Path, "/")
-			if idx := strings.IndexByte(s, '/'); idx >= 0 {
-				s = s[:idx]
-			}
+		if !isValidHostURL(s, knownDomains...) {
+			return ""
+		}
+		u, err := url.Parse(s)
+		if err != nil {
+			return ""
+		}
+		s = strings.Trim(u.Path, "/")
+		if idx := strings.IndexByte(s, '/'); idx >= 0 {
+			s = s[:idx]
 		}
 	} else {
 		lower := strings.ToLower(s)
@@ -601,7 +611,11 @@ func normalizeHandle(raw string, knownDomains ...string) string {
 			s = s[:idx]
 		}
 	}
-	return strings.TrimSpace(strings.TrimPrefix(s, "@"))
+	cleaned := strings.TrimSpace(strings.TrimPrefix(s, "@"))
+	if strings.EqualFold(cleaned, "profile.php") {
+		return ""
+	}
+	return cleaned
 }
 
 func normalizeAmazonASIN(raw string) string {
@@ -628,7 +642,7 @@ func inferAmazonDomain(raw string) string {
 		return ""
 	}
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
-	if amazonDomainRe.MatchString(host) {
+	if allowedAmazonDomains[host] {
 		return host
 	}
 	return ""
@@ -643,8 +657,11 @@ func normalizeShopifyStore(raw string) (slug, domain string) {
 		return "", ""
 	}
 	if strings.Contains(s, "://") {
+		if !isValidHTTPURL(s) {
+			return "", ""
+		}
 		u, err := url.Parse(s)
-		if err != nil || u.Host == "" {
+		if err != nil || u.Hostname() == "" {
 			return "", ""
 		}
 		s = u.Hostname()
@@ -664,10 +681,10 @@ func normalizeShopifyStore(raw string) (slug, domain string) {
 			break
 		}
 	}
-	if shopifySlugRe.MatchString(candidate) {
+	if shopifySlugRe.MatchString(candidate) && (host == candidate || shopifyDomainRe.MatchString(host)) {
 		return candidate, host
 	}
-	if strings.Contains(host, ".") {
+	if shopifyDomainRe.MatchString(host) {
 		return "", host
 	}
 	return "", ""
