@@ -681,10 +681,124 @@ export function isDestructiveResetCommand(command) {
   })
 }
 
+function commandBaseName(token) {
+  return token ? token.split('/').pop() : ''
+}
+
+/**
+ * Parse `env` options char-by-char so attached values of `-u`/`-C` (like `-uS`
+ * or `-CS`) are never misclassified as `-S`, and `-S`/`--split-string` return
+ * both the split payload and any trailing argv tokens appended by `env`.
+ */
+function parseEnvFlags(tokens, startIdx) {
+  let i = startIdx
+  let chdir = ''
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    const tok = tokens[i]
+    if (tok === '--') {
+      return { nextIdx: i + 1, splitPayload: null, trailingTokens: [], chdir }
+    }
+    if (tok === '--split-string') {
+      return {
+        nextIdx: tokens.length,
+        splitPayload: tokens[i + 1] ?? '',
+        trailingTokens: tokens.slice(i + 2),
+        chdir,
+      }
+    }
+    if (tok.startsWith('--split-string=')) {
+      return {
+        nextIdx: tokens.length,
+        splitPayload: tok.slice('--split-string='.length),
+        trailingTokens: tokens.slice(i + 1),
+        chdir,
+      }
+    }
+    if (tok === '--chdir') {
+      if (tokens[i + 1]) chdir = tokens[i + 1]
+      i += 2
+      continue
+    }
+    if (tok.startsWith('--chdir=')) {
+      chdir = tok.slice('--chdir='.length)
+      i += 1
+      continue
+    }
+    if (tok === '--unset' || tok === '--argv0') {
+      i += 2
+      continue
+    }
+    if (tok.startsWith('--')) {
+      i += 1
+      continue
+    }
+    const cluster = tok.slice(1)
+    let consumedTwo = false
+    for (let j = 0; j < cluster.length; j += 1) {
+      const ch = cluster[j]
+      if (ch === 'u' || ch === 'C' || ch === 'P' || ch === 'a') {
+        const attached = cluster.slice(j + 1)
+        if (ch === 'C') {
+          chdir = attached || tokens[i + 1] || chdir
+        }
+        if (!attached) consumedTwo = true
+        break
+      }
+      if (ch === 'S') {
+        const attached = cluster.slice(j + 1)
+        if (attached) {
+          return {
+            nextIdx: tokens.length,
+            splitPayload: attached,
+            trailingTokens: tokens.slice(i + 1),
+            chdir,
+          }
+        }
+        return {
+          nextIdx: tokens.length,
+          splitPayload: tokens[i + 1] ?? '',
+          trailingTokens: tokens.slice(i + 2),
+          chdir,
+        }
+      }
+    }
+    i += consumedTwo ? 2 : 1
+  }
+  return { nextIdx: i, splitPayload: null, trailingTokens: [], chdir }
+}
+
 function skipEnvPrefixIndex(tokens) {
   let idx = 0
-  while (idx < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx]) || tokens[idx] === 'env')) {
-    idx += 1
+  while (idx < tokens.length) {
+    const tok = tokens[idx]
+    const base = commandBaseName(tok)
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+      idx += 1
+      continue
+    }
+    if (base === 'env') {
+      const parsed = parseEnvFlags(tokens, idx + 1)
+      if (parsed.splitPayload !== null) return tokens.length
+      idx = parsed.nextIdx
+      continue
+    }
+    if (base === 'command' || base === 'exec') {
+      idx += 1
+      while (idx < tokens.length && tokens[idx].startsWith('-')) {
+        const flag = tokens[idx]
+        if (flag === '--') {
+          idx += 1
+          break
+        }
+        if (flag === '-a' && tokens[idx + 1]) {
+          idx += 2
+          continue
+        }
+        idx += 1
+      }
+      continue
+    }
+    break
   }
   return idx
 }
@@ -727,18 +841,69 @@ function commandTokenSegments(command, cwd) {
   let runningCwd = cwd
   let prevJoinOp = ''
 
+  const expandSegment = (seg, segCwd, depth = 0) => {
+    if (!seg.length) return
+    if (depth >= 8) {
+      results.push({ tokens: seg, cwd: segCwd, depthExceeded: true })
+      return
+    }
+    let effectiveCwd = segCwd
+    let hitSplit = false
+    let envIdx = 0
+    while (envIdx < seg.length) {
+      const tok = seg[envIdx]
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+        envIdx += 1
+        continue
+      }
+      const base = commandBaseName(tok)
+      if (base === 'command' || base === 'exec') {
+        envIdx += 1
+        while (envIdx < seg.length && seg[envIdx].startsWith('-')) {
+          const flag = seg[envIdx]
+          if (flag === '--') {
+            envIdx += 1
+            break
+          }
+          if (flag === '-a' && seg[envIdx + 1]) envIdx += 2
+          else envIdx += 1
+        }
+        continue
+      }
+      if (base === 'env') {
+        const parsed = parseEnvFlags(seg, envIdx + 1)
+        if (parsed.chdir && !parsed.chdir.includes('$')) {
+          effectiveCwd = resolveGitCwd(effectiveCwd, parsed.chdir)
+        }
+        if (parsed.splitPayload !== null) {
+          // Preserve `env` so options inside `-S` payload or trailing argv (`-i`, `-u`, `-C`, `-S`) are re-parsed.
+          const combined = ['env', ...shellTokens(stripHeredocBodies(parsed.splitPayload)), ...parsed.trailingTokens]
+          expandSegment(combined, effectiveCwd, depth + 1)
+          hitSplit = true
+          break
+        }
+        envIdx = parsed.nextIdx
+        continue
+      }
+      break
+    }
+    if (!hitSplit) {
+      const cmdIdx = skipEnvPrefixIndex(seg)
+      const cmdName = seg[cmdIdx] ? seg[cmdIdx].split('/').pop() : ''
+      if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
+        const scriptIdx = seg.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
+        if (scriptIdx !== -1 && seg[scriptIdx + 1]) {
+          results.push(...commandTokenSegments(seg[scriptIdx + 1], effectiveCwd))
+        }
+      }
+    }
+    results.push({ tokens: seg, cwd: effectiveCwd })
+  }
+
   const flush = (nextJoinOp) => {
     const segCwd = runningCwd
     if (segment.length) {
-      const cmdIdx = skipEnvPrefixIndex(segment)
-      const cmdName = segment[cmdIdx] ? segment[cmdIdx].split('/').pop() : ''
-      if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(cmdName)) {
-        const scriptIdx = segment.findIndex((token, i) => i > cmdIdx && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(token))
-        if (scriptIdx !== -1 && segment[scriptIdx + 1]) {
-          results.push(...commandTokenSegments(segment[scriptIdx + 1], segCwd))
-        }
-      }
-      results.push({ tokens: segment, cwd: segCwd })
+      expandSegment(segment, segCwd, 0)
       // Only top-level sequential joins (`;`, `&&`, `||`) change cwd for subsequent segments.
       if (prevJoinOp !== '|' && nextJoinOp !== '|') {
         const cdTarget = resolveCdTarget(segment, segCwd)
@@ -774,11 +939,39 @@ const GIT_GLOBAL_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', 
 const MERGE_VALUE_FLAGS = new Set(['-s', '--strategy', '-X', '--strategy-option', '-m', '-F', '--file', '--into-name', '--cleanup'])
 const PUSH_VALUE_FLAGS = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec'])
 
+function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
+  for (let i = 0; i < cmdIdx; i += 1) {
+    const token = tokens[i]
+    const base = commandBaseName(token)
+    if (!token || base === 'env' || base === 'command' || base === 'exec') continue
+    if (token.startsWith('-') && !token.includes('=')) continue
+    const eq = token.indexOf('=')
+    if (eq === -1) continue
+    const name = token.slice(0, eq)
+    const value = token.slice(eq + 1)
+    if (name === 'GIT_CONFIG_PARAMETERS' && /core\.hookspath/i.test(value)) {
+      return true
+    }
+    if (/^GIT_CONFIG_KEY_\d+$/i.test(name) && /^core\.hookspath$/i.test(value)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isExportHooksPathSegment(tokens) {
+  const idx = skipEnvPrefixIndex(tokens)
+  const cmd = tokens[idx]
+  if (cmd !== 'export' && cmd !== 'declare' && cmd !== 'typeset') return false
+  return hasHooksPathOverrideInEnvPrefix(tokens.slice(idx + 1), tokens.length - idx - 1)
+}
+
 function parseGitSegment(tokens, cwd) {
-  let idx = skipEnvPrefixIndex(tokens)
-  const cmdName = tokens[idx] ? tokens[idx].split('/').pop() : ''
+  const cmdIdx = skipEnvPrefixIndex(tokens)
+  const cmdName = tokens[cmdIdx] ? tokens[cmdIdx].split('/').pop() : ''
   if (cmdName.toLowerCase() !== 'git') return null
-  idx += 1
+  let hooksPathOverride = hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx)
+  let idx = cmdIdx + 1
 
   let effectiveCwd = cwd
   const contextFlags = []
@@ -809,7 +1002,23 @@ function parseGitSegment(tokens, cwd) {
       idx += 1
       continue
     }
+    if (flag === '-c' && tokens[idx + 1]) {
+      if (/^core\.hookspath(?:=|$)/i.test(tokens[idx + 1])) hooksPathOverride = true
+      idx += 2
+      continue
+    }
     if (flag.startsWith('-c') && flag.length > 2) {
+      if (/^core\.hookspath(?:=|$)/i.test(flag.slice(2))) hooksPathOverride = true
+      idx += 1
+      continue
+    }
+    if (flag === '--config-env' && tokens[idx + 1]) {
+      if (/^core\.hookspath(?:=|$)/i.test(tokens[idx + 1])) hooksPathOverride = true
+      idx += 2
+      continue
+    }
+    if (flag.startsWith('--config-env=')) {
+      if (/^core\.hookspath(?:=|$)/i.test(flag.slice('--config-env='.length))) hooksPathOverride = true
       idx += 1
       continue
     }
@@ -824,7 +1033,121 @@ function parseGitSegment(tokens, cwd) {
     idx += 1
   }
   const sub = String(tokens[idx] || '').toLowerCase()
-  return { sub, args: tokens.slice(idx + 1), cwd: effectiveCwd, contextFlags }
+  return { sub, args: tokens.slice(idx + 1), cwd: effectiveCwd, contextFlags, hooksPathOverride }
+}
+
+const COMMIT_LONG_VALUE_FLAGS = new Set([
+  '--message',
+  '--file',
+  '--reuse-message',
+  '--reedit-message',
+  '--fixup',
+  '--squash',
+  '--author',
+  '--date',
+  '--template',
+  '--cleanup',
+  '--trailer',
+  '--pathspec-from-file',
+])
+const COMMIT_SHORT_VALUE_FLAGS = new Set(['m', 'F', 'C', 'c', 't'])
+
+function hasCommitHookBypassFlag(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (token === '--') return null
+    if (/^--no-veri(?:f(?:y)?)?$/.test(token)) return token
+    if (token.startsWith('--')) {
+      if (!token.includes('=') && COMMIT_LONG_VALUE_FLAGS.has(token)) i += 1
+      continue
+    }
+    if (token.startsWith('-') && token.length > 1) {
+      const cluster = token.slice(1)
+      for (let j = 0; j < cluster.length; j += 1) {
+        const ch = cluster[j]
+        if (ch === 'S' || ch === 'u') {
+          // -S and -u accept optional attached values (keyid / untracked mode); stop scanning this cluster so they never match -n.
+          break
+        }
+        if (ch === 'n') return token
+        if (COMMIT_SHORT_VALUE_FLAGS.has(ch)) {
+          if (j === cluster.length - 1) i += 1
+          break
+        }
+      }
+    }
+  }
+  return null
+}
+
+const CONFIG_VALUE_FLAGS = new Set([
+  '-f',
+  '--file',
+  '--blob',
+  '--type',
+  '-t',
+  '--value',
+  '--default',
+  '--comment',
+])
+const CONFIG_READ_ONLY_FLAGS = new Set([
+  '--get',
+  '--get-all',
+  '--get-regexp',
+  '--get-urlmatch',
+  '--list',
+  '-l',
+  '--get-color',
+  '--get-colorbool',
+])
+const CONFIG_MUTATION_FLAGS = new Set([
+  '--unset',
+  '--unset-all',
+  '--replace-all',
+  '--add',
+  '--rename-section',
+  '--remove-section',
+])
+
+function isHooksPathConfigMutation(args) {
+  let hasReadOnly = false
+  let hasMutation = false
+  let hasSectionOp = false
+  const positional = []
+  let stopFlags = false
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (!stopFlags && token === '--') {
+      stopFlags = true
+      continue
+    }
+    if (!stopFlags && token.startsWith('-')) {
+      if (CONFIG_READ_ONLY_FLAGS.has(token)) hasReadOnly = true
+      if (CONFIG_MUTATION_FLAGS.has(token)) hasMutation = true
+      if (token === '--remove-section' || token === '--rename-section') hasSectionOp = true
+      if (CONFIG_VALUE_FLAGS.has(token) && !token.includes('=')) {
+        i += 1
+        continue
+      }
+      if (/^-[ft].+/.test(token)) continue
+      continue
+    }
+    positional.push(token)
+  }
+  const sub = positional[0] ? positional[0].toLowerCase() : ''
+  if (!hasMutation && (hasReadOnly || sub === 'get' || sub === 'list')) return false
+  if (hasSectionOp) {
+    return (positional[0] || '').toLowerCase() === 'core'
+  }
+  if (sub === 'remove-section' || sub === 'rename-section') {
+    return (positional[1] || '').toLowerCase() === 'core'
+  }
+  if (sub === 'set' || sub === 'unset') {
+    const key = positional[1] || ''
+    return /^core\.hookspath(?:=|$)/i.test(key)
+  }
+  if (!hasMutation && positional.length <= 1) return false
+  return positional.some((item) => /^core\.hookspath(?:=|$)/i.test(item))
 }
 
 function collectPositionalArgs(args, valueFlags) {
@@ -873,9 +1196,25 @@ function isMainPushRefspec(spec, currentBranch = '') {
 }
 
 function decideGitMutationOrPush(command, cwd) {
-  for (const { tokens, cwd: segCwd } of commandTokenSegments(command, cwd)) {
+  for (const segEntry of commandTokenSegments(command, cwd)) {
+    if (segEntry.depthExceeded) {
+      return { decision: 'deny', reason: 'forbidden-hook-bypass', target: 'nested env -S depth limit' }
+    }
+    const { tokens, cwd: segCwd } = segEntry
+    const envCmdIdx = skipEnvPrefixIndex(tokens)
+    if (hasHooksPathOverrideInEnvPrefix(tokens, envCmdIdx) || isExportHooksPathSegment(tokens)) {
+      return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
+    }
     const gitCall = parseGitSegment(tokens, segCwd)
     if (!gitCall || !gitCall.sub) continue
+
+    if (gitCall.hooksPathOverride) {
+      return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
+    }
+
+    if (gitCall.sub === 'config' && isHooksPathConfigMutation(gitCall.args)) {
+      return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
+    }
 
     if (gitCall.sub === 'push') {
       const explicitRepos = extractPushRepoFlags(gitCall.args)
@@ -905,6 +1244,10 @@ function decideGitMutationOrPush(command, cwd) {
     if (gitCall.sub === 'commit') {
       if (checkoutContext(gitCall.cwd, gitCall.contextFlags).primary) {
         return { decision: 'deny', reason: 'forbidden-main-branch-commit' }
+      }
+      const bypassFlag = hasCommitHookBypassFlag(gitCall.args)
+      if (bypassFlag) {
+        return { decision: 'deny', reason: 'forbidden-hook-bypass', target: bypassFlag }
       }
       continue
     }
@@ -1052,6 +1395,20 @@ function formatDenyReason(reason, extra = {}) {
   }
   if (reason === 'primary-checkout-branch-pinned') {
     return branchSwitchDenial(extra)
+  }
+  if (reason === 'forbidden-hook-bypass') {
+    return [
+      `🚫【OmniMux 仓库 Hook】严禁跳过本地提交校验钩子（检测到参数 ${extra.target || '--no-verify'}）！`,
+      '📌 核心防线原则：提交前钩子拦截公开仓边界、密钥与高确定性测试卫生红线，不得通过 --no-verify 或 -n 绕过。',
+      '👉 正确流程：去掉跳过参数并直接修复钩子报告的具体问题后再重新提交。',
+    ].join('\n')
+  }
+  if (reason === 'forbidden-hooks-path-override') {
+    return [
+      `🚫【OmniMux 仓库 Hook】严禁临时改写或取消 ${extra.target || 'core.hooksPath'}！`,
+      '📌 核心防线原则：改写或卸载 Git 钩子目录会静默失效全部提交前守卫。',
+      '👉 正确流程：保持仓库默认 core.hooksPath=.githooks，直接修复钩子报告的问题后再执行操作。',
+    ].join('\n')
   }
   if (reason === 'forbidden-main-branch-commit') {
     return [

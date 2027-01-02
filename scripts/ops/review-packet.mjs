@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SUPPLIER_TERMS } from './check-supplier-names.mjs'
+import { isGeneratedFile, scanFileLines } from './check-test-hygiene.mjs'
 
 export const DEFAULT_BASE = 'origin/main'
 export const DEFAULT_OUT_DIR = join(tmpdir(), 'omnimux-gateway-review')
@@ -194,6 +195,251 @@ export function sanitizeBranch(branch) {
   return cleaned || 'detached'
 }
 
+const TEST_FILE_RE = /(?:_test\.go|\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|cjs)|(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py)$/i
+const CODE_FILE_RE = /\.(?:go|ts|tsx|js|jsx|mjs|cjs|py)$/i
+const ASSERTION_RE = /\b(?:assert|require)\.[A-Z]\w*\s*\(|\bexpect\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\bself\.assert[A-Z]\w*\s*\(|\bassert\.(?:equal|deepEqual|strictEqual|ok|match|throws|rejects)\s*\(/
+const STRONG_ASSERTION_RE = /\b(?:assert|require)\.(?:Equal|StrictEqual|EqualValues|JSONEq|Exact|DeepEqual)\s*\(|\.(?:toBe|toEqual|toStrictEqual)\s*\(|\bself\.assert(?:Equal|DictEqual|ListEqual|SetEqual)\s*\(|\bassert\.(?:equal|deepEqual|strictEqual)\s*\(/
+const WEAK_ASSERTION_RE = /\b(?:assert|require)\.(?:NotNil|NotEmpty|NotZero|True)\s*\(|\.(?:toBeDefined|toBeTruthy)\s*\(|\bself\.assert(?:True|IsNotNone)\s*\(/
+const SKIP_MARKER_RE = /\b(?:Skip|Skipf|SkipNow)\s*\(|\b(?:it|test|describe)\.(?:skip|todo|skipIf)\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|\bpytest\.mark\.skip\b|\bunittest\.skip\b|\bpytest\.skip\s*\(/
+const GO_SUPPRESSION_RE = /(?:\/\/|\/\*|\*|^)\s*nolint\b/
+const JS_SUPPRESSION_RE = /(?:^|\/\/|\/\*|\*)\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?\b|(?:^|\/\/|\/\*|\*)\s*@ts-(?:ignore|expect-error|nocheck)\b/
+const PY_SUPPRESSION_RE = /#\s*(?:noqa|type:\s*ignore)\b/
+
+function isTestFile(filePath) {
+  return TEST_FILE_RE.test(String(filePath || '').replaceAll('\\', '/'))
+}
+
+function isGateFile(filePath) {
+  const p = String(filePath || '').replaceAll('\\', '/')
+  return (
+    p.startsWith('.github/workflows/') ||
+    p.startsWith('.github/actions/') ||
+    p.startsWith('.githooks/') ||
+    p === '.gitleaks.toml' ||
+    p.startsWith('scripts/ops/guard-') ||
+    p.startsWith('scripts/ops/check-') ||
+    p.startsWith('scripts/ops/ci-scope') ||
+    p.startsWith('scripts/ops/review-packet') ||
+    p.startsWith('scripts/ops/pr-enqueue') ||
+    p.startsWith('scripts/ops/pr-wait') ||
+    p.startsWith('scripts/ops/required-pr-checks') ||
+    p.startsWith('scripts/ops/cli-release-guard') ||
+    p.startsWith('scripts/ops/backend-ci') ||
+    p.startsWith('scripts/ops/frontend-ci') ||
+    p.startsWith('scripts/ops/worktree.') ||
+    /^scripts\/ops\/.*baseline/i.test(p)
+  )
+}
+
+function suppressionPatternFor(filePath) {
+  if (filePath.endsWith('.go')) return GO_SUPPRESSION_RE
+  if (filePath.endsWith('.py')) return PY_SUPPRESSION_RE
+  return JS_SUPPRESSION_RE
+}
+
+function unquoteGitPath(rawPath) {
+  return String(rawPath || '').replace(/^"|"$/g, '')
+}
+
+export function analyzeReviewRisks({ files = [], diff = '', fileContents = new Map() } = {}) {
+  const gateFiles = []
+  const deletedTestFiles = []
+  const statusByPath = new Map()
+
+  for (const entry of files) {
+    const [status = '', ...paths] = entry
+    const primaryPath = paths[paths.length - 1] || paths[0] || ''
+    statusByPath.set(primaryPath, status)
+    if (paths.some((p) => isGateFile(p))) {
+      gateFiles.push(primaryPath)
+    }
+    if (status.startsWith('D') && paths[0] && isTestFile(paths[0])) {
+      deletedTestFiles.push(paths[0])
+    } else if (status.startsWith('R') && paths[0] && paths[1] && isTestFile(paths[0]) && !isTestFile(paths[1])) {
+      deletedTestFiles.push(`${paths[0]} -> ${paths[1]}`)
+    }
+  }
+
+  const removedAssertionsByFile = new Map()
+  const suspectedWeakenings = []
+  const addedSkips = []
+  const addedSuppressions = []
+  const lineCtxCache = new Map()
+
+  const lineInfoFor = (file, lineNo, fallbackText) => {
+    if (fileContents.has(file)) {
+      if (!lineCtxCache.has(file)) {
+        lineCtxCache.set(file, scanFileLines(file, fileContents.get(file)))
+      }
+      const arr = lineCtxCache.get(file)
+      if (lineNo >= 1 && lineNo <= arr.length) return arr[lineNo - 1]
+    }
+    return scanFileLines(file, fallbackText)[0]
+  }
+
+  let currentFile = ''
+  let newLineNo = 0
+  let remainingOld = 0
+  let remainingNew = 0
+  let inHunk = false
+  let hunkRemovedStrong = 0
+  let hunkAddedStrong = 0
+  let hunkAddedWeak = 0
+  let hunkFirstWeakLine = 0
+
+  const flushHunk = () => {
+    if (
+      currentFile &&
+      isTestFile(currentFile) &&
+      !(statusByPath.get(currentFile) || '').startsWith('A') &&
+      hunkRemovedStrong > 0 &&
+      hunkAddedStrong < hunkRemovedStrong &&
+      hunkAddedWeak > 0
+    ) {
+      suspectedWeakenings.push({
+        file: currentFile,
+        line: hunkFirstWeakLine || newLineNo || 1,
+        removedStrong: hunkRemovedStrong,
+        addedStrong: hunkAddedStrong,
+        addedWeak: hunkAddedWeak,
+      })
+    }
+    hunkRemovedStrong = 0
+    hunkAddedStrong = 0
+    hunkAddedWeak = 0
+    hunkFirstWeakLine = 0
+  }
+
+  for (const rawLine of String(diff || '').split('\n')) {
+    if (!inHunk && rawLine.startsWith('diff --git ')) {
+      flushHunk()
+      const match = rawLine.match(/^diff --git a\/(.+?) b\/(.+)$/)
+      currentFile = match ? unquoteGitPath(match[2]) : ''
+      newLineNo = 0
+      continue
+    }
+    if (!inHunk && rawLine.startsWith('@@ ')) {
+      flushHunk()
+      const match = rawLine.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
+      if (match) {
+        remainingOld = match[2] === undefined ? 1 : Number(match[2])
+        newLineNo = Number(match[3])
+        remainingNew = match[4] === undefined ? 1 : Number(match[4])
+        inHunk = remainingOld > 0 || remainingNew > 0
+      }
+      continue
+    }
+    if (!currentFile || !inHunk) continue
+
+    const fileStatus = statusByPath.get(currentFile) || ''
+    const isModifiedExistingTest = isTestFile(currentFile) && !fileStatus.startsWith('A') && !fileStatus.startsWith('D')
+
+    if (rawLine.startsWith('-')) {
+      const content = rawLine.slice(1)
+      remainingOld = Math.max(0, remainingOld - 1)
+      if (isModifiedExistingTest) {
+        const codeOnly = scanFileLines(currentFile, content)[0].codeNoStrings
+        if (ASSERTION_RE.test(codeOnly)) {
+          removedAssertionsByFile.set(currentFile, (removedAssertionsByFile.get(currentFile) || 0) + 1)
+        }
+        if (STRONG_ASSERTION_RE.test(codeOnly)) {
+          hunkRemovedStrong += 1
+        }
+      }
+    } else if (rawLine.startsWith('+')) {
+      const content = rawLine.slice(1)
+      const lineNo = newLineNo
+      newLineNo += 1
+      remainingNew = Math.max(0, remainingNew - 1)
+      const needInfo = isTestFile(currentFile) || CODE_FILE_RE.test(currentFile)
+      const info = needInfo ? lineInfoFor(currentFile, lineNo, content) : null
+      if (isModifiedExistingTest && info) {
+        if (STRONG_ASSERTION_RE.test(info.codeNoStrings)) hunkAddedStrong += 1
+        if (WEAK_ASSERTION_RE.test(info.codeNoStrings)) {
+          hunkAddedWeak += 1
+          if (!hunkFirstWeakLine) hunkFirstWeakLine = lineNo
+        }
+      }
+      if (isTestFile(currentFile) && info && SKIP_MARKER_RE.test(info.codeNoStrings)) {
+        addedSkips.push({ file: currentFile, line: lineNo, snippet: content.trim().slice(0, 100) })
+      }
+      if (CODE_FILE_RE.test(currentFile) && !isGeneratedFile(currentFile, fileContents.get(currentFile) || '')) {
+        if (info?.commentText && suppressionPatternFor(currentFile).test(info.commentText)) {
+          addedSuppressions.push({ file: currentFile, line: lineNo, snippet: info.commentText.trim().slice(0, 100) })
+        }
+      }
+    } else if (rawLine.startsWith(' ')) {
+      newLineNo += 1
+      remainingOld = Math.max(0, remainingOld - 1)
+      remainingNew = Math.max(0, remainingNew - 1)
+    } else if (rawLine.startsWith('\\')) {
+      continue
+    }
+
+    if (remainingOld === 0 && remainingNew === 0) {
+      flushHunk()
+      inHunk = false
+    }
+  }
+  flushHunk()
+
+  const removedList = [...removedAssertionsByFile.entries()].map(([file, count]) => ({ file, count }))
+  const hasHighRisk =
+    gateFiles.length > 0 ||
+    deletedTestFiles.length > 0 ||
+    removedList.length > 0 ||
+    suspectedWeakenings.length > 0 ||
+    addedSkips.length > 0 ||
+    addedSuppressions.length > 0
+
+  return {
+    gateFiles: [...new Set(gateFiles)],
+    deletedTestFiles: [...new Set(deletedTestFiles)],
+    removedAssertionsByFile: removedList,
+    suspectedWeakenings,
+    addedSkips,
+    addedSuppressions,
+    hasHighRisk,
+  }
+}
+
+function formatRiskSummary(risks) {
+  if (!risks.hasHighRisk) {
+    return ['- 未命中门禁文件变动、既有断言删改、新增跳过或检查屏蔽信号。']
+  }
+  const lines = []
+  const cap = (items, fmt) => {
+    const shown = items.slice(0, 10).map(fmt)
+    if (items.length > 10) shown.push(`另有 ${items.length - 10} 处`)
+    return shown.join('、')
+  }
+  if (risks.gateFiles.length > 0) {
+    lines.push(
+      `- **[门禁与工作流变动]** 触及 ${cap(risks.gateFiles, (f) => `\`${f}\``)}：单维护者模式下请逐行核验是否存在放宽阈值、跳过检查或静默绕过。`,
+    )
+  }
+  if (risks.deletedTestFiles.length > 0) {
+    lines.push(`- **[删除既有测试文件]** ${cap(risks.deletedTestFiles, (f) => `\`${f}\``)}`)
+  }
+  if (risks.removedAssertionsByFile.length > 0) {
+    lines.push(
+      `- **[既有断言删改]** ${cap(risks.removedAssertionsByFile, (item) => `\`${item.file}\`（删除 ${item.count} 行断言）`)}`,
+    )
+  }
+  if (risks.suspectedWeakenings.length > 0) {
+    lines.push(
+      `- **[疑似强断言转弱断言]** ${cap(risks.suspectedWeakenings, (item) => `\`${item.file}:${item.line}\`（强断言 ${item.removedStrong}->${item.addedStrong}，新增弱断言 ${item.addedWeak}）`)}`,
+    )
+  }
+  if (risks.addedSkips.length > 0) {
+    lines.push(`- **[新增测试跳过标记]** ${cap(risks.addedSkips, (item) => `\`${item.file}:${item.line}\``)}`)
+  }
+  if (risks.addedSuppressions.length > 0) {
+    lines.push(`- **[新增检查屏蔽注释]** ${cap(risks.addedSuppressions, (item) => `\`${item.file}:${item.line}\``)}`)
+  }
+  return lines
+}
+
 export function collectGitState({ cwd, base }) {
   const top = git(cwd, ['rev-parse', '--show-toplevel'])
   if (top.status !== 0) throw new ReviewPacketError(`当前目录不是 git 仓库：${cwd}`)
@@ -220,11 +466,22 @@ export function collectGitState({ cwd, base }) {
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split('\t'))
-  return { root, repoRoot, branch, base, baseSha, baseDate, mergeBase, headSha, diff, files }
+  const fileContents = new Map()
+  for (const [status = '', ...paths] of files) {
+    if (status.startsWith('D')) continue
+    const target = paths[paths.length - 1]
+    if (!target || (!isTestFile(target) && !CODE_FILE_RE.test(target))) continue
+    const blob = git(root, ['show', `${headSha}:${target}`])
+    if (blob.status === 0) fileContents.set(target, blob.stdout)
+  }
+  return { root, repoRoot, branch, base, baseSha, baseDate, mergeBase, headSha, diff, files, fileContents }
 }
 
 export function buildPacket({ state, taskInputs, evidence, generatedAt }) {
   const fileLines = state.files.map(([status, ...paths]) => `  - ${status} \`${paths.join('` -> `')}\``)
+  const riskLines = formatRiskSummary(
+    analyzeReviewRisks({ files: state.files, diff: state.diff, fileContents: state.fileContents }),
+  )
   const taskBlocks = taskInputs.map(
     (item) => `### ${item.title}：\`${item.name}\`\n\n${fenced(item.text, 'markdown')}`,
   )
@@ -244,6 +501,10 @@ export function buildPacket({ state, taskInputs, evidence, generatedAt }) {
     `- 改动文件（${state.files.length}）:`,
     ...fileLines,
     '',
+    '## 高危变动摘要（测试与门禁）',
+    '',
+    ...riskLines,
+    '',
     '## 需求与 PR 输入',
     '',
     taskBlocks.join('\n\n'),
@@ -260,6 +521,7 @@ export function buildPacket({ state, taskInputs, evidence, generatedAt }) {
     '',
     '- 你在全新上下文中评审，只依据本包的需求/PR 正文、已提交 diff 与真实测试证据，不得索取或参考作者的对话、计划或自我评估。',
     '- 按 `AGENTS.md`、`.agents/rules/development-workflow.md`、`.agents/rules/lessons.md` 与公开仓边界核对：未验证假设、遗漏需求、测试是否真正命中需求、跨 diff 调用方波及、真实负载与安全边界、文档影响及公开仓红线。',
+    '- 若 `## 高危变动摘要（测试与门禁）` 命中任意信号，在给出 `verdict: PASS` 前必须逐项显式核销（确认未放宽门禁阈值、未留静默绕过、断言语义未变弱且跳过或屏蔽均有充分理由）。',
     '- 若有发现，必须按「问题 / 位置（文件:行）/ 证据 / 不修后果 / 严重度（阻断 | 建议 | 细节）/ 对应需求」结构输出；通过时也要写明核对过的文件与验证依据。',
     '- 返回结论时必须明确写出 `headSha: ' + state.headSha + '` 与 `verdict: PASS` 或 `verdict: BLOCK`（若出现新提交，旧结论自动失效，须基于新 head 重新评审）。',
     '',
