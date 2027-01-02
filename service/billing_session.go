@@ -236,6 +236,16 @@ func (s *BillingSession) GetPreConsumedQuota() int {
 }
 
 func (s *BillingSession) Reserve(targetQuota int) error {
+	return s.reserve(targetQuota, false)
+}
+
+// ReserveStrict behaves like Reserve but rejects insufficient wallet quota
+// instead of admitting wallet debt, and overrides any prior trust bypass.
+func (s *BillingSession) ReserveStrict(targetQuota int) error {
+	return s.reserve(targetQuota, true)
+}
+
+func (s *BillingSession) reserve(targetQuota int, strictAvailable bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -244,7 +254,8 @@ func (s *BillingSession) Reserve(targetQuota int) error {
 		_, imageRequest = s.relayInfo.Request.(*dto.ImageRequest)
 		imageRequest = imageRequest || s.relayInfo.ImageRequestCount > 0
 	}
-	if s.settled || s.refunded || s.settlementDelta != 0 || s.commitErr != nil || s.trusted && !imageRequest || targetQuota <= s.preConsumedQuota {
+	requireAvailable := imageRequest || strictAvailable
+	if s.settled || s.refunded || s.settlementDelta != 0 || s.commitErr != nil || (s.trusted && !requireAvailable) || targetQuota <= s.preConsumedQuota {
 		return nil
 	}
 
@@ -253,7 +264,7 @@ func (s *BillingSession) Reserve(targetQuota int) error {
 		return nil
 	}
 
-	if err := s.reserveFunding(delta, imageRequest); err != nil {
+	if err := s.reserveFunding(delta, requireAvailable); err != nil {
 		return err
 	}
 	if err := s.reserveToken(delta); err != nil {
@@ -264,7 +275,7 @@ func (s *BillingSession) Reserve(targetQuota int) error {
 	s.preConsumedQuota += delta
 	s.tokenConsumed += delta
 	s.extraReserved += delta
-	if imageRequest {
+	if requireAvailable {
 		s.trusted = false
 	}
 	s.syncRelayInfo()

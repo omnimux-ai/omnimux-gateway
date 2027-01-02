@@ -38,10 +38,11 @@ type ChannelPin struct {
 type ChannelFilterKind string
 
 const (
-	FilterRequestPath        ChannelFilterKind = "request_path"
-	FilterTaskPluginIdentity ChannelFilterKind = "task_plugin_identity"
-	FilterResponsesWebSocket ChannelFilterKind = "responses_websocket"
-	FilterExcludeChannels    ChannelFilterKind = "exclude_channels"
+	FilterRequestPath                ChannelFilterKind = "request_path"
+	FilterChannelTypes               ChannelFilterKind = "channel_types"
+	FilterTaskPluginIdentity         ChannelFilterKind = "task_plugin_identity"
+	FilterResponsesWebSocket         ChannelFilterKind = "responses_websocket"
+	FilterExcludeChannels            ChannelFilterKind = "exclude_channels"
 	FilterImageCapability            ChannelFilterKind = "image_capability_mismatch"
 	FilterImageCapabilityUnavailable ChannelFilterKind = "image_capability_unavailable"
 	FilterVideoCapability            ChannelFilterKind = "video_capability_mismatch"
@@ -53,6 +54,7 @@ const (
 type ChannelFilter struct {
 	Kind                   ChannelFilterKind
 	RequestPath            string
+	AllowedChannelTypes    []int
 	TaskPluginKey          string
 	TaskPluginKeys         []string
 	TaskPluginChannelTypes []int

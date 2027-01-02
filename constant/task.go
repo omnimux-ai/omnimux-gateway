@@ -11,6 +11,10 @@ const (
 	// type already resolves to a factory plugin, and a voice-training task must
 	// keep resolving to its own adaptor when it is polled later.
 	TaskPlatformVoiceClone = "volcvoice"
+
+	// TaskPlatformMiniMaxSpeech is the dedicated task platform for MiniMax async
+	// TTS, voice cloning, and voice design tasks.
+	TaskPlatformMiniMaxSpeech TaskPlatform = "minimax_speech"
 )
 
 const (
@@ -32,6 +36,10 @@ const (
 	// ownership record for the resulting voice, so this action is what makes a
 	// user's trained voices enumerable without a dedicated table.
 	TaskActionVoiceClone = "voice_clone"
+	// TaskActionVoiceDesign marks a text-to-voice design task.
+	TaskActionVoiceDesign = "voice_design"
+	// TaskActionAsyncTTS marks an asynchronous long-text speech synthesis task.
+	TaskActionAsyncTTS = "async_tts"
 
 	// Legacy aliases
 	TaskActionGenerate          = "generate"

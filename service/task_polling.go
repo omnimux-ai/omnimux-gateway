@@ -940,7 +940,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		return recordPollFailure(ctx, adaptor, task, snap.Status, pollClassUnrecognized, resp.StatusCode, unrecognizedPollDetail(taskResult.Reason, responseBody))
 	}
 
-	task.Data = redactVideoResponseBody(responseBody)
+	if task.Platform != constant.TaskPlatformMiniMaxSpeech {
+		task.Data = redactVideoResponseBody(responseBody)
+	}
 	if imageTaskRequiresOriginalReconciliation(task) {
 		task.PrivateData.ImageResultUnverified = false
 		task.PrivateData.PollFailures = 0

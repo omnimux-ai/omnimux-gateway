@@ -9,6 +9,7 @@ import (
 
 var filterEvalOrder = []dto.ChannelFilterKind{
 	dto.FilterExcludeChannels,
+	dto.FilterChannelTypes,
 	dto.FilterRequestPath,
 	dto.FilterTaskPluginIdentity,
 	dto.FilterResponsesWebSocket,
@@ -131,6 +132,8 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 	switch filter.Kind {
 	case dto.FilterExcludeChannels:
 		return !slices.Contains(filter.ExcludeChannelIDs, ch.Id)
+	case dto.FilterChannelTypes:
+		return len(filter.AllowedChannelTypes) == 0 || slices.Contains(filter.AllowedChannelTypes, ch.Type)
 	case dto.FilterRequestPath:
 		if filter.RequestPath == "" {
 			return true

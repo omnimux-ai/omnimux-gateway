@@ -261,3 +261,29 @@ func TestSubscriptionDebtTaskReplayAndRefundUseStoredAllocation(t *testing.T) {
 	require.NoError(t, model.DB.First(&sub, 1).Error)
 	assert.Equal(t, int64(850), sub.AmountUsed)
 }
+
+func TestWalletFundingReserveStrictAccumulatesForRefund(t *testing.T) {
+	c, info := setupSubscriptionDebtBilling(t, 1000, 1000)
+	info.UserSetting = dto.UserSetting{BillingPreference: "wallet_only"}
+	info.ForcePreConsume = true
+
+	session, apiErr := NewBillingSession(c, info, 100)
+	require.Nil(t, apiErr)
+	require.NoError(t, session.ReserveStrict(300))
+	require.NoError(t, session.ReserveStrict(500))
+
+	quota, err := model.GetUserQuota(1, true)
+	require.NoError(t, err)
+	assert.Equal(t, 500, quota)
+	var token model.Token
+	require.NoError(t, model.DB.First(&token, 1).Error)
+	assert.Equal(t, 500, token.RemainQuota)
+
+	session.Refund(c)
+	require.Eventually(t, func() bool {
+		q, qErr := model.GetUserQuota(1, true)
+		var tok model.Token
+		tErr := model.DB.First(&tok, 1).Error
+		return qErr == nil && tErr == nil && q == 1000 && tok.RemainQuota == 1000 && tok.UsedQuota == 0
+	}, 2*time.Second, 10*time.Millisecond)
+}

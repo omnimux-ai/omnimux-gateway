@@ -77,6 +77,22 @@ func GetAndValidAudioRequest(c *gin.Context, relayMode int) (*dto.AudioRequest, 
 			if err := validateVolcengineTTS3AudioRequest(audioRequest); err != nil {
 				return nil, err
 			}
+		} else if dto.IsMiniMaxTTSModel(audioRequest.Model) {
+			if err := validateMiniMaxTTSAudioRequest(audioRequest); err != nil {
+				return nil, err
+			}
+		}
+	case relayconstant.RelayModeAudioTranscription:
+		if audioRequest.Model == "" {
+			return nil, errors.New("model is required")
+		}
+		if audioRequest.ResponseFormat == "" {
+			audioRequest.ResponseFormat = "json"
+		}
+		if dto.IsMiniMaxASRModel(audioRequest.Model) {
+			if err := validateMiniMaxASRAudioRequest(c, audioRequest); err != nil {
+				return nil, err
+			}
 		}
 	default:
 		if audioRequest.Model == "" {
@@ -203,6 +219,177 @@ func validateVolcengineTTS3AudioRequest(req *dto.AudioRequest) error {
 	}
 
 	return nil
+}
+
+func validateMiniMaxTTSAudioRequest(req *dto.AudioRequest) error {
+	var meta struct {
+		Text         string `json:"text"`
+		OutputFormat string `json:"output_format"`
+		VoiceSetting *struct {
+			VoiceID string   `json:"voice_id"`
+			Speed   *float64 `json:"speed"`
+			Vol     *float64 `json:"vol"`
+			Pitch   *int     `json:"pitch"`
+		} `json:"voice_setting"`
+		VoiceModify *struct {
+			Pitch     *int `json:"pitch"`
+			Intensity *int `json:"intensity"`
+			Timbre    *int `json:"timbre"`
+		} `json:"voice_modify"`
+		TimbreWeights []struct {
+			VoiceID string `json:"voice_id"`
+			Weight  int    `json:"weight"`
+		} `json:"timbre_weights"`
+		Stream *bool `json:"stream"`
+	}
+	if trimmed := strings.TrimSpace(string(req.Metadata)); trimmed != "" && trimmed != "null" {
+		if err := common.Unmarshal(req.Metadata, &meta); err != nil {
+			return fmt.Errorf("invalid metadata: %w", err)
+		}
+	}
+
+	if strings.TrimSpace(req.Input) == "" && strings.TrimSpace(meta.Text) != "" {
+		req.Input = meta.Text
+	}
+	chars := dto.CountMiniMaxTTSBillableChars(req.Input)
+	if chars <= 0 {
+		return errors.New("input text is required")
+	}
+	if chars > dto.MiniMaxTTSSyncMaxBillableChars {
+		return fmt.Errorf("billable character count %d exceeds maximum %d", chars, dto.MiniMaxTTSSyncMaxBillableChars)
+	}
+
+	checkSpeed := func(name string, v *float64) error {
+		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0.5 || *v > 2.0) {
+			return fmt.Errorf("%s must be between 0.5 and 2.0", name)
+		}
+		return nil
+	}
+	checkVol := func(name string, v *float64) error {
+		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v <= 0 || *v > 10.0) {
+			return fmt.Errorf("%s must be in (0, 10]", name)
+		}
+		return nil
+	}
+	checkPitch := func(name string, v *int) error {
+		if v != nil && (*v < -12 || *v > 12) {
+			return fmt.Errorf("%s must be between -12 and 12", name)
+		}
+		return nil
+	}
+	checkMod := func(name string, v *int) error {
+		if v != nil && (*v < -100 || *v > 100) {
+			return fmt.Errorf("%s must be between -100 and 100", name)
+		}
+		return nil
+	}
+
+	if err := checkSpeed("speed", req.Speed); err != nil {
+		return err
+	}
+	if err := checkVol("volume", req.Volume); err != nil {
+		return err
+	}
+	if err := checkPitch("pitch", req.Pitch); err != nil {
+		return err
+	}
+	if meta.VoiceSetting != nil {
+		if err := checkSpeed("voice_setting.speed", meta.VoiceSetting.Speed); err != nil {
+			return err
+		}
+		if err := checkVol("voice_setting.vol", meta.VoiceSetting.Vol); err != nil {
+			return err
+		}
+		if err := checkPitch("voice_setting.pitch", meta.VoiceSetting.Pitch); err != nil {
+			return err
+		}
+	}
+	if meta.VoiceModify != nil {
+		if err := checkMod("voice_modify.pitch", meta.VoiceModify.Pitch); err != nil {
+			return err
+		}
+		if err := checkMod("voice_modify.intensity", meta.VoiceModify.Intensity); err != nil {
+			return err
+		}
+		if err := checkMod("voice_modify.timbre", meta.VoiceModify.Timbre); err != nil {
+			return err
+		}
+	}
+	if len(meta.TimbreWeights) > 4 {
+		return errors.New("timbre_weights accepts at most 4 voices")
+	}
+	for _, w := range meta.TimbreWeights {
+		if strings.TrimSpace(w.VoiceID) == "" {
+			return errors.New("timbre_weights[].voice_id is required")
+		}
+		if w.Weight < 1 || w.Weight > 100 {
+			return errors.New("timbre_weights[].weight must be between 1 and 100")
+		}
+	}
+	if outFmt := strings.ToLower(strings.TrimSpace(meta.OutputFormat)); outFmt != "" && outFmt != "hex" && outFmt != "url" {
+		return fmt.Errorf("output_format must be hex or url, got %q", meta.OutputFormat)
+	}
+	return nil
+}
+
+func validateMiniMaxASRAudioRequest(c *gin.Context, req *dto.AudioRequest) error {
+	if c == nil || c.Request == nil {
+		return errors.New("request context is required")
+	}
+	form, err := common.ParseMultipartFormReusable(c)
+	if err != nil {
+		return fmt.Errorf("invalid multipart form: %w", err)
+	}
+	files := form.File["file"]
+	if len(files) == 0 {
+		return errors.New("file is required")
+	}
+	fh := files[0]
+	if fh.Size > dto.MiniMaxASRMaxFileBytes {
+		return fmt.Errorf("audio file size %d exceeds maximum %d bytes", fh.Size, dto.MiniMaxASRMaxFileBytes)
+	}
+	responseFormat := strings.ToLower(strings.TrimSpace(req.ResponseFormat))
+	if list := form.Value["response_format"]; len(list) > 0 && strings.TrimSpace(list[0]) != "" {
+		responseFormat = strings.ToLower(strings.TrimSpace(list[0]))
+	}
+	switch responseFormat {
+	case "", "json", "verbose_json", "srt", "vtt":
+	default:
+		return fmt.Errorf("unsupported response_format %q for MiniMax ASR", responseFormat)
+	}
+	level := strings.ToLower(strings.TrimSpace(req.TimestampLevel))
+	if list := form.Value["timestamp_level"]; len(list) > 0 && strings.TrimSpace(list[0]) != "" {
+		level = strings.ToLower(strings.TrimSpace(list[0]))
+	}
+	if level != "" && level != "sentence" && level != "word" {
+		return fmt.Errorf("unsupported timestamp_level %q (sentence, word)", level)
+	}
+	isStream := req.StreamFormat == "sse" || (req.Stream != nil && *req.Stream)
+	if list := form.Value["stream"]; len(list) > 0 && strings.TrimSpace(list[0]) != "" {
+		parsed, parseErr := strconv.ParseBool(strings.TrimSpace(list[0]))
+		if parseErr != nil {
+			return fmt.Errorf("invalid stream value: %w", parseErr)
+		}
+		isStream = parsed
+	}
+	if isStream && responseFormat != "" && responseFormat != "json" {
+		return fmt.Errorf("stream=true is only supported with response_format=json, got %q", responseFormat)
+	}
+	language := strings.TrimSpace(c.GetHeader("language"))
+	if list := form.Value["language"]; len(list) > 0 && strings.TrimSpace(list[0]) != "" {
+		language = strings.TrimSpace(list[0])
+	}
+	if strings.ContainsAny(language, "\r\n\x00") {
+		return errors.New("invalid language header value")
+	}
+	// Check audio duration early when header metadata can be parsed so >500s rejects with 400.
+	lowerName := strings.ToLower(fh.Filename)
+	for _, allowed := range []string{".wav", ".aiff", ".aif", ".aifc", ".flac", ".m4a", ".mp3", ".aac", ".opus", ".ogg"} {
+		if strings.HasSuffix(lowerName, allowed) {
+			return nil
+		}
+	}
+	return fmt.Errorf("unsupported audio format for MiniMax ASR: %s", fh.Filename)
 }
 
 func GetAndValidateRerankRequest(c *gin.Context) (*dto.RerankRequest, error) {

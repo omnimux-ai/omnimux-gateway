@@ -652,17 +652,42 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 	}
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/audio") {
 		relayMode := relayconstant.RelayModeAudioSpeech
-		if strings.HasPrefix(c.Request.URL.Path, "/v1/audio/speech") {
-
+		switch {
+		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/speech/async"):
+			if c.Request.Method == http.MethodPost {
+				if req, err := getModelFromRequest(c); err == nil && req.Model != "" {
+					modelRequest.Model = req.Model
+					if req.Group != "" {
+						modelRequest.Group = req.Group
+					}
+				}
+				relayMode = relayconstant.RelayModeVideoSubmit
+			} else {
+				shouldSelectChannel = false
+				relayMode = relayconstant.RelayModeVideoFetchByID
+			}
+		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/voices/clone"):
+			if req, err := getModelFromRequest(c); err == nil && req.Model != "" {
+				modelRequest.Model = req.Model
+			}
+			modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "minimax-voice-clone")
+			relayMode = relayconstant.RelayModeVideoSubmit
+		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/voices/design"):
+			if req, err := getModelFromRequest(c); err == nil && req.Model != "" {
+				modelRequest.Model = req.Model
+			}
+			modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "minimax-voice-design")
+			relayMode = relayconstant.RelayModeVideoSubmit
+		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/speech"):
 			modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "tts-1")
-		} else if strings.HasPrefix(c.Request.URL.Path, "/v1/audio/translations") {
+		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/translations"):
 			// 先尝试从请求读取
 			if req, err := getModelFromRequest(c); err == nil && req.Model != "" {
 				modelRequest.Model = req.Model
 			}
 			modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "whisper-1")
 			relayMode = relayconstant.RelayModeAudioTranslation
-		} else if strings.HasPrefix(c.Request.URL.Path, "/v1/audio/transcriptions") {
+		case strings.HasPrefix(c.Request.URL.Path, "/v1/audio/transcriptions"):
 			// 先尝试从请求读取
 			if req, err := getModelFromRequest(c); err == nil && req.Model != "" {
 				modelRequest.Model = req.Model

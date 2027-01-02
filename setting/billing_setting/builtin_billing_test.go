@@ -438,3 +438,82 @@ func TestQwenAudioTranscriptionBuiltinPriceAndOverrides(t *testing.T) {
 		})
 	}
 }
+
+func TestMiniMaxSpeechBuiltinBillingAndSchemas(t *testing.T) {
+	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
+	saved := *settings
+	t.Cleanup(func() { *settings = saved })
+	*settings = billing_setting.BillingSetting{
+		BillingMode:       map[string]string{},
+		BillingExpr:       map[string]string{},
+		PluginBillingExpr: map[string]string{},
+	}
+
+	tokenCases := []struct {
+		model     string
+		tokens    int
+		wantQuota int
+	}{
+		{"minimax-asr-1.0", 60000, 190000},
+		{"asr-1.0", 60000, 190000},
+		{"minimax-speech-2.8-hd", 10000, 500000},
+		{"speech-2.8-hd", 10000, 500000},
+		{"minimax-speech-2.8-turbo", 10000, 300000},
+		{"speech-2.8-turbo", 10000, 300000},
+		{"speech-2.6-hd", 1000, 50000},
+		{"speech-2.6-turbo", 1000, 30000},
+		{"speech-02-hd", 1000, 50000},
+		{"speech-02-turbo", 1000, 30000},
+		{"speech-01-hd", 1000, 50000},
+		{"speech-01-turbo", 1000, 30000},
+	}
+	for _, tc := range tokenCases {
+		t.Run(tc.model, func(t *testing.T) {
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(tc.model))
+			expr, ok := billing_setting.GetBillingExpr(tc.model)
+			require.True(t, ok)
+			res, err := billingexpr.ComputeTieredQuotaWithRequest(&billingexpr.BillingSnapshot{
+				ExprString:   expr,
+				ExprHash:     billingexpr.ExprHashString(expr),
+				ExprVersion:  1,
+				GroupRatio:   1,
+				QuotaPerUnit: 500000,
+			}, billingexpr.TokenParams{P: float64(tc.tokens), Len: float64(tc.tokens)}, billingexpr.RequestInput{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantQuota, res.ActualQuotaAfterGroup)
+		})
+	}
+
+	taskCases := []struct {
+		model     string
+		units     float64
+		chars     float64
+		wantQuota int
+	}{
+		{"minimax-voice-clone", 1, 0, 750000},
+		{"minimax-voice-clone", 1, 1000, 800000},
+		{"minimax-voice-design", 1, 1000, 1515000},
+	}
+	for _, tc := range taskCases {
+		t.Run(tc.model, func(t *testing.T) {
+			expr, ok := billing_setting.GetBillingExpr(tc.model)
+			require.True(t, ok)
+			schema, examples, found := billing_setting.LookupNativeTaskUsage(tc.model)
+			require.True(t, found)
+			require.NotEmpty(t, examples)
+			assert.True(t, billing_setting.TaskExprCompatible(expr, schema))
+			res, err := billingexpr.ComputeTieredQuotaWithRequest(&billingexpr.BillingSnapshot{
+				ExprString:       expr,
+				ExprHash:         billingexpr.ExprHashString(expr),
+				ExprVersion:      1,
+				GroupRatio:       1,
+				QuotaPerUnit:     500000,
+				TaskUsageBilling: true,
+			}, billingexpr.TokenParams{}, billingexpr.RequestInput{
+				Usage: map[string]any{"units": tc.units, "characters": tc.chars},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantQuota, res.ActualQuotaAfterGroup)
+		})
+	}
+}

@@ -28,6 +28,25 @@ var builtinBillingExpr = map[string]string{
 	// Han ideographs count as 2 chars, other runes as 1 char, reported in prompt tokens (p).
 	"seed-tts-3.0":        `tier("standard", p * 21)`,
 	"doubao-seed-tts-3.0": `tier("standard", p * 21)`,
+	// https://platform.minimax.io/docs/pricing/overview (Pay-as-you-go Speech, 2027-01-02).
+	// ASR bills $0.38 / hour; at 1000 audio tokens / minute (60,000 tokens / hour), $6.333333 / 1M tokens.
+	"minimax-asr-1.0": `tier("standard", p * 6.333333)`,
+	"asr-1.0":         `tier("standard", p * 6.333333)`,
+	// Speech HD bills $100 / 1M billable chars; Turbo bills $60 / 1M billable chars.
+	"minimax-speech-2.8-hd":    `tier("standard", p * 100)`,
+	"speech-2.8-hd":            `tier("standard", p * 100)`,
+	"minimax-speech-2.8-turbo": `tier("standard", p * 60)`,
+	"speech-2.8-turbo":         `tier("standard", p * 60)`,
+	"speech-2.6-hd":            `tier("standard", p * 100)`,
+	"speech-2.6-turbo":         `tier("standard", p * 60)`,
+	"speech-02-hd":             `tier("standard", p * 100)`,
+	"speech-02-turbo":          `tier("standard", p * 60)`,
+	"speech-01-hd":             `tier("standard", p * 100)`,
+	"speech-01-turbo":          `tier("standard", p * 60)`,
+	// Voice Cloning charges $1.50 / voice upfront plus optional preview characters;
+	// Voice Design charges $3.00 / voice upfront plus preview characters at $30 / 1M chars.
+	"minimax-voice-clone":  `tier("base", u("units") * 1.5 + u("characters") * 100 / 1000000)`,
+	"minimax-voice-design": `tier("base", u("units") * 3 + u("characters") * 30 / 1000000)`,
 	// https://ai.google.dev/gemini-api/docs/pricing (Standard Paid Tier, 2026-11-27).
 	// Thinking tokens are included in output tokens (c); context caching is implicit read-only (cr).
 	// gemini-4-carbon uses its standard rate ($4/$20/$0.20, effective 2026-12-01; promo $2/$10/$0.10 through 2026-11-30).

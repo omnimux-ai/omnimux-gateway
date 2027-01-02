@@ -401,7 +401,11 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 	if billingexpr.UsesFixedPricing(exprStr) && !requestScopedFixed {
 		return "", nil, service.TaskErrorWrapper(fmt.Errorf("fixed pricing is not supported for task usage expressions"), "model_price_error", http.StatusBadRequest)
 	}
-	if billingexpr.UsesTokenVars(exprStr) || (!requestScopedFixed && !supported) {
+	tokenProvider, supportsTokenUsage := adaptor.(channel.TaskTokenUsageProvider)
+	usesTokenVars := billingexpr.UsesTokenVars(exprStr)
+	usesUsageVars := len(billingexpr.UsedUsageKeys(exprStr)) > 0
+	tokenUsageMode := usesTokenVars && !usesUsageVars && supportsTokenUsage && !requestScopedFixed
+	if (usesTokenVars && !tokenUsageMode) || (!requestScopedFixed && !tokenUsageMode && !supported) {
 		return "", nil, service.TaskErrorWrapper(fmt.Errorf("task model %s has no usage expression or meter", modelName), "model_price_error", http.StatusBadRequest)
 	}
 	sharedModel := pinnedPlugin.Generation.SharedModel(modelName) || pinnedPlugin.Generation.SharedModel(info.UpstreamModelName)
@@ -431,11 +435,18 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 		}
 	}
 	requestInput := billingexpr.RequestInput{}
+	tokenParams := billingexpr.TokenParams{}
 	if requestScopedFixed {
 		requestInput, err = helper.ResolveTaskBillingRequestInput(c, info, exprStr)
 		if err != nil {
 			return "", nil, service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)
 		}
+	} else if tokenUsageMode {
+		tokens, tokenErr := tokenProvider.ExtractTokenUsage(c, info)
+		if tokenErr != nil {
+			return "", nil, service.TaskErrorWrapperLocal(tokenErr, "plugin_usage_invalid", http.StatusBadRequest)
+		}
+		tokenParams = billingexpr.TokenParams{P: float64(tokens), Len: float64(tokens)}
 	} else {
 		if hasPreExtractedFacts {
 			facts = preExtractedFacts
@@ -449,7 +460,7 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 		}
 		requestInput = billingexpr.RequestInput{Usage: facts}
 	}
-	cost, trace, runErr := billingexpr.RunExprWithRequest(exprStr, billingexpr.TokenParams{}, requestInput)
+	cost, trace, runErr := billingexpr.RunExprWithRequest(exprStr, tokenParams, requestInput)
 	if runErr != nil || math.IsNaN(cost) || math.IsInf(cost, 0) || cost < 0 {
 		if runErr == nil {
 			runErr = fmt.Errorf("invalid task expression result")
@@ -459,7 +470,7 @@ func prepareTaskSubmissionPrice(c *gin.Context, info *relaycommon.RelayInfo, est
 	groupRatioInfo := helper.HandleGroupRatio(c, info)
 	beforeGroup := cost * common.QuotaPerUnit
 	taskUsageBilling := true
-	if requestScopedFixed {
+	if requestScopedFixed || tokenUsageMode {
 		beforeGroup = cost / 1_000_000 * common.QuotaPerUnit
 		taskUsageBilling = false
 	}
@@ -690,6 +701,22 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 				snap.UsageFacts = facts
 				snap.EstimatedTier = settlement.MatchedTier
 				noteTaskQuotaClamp(info, settlement.Clamp)
+			}
+		} else if !snap.TaskUsageBilling && billingexpr.UsesTokenVars(snap.ExprString) && !billingexpr.IsRequestScopedFixedPricing(snap.ExprString) {
+			if tokenProvider, ok := adaptor.(channel.TaskTokenUsageProvider); ok {
+				if actualTokens, hasActual := tokenProvider.ExtractSubmittedTokenUsage(parsed.TaskData); hasActual && actualTokens >= 0 {
+					params := billingexpr.TokenParams{P: float64(actualTokens), Len: float64(actualTokens)}
+					cost, trace, runErr := billingexpr.RunExprWithRequest(snap.ExprString, params, billingexpr.RequestInput{})
+					if runErr == nil && !math.IsNaN(cost) && !math.IsInf(cost, 0) && cost >= 0 {
+						beforeGroup := cost / 1_000_000 * snap.QuotaPerUnit
+						adjusted, clamp := common.QuotaRoundChecked(beforeGroup * snap.GroupRatio)
+						finalQuota = adjusted
+						snap.EstimatedQuotaBeforeGroup = beforeGroup
+						snap.EstimatedQuotaAfterGroup = adjusted
+						snap.EstimatedTier = trace.MatchedTier
+						noteTaskQuotaClamp(info, clamp)
+					}
+				}
 			}
 		}
 	} else {

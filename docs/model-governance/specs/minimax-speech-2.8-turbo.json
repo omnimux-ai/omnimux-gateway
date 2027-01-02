@@ -1,0 +1,213 @@
+{
+  "model_id": "minimax-speech-2.8-turbo",
+  "display_name": "MiniMax Speech 2.8 Turbo",
+  "family": "audio",
+  "vendor": "MiniMax",
+  "vendor_model_id": "speech-2.8-turbo",
+  "capability": "语音合成（高速版，支持同步 HTTP/WebSocket、双向流式 WebSocket 与异步长文本合成，40 种语言、语气词与情绪控制）",
+  "operations": [
+    "text_to_speech",
+    "emotion_control"
+  ],
+  "status": "documented",
+  "checked_at": "2027-01-02",
+  "endpoints": [
+    {
+      "name": "audio_speech",
+      "method": "POST",
+      "path": "/v1/audio/speech"
+    },
+    {
+      "name": "audio_speech_async",
+      "method": "POST",
+      "path": "/v1/audio/speech/async"
+    },
+    {
+      "name": "audio_speech_ws",
+      "method": "GET",
+      "path": "/v1/audio/speech/ws"
+    },
+    {
+      "name": "audio_speech_ws_bidi",
+      "method": "GET",
+      "path": "/v1/audio/speech/ws/bidi"
+    }
+  ],
+  "sources": [
+    {
+      "claim": "同步语音合成单次文本长度上限 10000 字符（prompt_max_chars = 10000），支持 40 种语言与 8 种情绪",
+      "url": "https://platform.minimax.cn/docs/guides/speech-t2a-websocket",
+      "quote": "同步语音合成支持基于文本到语音的同步生成，单次可处理最长 10,000 字符的文本。",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "speech-2.8-turbo 语速范围 [0.5, 2]、音量范围 (0, 10]、语调范围 [-12, 12]",
+      "url": "https://platform.minimax.cn/docs/api-reference/speech-t2a-http",
+      "quote": "合成音频的语速，取值越大，语速越快。取值范围 `[0.5,2]`，默认值为1.0",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "audio_setting.format 官方枚举支持 mp3 / pcm / flac / wav / pcmu_raw / pcmu_wav / opus",
+      "url": "https://platform.minimax.cn/docs/api-reference/speech-t2a-http",
+      "quote": "`pcmu_raw` 与 `pcmu_wav` 为 G.711 μ-law 编码（采样率 8\n            kHz；`pcmu_raw` 为无文件头裸数据，`pcmu_wav` 封装在 WAV 容器中）。`opus` 为 Ogg/Opus 编码",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "vol 音量官方取值范围 (0, 10]",
+      "url": "https://platform.minimax.cn/docs/api-reference/speech-t2a-http",
+      "quote": "合成音频的音量，取值越大，音量越高。取值范围 `(0,10]`，默认值为 1.0",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "pitch 语调范围 [-12, 12]",
+      "url": "https://platform.minimax.cn/docs/api-reference/speech-t2a-http",
+      "quote": "合成音频的语调，取值范围 `[-12,12]`，默认值为 0，其中 0 为原音色输出",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "官方按量付费价格：speech-2.8-turbo 同步与异步均为 $60 / M characters",
+      "url": "https://platform.minimax.io/docs/pricing/overview",
+      "quote": "| Synchronous Text to Speech | speech-2.8-turbo | \\$60 / M characters |",
+      "retrieved_at": "2027-01-02"
+    }
+  ],
+  "audio_kind": "tts",
+  "input_formats": [
+    "text"
+  ],
+  "max_input_bytes": null,
+  "max_input_seconds": null,
+  "output_formats": [
+    "mp3",
+    "pcm",
+    "flac",
+    "wav",
+    "pcmu_raw",
+    "pcmu_wav",
+    "opus"
+  ],
+  "voices": null,
+  "languages": [
+    "zh",
+    "yue",
+    "en",
+    "es",
+    "fr",
+    "ru",
+    "de",
+    "pt",
+    "ar",
+    "it",
+    "ja",
+    "ko",
+    "id",
+    "vi",
+    "tr",
+    "nl",
+    "uk",
+    "th",
+    "pl",
+    "ro",
+    "el",
+    "cs",
+    "fi",
+    "hi",
+    "bg",
+    "da",
+    "he",
+    "ms",
+    "fa",
+    "sk",
+    "sv",
+    "hr",
+    "fil",
+    "hu",
+    "no",
+    "sl",
+    "ca",
+    "nn",
+    "ta",
+    "af"
+  ],
+  "prompt_max_chars": 10000,
+  "parameters": [
+    {
+      "name": "speed",
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 2.0,
+      "default": 1.0,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "voice_setting.speed 官方取值范围 [0.5, 2]"
+      }
+    },
+    {
+      "name": "vol",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10.0,
+      "default": 1.0,
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "官方文档为开区间 (0, 10]，保守最小步进下限取 0.01"
+      }
+    },
+    {
+      "name": "pitch",
+      "type": "integer",
+      "minimum": -12,
+      "maximum": 12,
+      "default": 0,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "voice_setting.pitch 官方取值范围 [-12, 12]"
+      }
+    },
+    {
+      "name": "response_format",
+      "type": "enum",
+      "enum": [
+        "mp3",
+        "pcm",
+        "flac",
+        "wav",
+        "pcmu_raw",
+        "pcmu_wav",
+        "opus"
+      ],
+      "default": "mp3",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "OpenAI 兼容音频编码格式参数（映射到上游 audio_setting.format）；顶层 metadata.output_format 仅用于 hex/url 传输载体"
+      }
+    },
+    {
+      "name": "stream",
+      "type": "boolean",
+      "default": false,
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "同步 HTTP 接口支持 stream=true SSE 流式输出"
+      }
+    }
+  ],
+  "unknowns": [
+    "本模型为文本转语音接口，不直接接受音频文件输入，故 max_input_bytes 与 max_input_seconds 记 null",
+    "官方系统音色数量持续动态更新，需经音色查询接口实时获取，故 voices 记 null"
+  ],
+  "notes": "MiniMax 新一代高速语音合成模型 speech-2.8-turbo，公开 ID minimax-speech-2.8-turbo（兼容原名 speech-2.8-turbo）。同步接口单次上限 10,000 字符；异步长文本接口单次文本或单个 txt 文件上限 100,000 字符、zip 总计上限 1,000,000 字符（汉字计 2 字符，其余计 1 字符）。",
+  "billing": {
+    "unit": "per_million_chars",
+    "unit_label": {
+      "zh": "每百万计费字符",
+      "en": "per 1M billable chars"
+    },
+    "pricing_basis": "input_chars",
+    "unit_price_usd": 60,
+    "notes": {
+      "zh": "官方按量付费价：speech-2.8-turbo 为 $60/百万计费字符（国内站 ¥2.00/万字符，汉字计 2 字符，其余计 1 字符）。实际结算遵循计费表达式与分组倍率配置。",
+      "en": "Official pay-as-you-go pricing: $60 per 1M billable chars for speech-2.8-turbo (CN ¥2.00/10k chars; 2 per Han character, 1 per other character). Effective charges follow gateway billing expressions and group multipliers."
+    }
+  }
+}
