@@ -29,6 +29,7 @@ jobs:
       cli: ${{ steps.classify.outputs.cli }}
       cli_installer: ${{ steps.classify.outputs.cli_installer }}
       model_contract: ${{ steps.classify.outputs.model_contract }}
+      python_services: ${{ steps.classify.outputs.python_services }}
       reason: ${{ steps.classify.outputs.reason }}
     steps:
       - name: Checkout
@@ -439,6 +440,9 @@ jobs:
         working-directory: services/inspiration
         run: GOWORK=off go build -trimpath ./...
 
+      - name: Enforce Go lower-layer dependency ratchet
+        run: node scripts/ops/check-go-layer-deps.mjs
+
       - name: Test remaining root, relaykit, tokenkit, and inspiration modules
         env:
           SOURCE_COMMIT: ${{ github.sha }}
@@ -460,6 +464,7 @@ jobs:
             scripts/ops/guard-public-boundary.test.mjs \
             scripts/ops/check-pr-body.test.mjs \
             scripts/ops/check-test-hygiene.test.mjs \
+            scripts/ops/check-go-layer-deps.test.mjs \
             scripts/ops/review-packet.test.mjs \
             scripts/ops/pr-enqueue.test.mjs \
             scripts/ops/worktree.test.mjs \
@@ -773,4 +778,51 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+
+  python-services:
+    name: Python sidecar unit tests
+    needs: [changes]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require CI scope classification to succeed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SCOPE_FLAG: ${{ needs.changes.outputs.python_services }}
+        run: |
+          test "$CHANGES_RESULT" = success
+          case "$SCOPE_FLAG" in true|false) ;; *) echo "invalid python_services scope: $SCOPE_FLAG" >&2; exit 1 ;; esac
+
+      - name: Skip notice (no Python sidecar changes)
+        if: needs.changes.result == 'success' && needs.changes.outputs.python_services != 'true'
+        env:
+          REASON: ${{ needs.changes.outputs.reason }}
+        run: echo "Python sidecar unit tests skipped by scope classifier ($REASON)"
+
+      - name: Checkout
+        if: needs.changes.result == 'success' && needs.changes.outputs.python_services == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        if: needs.changes.result == 'success' && needs.changes.outputs.python_services == 'true'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: services/motion-depth/requirements-test.txt
+
+      - name: Install lightweight Python test dependencies
+        if: needs.changes.result == 'success' && needs.changes.outputs.python_services == 'true'
+        run: python3 -m pip install --no-cache-dir -r services/motion-depth/requirements-test.txt
+
+      - name: Run motion-depth unit tests
+        if: needs.changes.result == 'success' && needs.changes.outputs.python_services == 'true'
+        run: python3 -m unittest discover -s services/motion-depth -p 'test_*.py' -v
+
+      - name: Run motion-face-lock unit tests
+        if: needs.changes.result == 'success' && needs.changes.outputs.python_services == 'true'
+        run: python3 -m unittest discover -s services/motion-face-lock -p 'test_*.py' -v
 

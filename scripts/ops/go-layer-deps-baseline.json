@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "lowerLayers": ["model", "common", "pkg", "constant", "dto", "types"],
+  "upperLayers": ["service", "relay", "controller", "router", "middleware"],
+  "entries": [
+    {
+      "source": "model/influencer_recommendation.go",
+      "target": "service/influencer",
+      "origin": "fork-debt"
+    },
+    {
+      "source": "model/influencer_search.go",
+      "target": "service/influencer",
+      "origin": "fork-debt"
+    },
+    {
+      "source": "model/influencer_supply_loop.go",
+      "target": "service/influencer",
+      "origin": "fork-debt"
+    },
+    {
+      "source": "model/task.go",
+      "target": "relay/common",
+      "origin": "upstream-legacy"
+    },
+    {
+      "source": "pkg/jsplugin/registry.go",
+      "target": "relay/common",
+      "origin": "upstream-legacy"
+    },
+    {
+      "source": "pkg/perf_metrics/metrics.go",
+      "target": "relay/common",
+      "origin": "upstream-legacy"
+    },
+    {
+      "source": "pkg/perf_metrics/outcome.go",
+      "target": "relay/common",
+      "origin": "upstream-legacy"
+    }
+  ]
+}

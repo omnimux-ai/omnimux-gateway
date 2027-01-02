@@ -60,6 +60,11 @@ if command -v node >/dev/null 2>&1 && [ -n "${TOP}" ]; then
   if [ -f "${TOP}/scripts/ops/check-test-hygiene.mjs" ]; then
     node "${TOP}/scripts/ops/check-test-hygiene.mjs" --staged
   fi
+  if [ -f "${TOP}/scripts/ops/check-go-layer-deps.mjs" ]; then
+    if git diff --cached --diff-filter=ACMR --name-only | grep -qE '(\.go$|^scripts/ops/go-layer-deps-baseline\.json$)'; then
+      node "${TOP}/scripts/ops/check-go-layer-deps.mjs"
+    fi
+  fi
   if [ -f "${TOP}/scripts/ops/check-supplier-names.mjs" ]; then
     node "${TOP}/scripts/ops/check-supplier-names.mjs"
   fi
