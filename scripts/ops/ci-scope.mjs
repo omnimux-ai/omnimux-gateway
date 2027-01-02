@@ -3,11 +3,11 @@
  * scripts/ops/ci-scope.mjs
  *
  * Fail-closed path-based CI scope classifier for omnimux-gateway.
- * Emits five independent boolean flags (`backend`, `frontend`, `cli`,
- * `cli_installer`, `model_contract`) plus a compact `reason` string.
+ * Emits six independent boolean flags (`backend`, `frontend`, `cli`,
+ * `cli_installer`, `model_contract`, `python_services`) plus a compact `reason` string.
  *
  * Any unrecognized path, missing commit, empty diff, or non-PR/merge_group
- * event enables all five scopes so required gates never skip unsafely.
+ * event enables all six scopes so required gates never skip unsafely.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -18,7 +18,9 @@ import { fileURLToPath } from 'node:url'
 const FULL_SHA = /^[a-f0-9]{40}$/i
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-const ALL_SCOPES = ['backend', 'frontend', 'cli', 'cli_installer', 'model_contract']
+const ALL_SCOPES = ['backend', 'frontend', 'cli', 'cli_installer', 'model_contract', 'python_services']
+
+const PYTHON_SERVICE_PREFIXES = ['services/motion-depth/', 'services/motion-face-lock/']
 
 const FULL_SUITE_EXACT = new Set([
   '.github/workflows/ci.yml',
@@ -157,6 +159,7 @@ export function classifyChangedFiles(files, options = {}) {
     cli: false,
     cli_installer: false,
     model_contract: false,
+    python_services: false,
     reasons: [],
   }
   const seenReasons = new Set()
@@ -300,6 +303,13 @@ export function classifyChangedFiles(files, options = {}) {
       continue
     }
 
+    // 6b. Single-file Python sidecar services (do not trigger full Go backend suite)
+    if (hasPrefix(file, PYTHON_SERVICE_PREFIXES)) {
+      result.python_services = true
+      addReason('python-services')
+      continue
+    }
+
     // 7. Pure backend / ops scripts
     if (BACKEND_EXACT.has(file) || hasPrefix(file, BACKEND_PREFIXES)) {
       result.backend = true
@@ -363,6 +373,7 @@ export function resolveCiScope(options = {}, deps = {}) {
     cli: true,
     cli_installer: true,
     model_contract: true,
+    python_services: true,
     reasons: [reason],
   })
 
@@ -418,6 +429,7 @@ export function main(argv = process.argv.slice(2), deps = {}) {
     cli: scope.cli,
     cli_installer: scope.cli_installer,
     model_contract: scope.model_contract,
+    python_services: scope.python_services,
     reason,
   }
   if (options.githubOutput) {
