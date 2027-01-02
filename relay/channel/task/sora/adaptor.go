@@ -518,6 +518,14 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 					}
 					return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 				}
+			case kitdto.ImageEditsProtocolOpenAIMultipart:
+				if hasRefs {
+					if !IsGPTImage26Model(info) {
+						return "", fmt.Errorf("openai_multipart protocol is not supported by %s body serializer", info.OriginModelName)
+					}
+					return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
+				}
+				return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
 			case kitdto.ImageEditsProtocolImageURLsJSON, kitdto.ImageEditsProtocolNone, "":
 				return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
 			}
@@ -555,7 +563,19 @@ func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info
 		req.Header.Set("Accept", "application/json")
 		return nil
 	}
-	if IsGrokImagineImage(info) || isGrokImagineVideo(info) {
+	if IsGrokImagineImage(info) {
+		contentType := ""
+		if c != nil {
+			contentType = strings.TrimSpace(c.GetString(imageTaskContentTypeKey))
+		}
+		if contentType == "" {
+			contentType = "application/json"
+		}
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("Accept", "application/json")
+		return nil
+	}
+	if isGrokImagineVideo(info) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
 		return nil
@@ -587,6 +607,15 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		if err := common.Unmarshal(cachedBody, &bodyMap); err == nil {
 			modelName := info.UpstreamModelName
 			if IsGrokImagineImage(info) {
+				if c != nil {
+					// Reset any multipart Content-Type left on c by a prior retry attempt.
+					c.Set(imageTaskContentTypeKey, "")
+				}
+				if cap, hasCap := lookupChannelImageCapability(info); hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIMultipart && !IsGPTImage26Model(info) {
+					if IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages) {
+						return nil, fmt.Errorf("openai_multipart protocol is not supported by %s body serializer", info.OriginModelName)
+					}
+				}
 				modelName = grokImagineImageUpstreamModel(modelName)
 			} else if isGrokImagineVideo(info) {
 				modelName = grokImagineUpstreamModel(modelName)
@@ -604,11 +633,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			}
 			bodyMap["model"] = modelName
 			if IsGPTImage26Model(info) {
-				newBody, err := buildGPTImage26UpstreamBody(c, info, modelName, bodyMap)
-				if err != nil {
-					return nil, err
-				}
-				return bytes.NewReader(newBody), nil
+				return buildGPTImage26RequestBody(c, info, modelName, bodyMap)
 			}
 			if IsNanoBanana3Model(info) {
 				newBody, err := buildNanoBanana3UpstreamBody(c, info, modelName, bodyMap)
