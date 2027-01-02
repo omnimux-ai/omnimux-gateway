@@ -31,6 +31,7 @@ import { useEffect } from 'react'
 import { NavigationProgress } from '@/components/navigation-progress'
 import { Toaster } from '@/components/ui/sonner'
 import { ThemeCustomizationProvider } from '@/context/theme-customization-provider'
+import { buildSignInRedirectDestination } from '@/features/auth/lib/auth-redirect'
 import { saveAffiliateCode } from '@/features/auth/lib/storage'
 import { GeneralError } from '@/features/errors/general-error'
 import { NotFoundError } from '@/features/errors/not-found-error'
@@ -153,7 +154,16 @@ function RootComponent() {
         if (currentSID && event.sid === currentSID) {
           clearAuthenticatedClientState(queryClient, false)
           if (!isDesktopEmbedMode()) {
-            void navigate({ to: '/sign-in', replace: true })
+            const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
+            const redirectTarget = buildSignInRedirectDestination(
+              currentHref,
+              window.location.origin
+            )
+            void navigate({
+              to: '/sign-in',
+              search: redirectTarget ? { redirect: redirectTarget } : {},
+              replace: true,
+            })
           }
         }
       }),

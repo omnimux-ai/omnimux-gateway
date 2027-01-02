@@ -10217,6 +10217,19 @@
     "Sign in or sign up": "Đăng nhập hoặc đăng ký",
     "Sign in with SMS": "Đăng nhập bằng SMS",
     "Sign in with password": "Đăng nhập bằng mật khẩu",
-    "Verification code sent": "Đã gửi mã xác minh"
+    "Verification code sent": "Đã gửi mã xác minh",
+    "Sign in to continue authorization": "Đăng nhập để tiếp tục ủy quyền",
+    "Authorize sign-in": "Ủy quyền đăng nhập",
+    "Client authorization": "Ủy quyền ứng dụng khách",
+    "Only continue if you started this sign-in request": "Chỉ tiếp tục nếu bạn tự bắt đầu yêu cầu đăng nhập này",
+    "Sign in and authorize": "Đăng nhập và ủy quyền",
+    "Completing authorization...": "Đang hoàn tất ủy quyền...",
+    "Confirm authorization": "Xác nhận ủy quyền",
+    "Only confirm if you started this in {{client}}": "Chỉ xác nhận nếu bạn bắt đầu từ {{client}}",
+    "Verification successful": "Xác minh thành công",
+    "You can close this page and return to {{client}}.": "Bạn có thể đóng trang này và quay lại {{client}}.",
+    "No credentials were issued.": "Không có thông tin xác thực nào được cấp.",
+    "Includes template publish admin permission": "Bao gồm quyền quản trị xuất bản mẫu",
+    "Manage API keys and files for 30 days": "Quản lý khóa API và tệp trong 30 ngày"
   }
 }

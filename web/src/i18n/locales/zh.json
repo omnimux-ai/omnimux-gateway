@@ -10217,6 +10217,19 @@
     "Sign in or sign up": "登录或注册",
     "Sign in with SMS": "使用手机验证码登录",
     "Sign in with password": "使用账号密码登录",
-    "Verification code sent": "验证码已发送"
+    "Verification code sent": "验证码已发送",
+    "Sign in to continue authorization": "登录后继续授权",
+    "Authorize sign-in": "授权登录",
+    "Client authorization": "客户端授权",
+    "Only continue if you started this sign-in request": "仅在本人发起登录授权时继续",
+    "Sign in and authorize": "登录并确认授权",
+    "Completing authorization...": "正在完成授权...",
+    "Confirm authorization": "确认授权",
+    "Only confirm if you started this in {{client}}": "仅在本人于 {{client}} 发起时确认",
+    "Verification successful": "验证登录成功",
+    "You can close this page and return to {{client}}.": "已完成验证，请关闭此页返回 {{client}}。",
+    "No credentials were issued.": "未发放任何凭据。",
+    "Includes template publish admin permission": "包含模板发布管理权限",
+    "Manage API keys and files for 30 days": "管理 API 密钥和文件（有效期 30 天）"
   }
 }

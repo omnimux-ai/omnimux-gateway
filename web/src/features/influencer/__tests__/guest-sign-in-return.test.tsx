@@ -257,7 +257,7 @@ describe('guest on the video recreate workbench', () => {
 
   it('still sends any other signed-in 401 to sign-in', async () => {
     await expect(api.get('/api/user/self')).rejects.toBeInstanceOf(AxiosError)
-    expect(replace).toHaveBeenCalledWith('/sign-in')
+    expect(replace).toHaveBeenCalledWith('/sign-in?redirect=%2Finfluencer')
   })
 
   it('returns to /influencer after sign-in and fills the reference slot', async () => {

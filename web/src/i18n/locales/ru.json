@@ -10217,6 +10217,19 @@
     "Sign in or sign up": "Войти или зарегистрироваться",
     "Sign in with SMS": "Войти по СМС",
     "Sign in with password": "Войти с паролем",
-    "Verification code sent": "Код подтверждения отправлен"
+    "Verification code sent": "Код подтверждения отправлен",
+    "Sign in to continue authorization": "Войдите, чтобы продолжить авторизацию",
+    "Authorize sign-in": "Авторизация входа",
+    "Client authorization": "Авторизация клиента",
+    "Only continue if you started this sign-in request": "Продолжайте, только если вы сами начали этот запрос на вход",
+    "Sign in and authorize": "Войти и подтвердить",
+    "Completing authorization...": "Завершение авторизации...",
+    "Confirm authorization": "Подтвердить авторизацию",
+    "Only confirm if you started this in {{client}}": "Подтверждайте, только если вы начали это в {{client}}",
+    "Verification successful": "Проверка выполнена успешно",
+    "You can close this page and return to {{client}}.": "Вы можете закрыть эту страницу и вернуться в {{client}}.",
+    "No credentials were issued.": "Учетные данные не выдавались.",
+    "Includes template publish admin permission": "Включает права администратора публикации шаблонов",
+    "Manage API keys and files for 30 days": "Управление API-ключами и файлами в течение 30 дней"
   }
 }

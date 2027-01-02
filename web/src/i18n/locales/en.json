@@ -10217,6 +10217,19 @@
     "Sign in or sign up": "Sign in or sign up",
     "Sign in with SMS": "Sign in with SMS",
     "Sign in with password": "Sign in with password",
-    "Verification code sent": "Verification code sent"
+    "Verification code sent": "Verification code sent",
+    "Sign in to continue authorization": "Sign in to continue authorization",
+    "Authorize sign-in": "Authorize sign-in",
+    "Client authorization": "Client authorization",
+    "Only continue if you started this sign-in request": "Only continue if you started this sign-in request",
+    "Sign in and authorize": "Sign in and authorize",
+    "Completing authorization...": "Completing authorization...",
+    "Confirm authorization": "Confirm authorization",
+    "Only confirm if you started this in {{client}}": "Only confirm if you started this in {{client}}",
+    "Verification successful": "Verification successful",
+    "You can close this page and return to {{client}}.": "You can close this page and return to {{client}}.",
+    "No credentials were issued.": "No credentials were issued.",
+    "Includes template publish admin permission": "Includes template publish admin permission",
+    "Manage API keys and files for 30 days": "Manage API keys and files for 30 days"
   }
 }

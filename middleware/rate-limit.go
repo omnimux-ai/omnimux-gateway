@@ -242,7 +242,7 @@ const (
 )
 
 // fork: DeviceLoginTokenRateLimit bounds RFC 8628 device-token polling in its
-// own per-IP bucket so legitimate 5-second polling across a 15-minute flow
+// own per-IP bucket so legitimate 2-second polling across a 15-minute flow
 // never consumes the shared CriticalRateLimit ("CT") budget used by login,
 // code creation, approval, and verification endpoints.
 func DeviceLoginTokenRateLimit() func(c *gin.Context) {
