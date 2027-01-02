@@ -140,12 +140,121 @@ func TestApplyChannelPinPreservesOriginTasksAndRetryMode(t *testing.T) {
 }
 
 func TestTaskModel2DtoNormalizesLegacyAction(t *testing.T) {
-	task := &model.Task{Action: "firstTailGenerate"}
+	cases := []struct {
+		name string
+		task model.Task
+		want string
+	}{
+		{
+			name: "legacy video firstTailGenerate",
+			task: model.Task{Action: "firstTailGenerate"},
+			want: constant.TaskActionFirstTailToVideo,
+		},
+		{
+			name: "legacy video generate remains image_to_video",
+			task: model.Task{
+				Action:     constant.TaskActionGenerate,
+				Properties: model.Properties{OriginModelName: "grok-imagine-video"},
+			},
+			want: constant.TaskActionImageToVideo,
+		},
+		{
+			name: "legacy persisted gpt-image-2.6 generate without result url maps to text_to_image",
+			task: model.Task{
+				Action:     constant.TaskActionGenerate,
+				Properties: model.Properties{OriginModelName: "gpt-image-2.6"},
+			},
+			want: constant.TaskActionTextToImage,
+		},
+		{
+			name: "legacy persisted seedream-5-5 generate without result url maps to text_to_image",
+			task: model.Task{
+				Action:     constant.TaskActionGenerate,
+				Properties: model.Properties{OriginModelName: "seedream-5-5"},
+			},
+			want: constant.TaskActionTextToImage,
+		},
+		{
+			name: "legacy persisted upstream-only async image generate maps to text_to_image",
+			task: model.Task{
+				Action:     constant.TaskActionGenerate,
+				Properties: model.Properties{UpstreamModelName: "gpt-image-2.6-ext"},
+			},
+			want: constant.TaskActionTextToImage,
+		},
+		{
+			name: "legacy persisted non-image model with png result url maps to text_to_image",
+			task: model.Task{
+				Action:      constant.TaskActionGenerate,
+				Properties:  model.Properties{OriginModelName: "custom-model"},
+				PrivateData: model.TaskPrivateData{ResultURL: "https://cdn.example/out.png"},
+			},
+			want: constant.TaskActionTextToImage,
+		},
+		{
+			name: "canonical text_to_image preserved",
+			task: model.Task{
+				Action:     constant.TaskActionTextToImage,
+				Properties: model.Properties{OriginModelName: "gpt-image-2.6"},
+			},
+			want: constant.TaskActionTextToImage,
+		},
+		{
+			name: "canonical image_to_image preserved",
+			task: model.Task{
+				Action:     constant.TaskActionImageToImage,
+				Properties: model.Properties{OriginModelName: "gpt-image-2.6"},
+			},
+			want: constant.TaskActionImageToImage,
+		},
+		{
+			name: "imageEdit preserved",
+			task: model.Task{
+				Action:     constant.TaskActionImageEdit,
+				Properties: model.Properties{OriginModelName: "gpt-image-2.6"},
+			},
+			want: constant.TaskActionImageEdit,
+		},
+	}
 
-	dtoTask := TaskModel2Dto(task)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rawAction := tc.task.Action
+			dtoTask := TaskModel2Dto(&tc.task)
 
-	assert.Equal(t, constant.TaskActionFirstTailToVideo, dtoTask.Action)
-	assert.Equal(t, "firstTailGenerate", task.Action)
+			assert.Equal(t, tc.want, dtoTask.Action)
+			assert.Equal(t, rawAction, tc.task.Action)
+		})
+	}
+
+	t.Run("GET /v1/images/tasks returns text_to_image for legacy persisted generate row", func(t *testing.T) {
+		db := setupRelayChannelDB(t)
+		require.NoError(t, db.AutoMigrate(&model.Task{}))
+		task := &model.Task{
+			TaskID:     "task_gpt_image_26_legacy_generate",
+			UserId:     42,
+			ChannelId:  1,
+			Platform:   constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora)),
+			Action:     constant.TaskActionGenerate,
+			Status:     model.TaskStatusSuccess,
+			Progress:   "100%",
+			Properties: model.Properties{OriginModelName: "gpt-image-2.6", UpstreamModelName: "gpt-image-2.6-ext"},
+			PrivateData: model.TaskPrivateData{
+				ResultURL: "https://cdn.example/out.png",
+			},
+		}
+		require.NoError(t, db.Create(task).Error)
+
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/images/tasks/"+task.TaskID, nil)
+		c.Set("id", 42)
+		c.Params = gin.Params{{Key: "task_id", Value: task.TaskID}}
+		body, taskErr := videoFetchByIDRespBodyBuilder(c)
+		require.Nil(t, taskErr)
+		var resp dto.TaskResponse[dto.TaskDto]
+		require.NoError(t, common.Unmarshal(body, &resp))
+		assert.Equal(t, constant.TaskActionTextToImage, resp.Data.Action)
+	})
 }
 
 const mappingOrderSubmitPlugin = `

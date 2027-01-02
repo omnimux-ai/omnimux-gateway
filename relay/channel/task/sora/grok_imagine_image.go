@@ -886,8 +886,10 @@ func validateGPTImage26ImageRequest(c *gin.Context, info *relaycommon.RelayInfo,
 	if info != nil && info.TaskRelayInfo != nil {
 		if isImageEditRequestPath(c) {
 			info.Action = constant.TaskActionImageEdit
+		} else if len(params.ImageURLs) > 0 {
+			info.Action = constant.TaskActionImageToImage
 		} else {
-			info.Action = constant.TaskActionGenerate
+			info.Action = constant.TaskActionTextToImage
 		}
 		info.HasReferenceImages = len(params.ImageURLs) > 0
 	}

@@ -24,7 +24,9 @@ const (
 	// TaskActionImageEdit marks an image request carrying reference material.
 	// Adaptors that understand a reference share this value so the action string
 	// stays comparable across channel types.
-	TaskActionImageEdit = "imageEdit"
+	TaskActionImageEdit    = "imageEdit"
+	TaskActionTextToImage  = "text_to_image"
+	TaskActionImageToImage = "image_to_image"
 
 	// TaskActionVoiceClone marks a voice-training task. The task row is also the
 	// ownership record for the resulting voice, so this action is what makes a
