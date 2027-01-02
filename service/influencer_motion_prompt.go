@@ -59,8 +59,8 @@ const (
 	influencerMotionMaxReplyBytes = 2 * 1024 * 1024
 
 	// influencerMotionPlannerMaxRoutes bounds candidate route retries inside
-	// the single low-cost group.
-	influencerMotionPlannerMaxRoutes       = 4
+	// the single low-cost group across multi-model, multi-supplier chains.
+	influencerMotionPlannerMaxRoutes       = 8
 	influencerMotionPlannerMaxOutputTokens = 16384
 )
 

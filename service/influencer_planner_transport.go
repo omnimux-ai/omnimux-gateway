@@ -182,6 +182,13 @@ func LogInvalidInfluencerPlannerGroupEnvs() []error {
 	return errs
 }
 
+func influencerPlannerProtocolForChannel(modelName string, channel *model.Channel) influencerPlannerProtocol {
+	if channel != nil && channel.Type == constant.ChannelTypeOpenAI {
+		return influencerPlannerProtocolOpenAIChat
+	}
+	return influencerPlannerProtocolForModel(modelName)
+}
+
 func influencerPlannerProtocolForModel(modelName string) influencerPlannerProtocol {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "gemini-") {
 		return influencerPlannerProtocolGeminiNative
@@ -686,41 +693,6 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 		if attemptsUsed >= cfg.MaxRoutes {
 			break
 		}
-		protocol := influencerPlannerProtocolForModel(candidateModel)
-		if modelIdx == 0 && cfg.Protocol != "" {
-			protocol = cfg.Protocol
-		}
-		if protocol == influencerPlannerProtocolGeminiNative && !preparedPartsReady {
-			var err error
-			preparedParts, err = influencerMotionNativeParts(cfg.Content)
-			if err != nil {
-				common.SysError(common.LogText("%s failed to build native parts: %v", cfg.LogPrefix, err))
-				buildErr := err
-				if cfg.UserSafeErrors {
-					buildErr = errors.New("视频分析请求构造失败，请重试")
-				}
-				if modelIdx == 0 {
-					return result, buildErr
-				}
-				if !hasAttemptErr {
-					lastErr = buildErr
-				}
-				continue
-			}
-			preparedPartsReady = true
-		} else if protocol != influencerPlannerProtocolGeminiNative && len(cfg.Content) == 0 {
-			emptyErr := errors.New("planner content is empty")
-			if cfg.UserSafeErrors {
-				emptyErr = errors.New("视频分析请求内容为空，请重试")
-			}
-			if modelIdx == 0 {
-				return result, emptyErr
-			}
-			if !hasAttemptErr {
-				lastErr = emptyErr
-			}
-			continue
-		}
 
 		for attemptsUsed < cfg.MaxRoutes {
 			// Pass retry=0 with FilterExcludeChannels so removing or auto-disabling
@@ -759,6 +731,42 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 				break
 			}
 
+			attemptProtocol := influencerPlannerProtocolForChannel(candidateModel, channel)
+			if modelIdx == 0 && cfg.Protocol != "" && channel.Type != constant.ChannelTypeOpenAI {
+				attemptProtocol = cfg.Protocol
+			}
+			if attemptProtocol == influencerPlannerProtocolGeminiNative && !preparedPartsReady {
+				var err error
+				preparedParts, err = influencerMotionNativeParts(cfg.Content)
+				if err != nil {
+					common.SysError(common.LogText("%s failed to build native parts: %v", cfg.LogPrefix, err))
+					buildErr := err
+					if cfg.UserSafeErrors {
+						buildErr = errors.New("视频分析请求构造失败，请重试")
+					}
+					if modelIdx == 0 {
+						return result, buildErr
+					}
+					if !hasAttemptErr {
+						lastErr = buildErr
+					}
+					break
+				}
+				preparedPartsReady = true
+			} else if attemptProtocol != influencerPlannerProtocolGeminiNative && len(cfg.Content) == 0 {
+				emptyErr := errors.New("planner content is empty")
+				if cfg.UserSafeErrors {
+					emptyErr = errors.New("视频分析请求内容为空，请重试")
+				}
+				if modelIdx == 0 {
+					return result, emptyErr
+				}
+				if !hasAttemptErr {
+					lastErr = emptyErr
+				}
+				break
+			}
+
 			attemptsUsed++
 			key, _, keyErr := channel.GetNextEnabledKey()
 			if keyErr != nil || key == "" {
@@ -782,14 +790,14 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 				upstreamErr *types.NewAPIError
 				callErr     error
 			)
-			if protocol == influencerPlannerProtocolGeminiNative {
+			if attemptProtocol == influencerPlannerProtocolGeminiNative {
 				exchange, handOff, upstreamErr, callErr = influencerPlannerGeminiNativeGenerate(ctx, cfg, candidateModel, group, channel, key, preparedParts)
 			} else {
 				exchange, handOff, upstreamErr, callErr = influencerPlannerOpenAIChatGenerate(ctx, cfg, candidateModel, group, channel, key)
 			}
 			exchange.Model = candidateModel
 			exchange.Group = group
-			exchange.Transport = string(protocol)
+			exchange.Transport = string(attemptProtocol)
 			exchange.LatencyMs = time.Since(started).Milliseconds()
 			if len(exchange.Usage) > 0 {
 				if modalities, reported := influencerObservedPromptModalities(exchange.Usage); reported {
@@ -987,6 +995,12 @@ func influencerPlannerOpenAIChatGenerate(
 		common.SysError(common.LogText("%s skipping unsupported azure channel %d", cfg.LogPrefix, channel.Id))
 		return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
+	for _, block := range cfg.Content {
+		if typ, _ := block["type"].(string); typ == "file_uri" {
+			common.SysError(common.LogText("%s skipping openai_chat channel %d for file_uri media input", cfg.LogPrefix, channel.Id))
+			return result, true, nil, errors.New("视频分析服务暂未配置可用线路，请稍后重试")
+		}
+	}
 
 	baseURL := resolveInfluencerPlannerBaseURL(channel)
 	if baseURL == "" || (!strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://")) {
@@ -999,7 +1013,7 @@ func influencerPlannerOpenAIChatGenerate(
 	if maxTokens <= 0 {
 		maxTokens = influencerMotionPlannerMaxOutputTokens
 	}
-	body, err := common.Marshal(map[string]any{
+	payload := map[string]any{
 		"model":                 upstreamModel,
 		"stream":                true,
 		"stream_options":        map[string]any{"include_usage": true},
@@ -1009,7 +1023,11 @@ func influencerPlannerOpenAIChatGenerate(
 			{"role": "developer", "content": cfg.System},
 			{"role": "user", "content": cfg.Content},
 		},
-	})
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.ResponseMIMEType), "application/json") {
+		payload["response_format"] = map[string]any{"type": "json_object"}
+	}
+	body, err := common.Marshal(payload)
 	if err != nil {
 		return result, false, nil, errors.New("视频分析请求构造失败，请稍后重试")
 	}

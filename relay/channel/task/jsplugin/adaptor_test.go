@@ -4106,6 +4106,8 @@ func TestSoraPluginSeedance26AndFlashFixedResolutionRouting(t *testing.T) {
 		{"seedance-2-5", "sd2.5-ab-720p", "720p", "720p"},
 		{"seedance-2-5", "tejiasd2-2.5-720p", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-m9-1080p", "1080p", "1080p"},
+		{"seedance-2-6", "sd2.6-xx-1080p", "1080p", "1080p"},
+		{"seedance-2-5", "sd2.5-xx-1080p", "1080p", "1080p"},
 		{"seedance-2-6", "sd2.6-m9-4k", "4k", "4k"},
 		{"seedance-2-6", "sd2.6-j1-720", "720p", "720p"},
 		{"seedance-2-6", "sd2.6-j3-720p", "720p", "720p"},
