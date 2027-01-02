@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { docsQuickstartUrl } from '../../../lib/landing-urls'
+import { docsQuickstartUrl, museherLandingUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const es: LandingCopy = {
@@ -32,7 +32,6 @@ export const es: LandingCopy = {
     tools: 'Herramientas',
     ext: 'Extensión',
     pricing: 'Precios',
-    crossBorder: 'Hub TikTok',
     resources: 'Recursos',
     download: 'Bajar beta',
     login: 'Iniciar sesión',
@@ -57,6 +56,8 @@ export const es: LandingCopy = {
       mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
+      mobileGroup: 'Móvil',
+      mobileApp: 'App MuseHer',
     },
     resourcesMenu: {
       aria: 'Menú de recursos',
@@ -953,8 +954,8 @@ export const es: LandingCopy = {
           { label: 'Inspiración', href: '/inspiration' },
           { label: 'Estudio de influencers IA', href: '/ai-influencer-studio' },
           {
-            label: 'Hub TikTok (Starmiro)',
-            href: 'https://starmiro.omnimux.ai',
+            label: 'App MuseHer',
+            href: museherLandingUrl('es'),
             external: true,
           },
           { label: 'Descargar Desktop', href: '#download' },

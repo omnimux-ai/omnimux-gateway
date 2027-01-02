@@ -263,7 +263,6 @@ export interface LandingCopy {
     tools: string
     ext: string
     pricing: string
-    crossBorder: string
     resources: string
     download: string
     login: string
@@ -288,6 +287,8 @@ export interface LandingCopy {
       mcp: string
       cli: string
       skills: string
+      mobileGroup: string
+      mobileApp: string
     }
     resourcesMenu: {
       aria: string

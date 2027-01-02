@@ -6,7 +6,7 @@
 
 一套本地优先的 AI 社交营销内容自动化工作台，让品牌策略、角色形象与素材资产贯穿图文、口播与短视频生产。用你熟悉的 Agent，跑通海外社媒增长（X / YouTube / LinkedIn / Instagram）与 TikTok 跨境带货。
 
-OmniMux 是面向创作者、品牌与增长团队的 AI 社交营销内容自动化工作台：统一收编多平台内容情报、品牌策略与数字资产库、无限画布与多轨剪辑、X 推文改写插件接口、AI 角色与视频复刻，以及 24 套 AI 代理接入指南。你可以从海外社媒增长与 AI 代理自动化起步，也可以启用 TikTok 跨境带货业务包，或前往 `/ai-influencer-studio` 制作角色视频。消费级移动端 Starmiro / 星镜拍保持独立产品定位，不承担企业营销自动化叙事。
+OmniMux 是面向创作者、品牌与增长团队的 AI 社交营销内容自动化工作台：统一收编多平台内容情报、品牌策略与数字资产库、无限画布与多轨剪辑、X 推文改写插件接口、AI 角色与视频复刻，以及 24 套 AI 代理接入指南。你可以从海外社媒增长与 AI 代理自动化起步，也可以启用 TikTok 跨境带货业务包，或前往 `/ai-influencer-studio` 制作角色视频。消费级移动端 MuseHer / 创造她保持独立产品定位，不承担企业营销自动化叙事。
 
 ## 核心能力与双主力板块
 
@@ -27,6 +27,6 @@ One local-first AI social marketing content automation studio that carries your 
 
 OmniMux is an AI social marketing content automation studio for creators, brands, and growth teams. It unifies multi-platform content research (6–9 platforms), a brand strategy and offering library (physical and digital offerings), an infinite workflow canvas, a multi-track editor, AI character and video recreation, desktop-local 10-platform publishing/analytics adapters with staggered scheduling, and 24 AI agent integration guides via `@omnimux/cli` and MCP. An X post-remake gateway plugin interface (`x-tweet-writer`) is built into the gateway architecture but not yet sold on public hosted pricing. Cloud official direct publishing currently supports TikTok inbox draft uploads (`video.upload`; `video.publish` is off by default; Zernio is retired). Non-TikTok cloud official direct APIs, durable cloud scheduling, and a cloud analytics warehouse are not yet shipped.
 
-Pay-per-generation credits with volume top-up discounts are the billing model (optional plans subject to active pricing and wallet configuration). Character images have a price quote; the video entry does not yet show a per-generation estimate. The consumer mobile app Starmiro remains an independent vertical product rather than part of the enterprise marketing automation narrative.
+Pay-per-generation credits with volume top-up discounts are the billing model (optional plans subject to active pricing and wallet configuration). Character images have a price quote; the video entry does not yet show a per-generation estimate. The consumer mobile app MuseHer remains an independent vertical product rather than part of the enterprise marketing automation narrative.
 
 编辑依据：[品牌规范](README.md)。具体素材限制、计费、权限与实际可用状态须核验。

@@ -126,6 +126,8 @@ export type IconName =
   | 'wand'
   | 'apple'
   | 'win'
+  | 'phone'
+  | 'ext'
 
 export type Mode = 'agent' | 'video' | 'image'
 

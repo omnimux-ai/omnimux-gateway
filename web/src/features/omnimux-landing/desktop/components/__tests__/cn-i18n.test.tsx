@@ -240,19 +240,45 @@ describe('DesktopLanding language links and headings', () => {
     )
   })
 
-  it('renders the Starmiro TikTok cross-border link safely across nav, mobile sheet, and footer', async () => {
+  it('moves the MuseHer mobile app link out of top nav into tools menu, mobile sheet, and footer safely', async () => {
+    const user = userEvent.setup()
     await renderLanding()
-    const links = [
+    expect(
+      document.querySelectorAll('a[href="https://starmiro.omnimux.ai"]')
+    ).toHaveLength(0)
+    const header = document.querySelector('header.nav') as HTMLElement
+    expect(
+      within(header).queryByRole('link', { name: 'TikTok 跨境' })
+    ).toBeNull()
+
+    await user.click(within(header).getByRole('button', { name: /工具/ }))
+    const menu = document.querySelector('.cn-toolsmenu') as HTMLElement
+    expect(menu).toBeTruthy()
+    expect(within(menu).getByText('移动端')).toBeTruthy()
+    const menuLink = within(menu).getByRole('menuitem', { name: '创造她 App' })
+    expect(menuLink).toHaveAttribute(
+      'href',
+      'https://museher.omnimux.ai/?lang=zh'
+    )
+    expect(menuLink).toHaveAttribute('target', '_blank')
+    expect(menuLink).toHaveAttribute('rel', 'noopener noreferrer')
+
+    const sheetLinks = [
       ...document.querySelectorAll<HTMLAnchorElement>(
-        'a[href="https://starmiro.omnimux.ai"]'
+        '#cn-sheet a[href="https://museher.omnimux.ai/?lang=zh"]'
       ),
     ]
-    expect(links.length).toBeGreaterThanOrEqual(3)
-    for (const anchor of links) {
-      expect(anchor).toHaveAttribute('target', '_blank')
-      expect(anchor).toHaveAttribute('rel', 'noopener noreferrer')
-    }
+    expect(sheetLinks).toHaveLength(1)
+    expect(sheetLinks[0]).toHaveAttribute('target', '_blank')
+    expect(sheetLinks[0]).toHaveAttribute('rel', 'noopener noreferrer')
+
     const footer = document.querySelector('footer.foot') as HTMLElement
+    const footerApp = footer.querySelector(
+      'a[href="https://museher.omnimux.ai/?lang=zh"]'
+    )
+    expect(footerApp).not.toBeNull()
+    expect(footerApp).toHaveAttribute('target', '_blank')
+    expect(footerApp).toHaveAttribute('rel', 'noopener noreferrer')
     for (const href of [
       'mailto:hello@omnimux.ai',
       '/guides',
@@ -266,9 +292,14 @@ describe('DesktopLanding language links and headings', () => {
     }
     for (const { code } of LANDING_LANGS) {
       const copy = LANDING_COPIES[code]
-      expect(copy.nav.crossBorder).toBeTruthy()
+      const expectedHref = code.startsWith('zh')
+        ? 'https://museher.omnimux.ai/?lang=zh'
+        : 'https://museher.omnimux.ai'
+      expect(copy.nav.toolsMenu.mobileGroup).toBeTruthy()
+      expect(copy.nav.toolsMenu.mobileApp).toBeTruthy()
       for (const text of [
-        copy.nav.crossBorder,
+        copy.nav.toolsMenu.mobileGroup,
+        copy.nav.toolsMenu.mobileApp,
         copy.meta.title,
         copy.hero.titleA,
         copy.hero.titleB,
@@ -279,12 +310,16 @@ describe('DesktopLanding language links and headings', () => {
         expect(text, code).not.toContain('·')
       }
       const exploreLink = copy.footer.columns[0].links.find(
-        (item) => item.href === 'https://starmiro.omnimux.ai'
+        (item) => item.href === expectedHref
       )
-      expect(exploreLink?.external, `${code} footer cross-border link`).toBe(
-        true
-      )
+      expect(exploreLink?.external, `${code} footer MuseHer link`).toBe(true)
       expect(exploreLink?.label, `${code} footer label`).not.toContain('·')
+      expect(
+        copy.footer.columns[0].links.some((item) =>
+          item.href.includes('starmiro.omnimux.ai')
+        ),
+        `${code} legacy starmiro link removed`
+      ).toBe(false)
     }
   })
 

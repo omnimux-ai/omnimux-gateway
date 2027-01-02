@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { docsQuickstartUrl } from '../../../lib/landing-urls'
+import { docsQuickstartUrl, museherLandingUrl } from '../../../lib/landing-urls'
 import type { LandingCopy } from '../types'
 
 export const zhTW: LandingCopy = {
@@ -30,7 +30,6 @@ export const zhTW: LandingCopy = {
     tools: '工具',
     ext: '擴充功能',
     pricing: '價格',
-    crossBorder: 'TikTok 跨境',
     resources: '資源',
     download: '下載公測版',
     login: '登入',
@@ -55,6 +54,8 @@ export const zhTW: LandingCopy = {
       mcp: 'MCP',
       cli: 'CLI',
       skills: 'Skills',
+      mobileGroup: '行動端',
+      mobileApp: '創造她 App',
     },
     resourcesMenu: {
       aria: '資源選單',
@@ -889,8 +890,8 @@ export const zhTW: LandingCopy = {
           { label: '靈感社群', href: '/inspiration' },
           { label: 'AI 網紅工作室', href: '/ai-influencer-studio' },
           {
-            label: 'TikTok 跨境專題（Starmiro）',
-            href: 'https://starmiro.omnimux.ai',
+            label: '創造她 App',
+            href: museherLandingUrl('zh-TW'),
             external: true,
           },
           { label: '下載桌面版', href: '#download' },

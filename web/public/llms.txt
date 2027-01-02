@@ -16,7 +16,7 @@ For public reference images, check `omnimux schema assets.list` and `omnimux ass
 - [OmniMux Skills](https://omnimux.ai/skills): install official Agent skills (`zh`: `https://omnimux.ai/zh/skills`)
 - [OmniMux CLI](https://omnimux.ai/cli): user-level CLI quickstart (`zh`: `https://omnimux.ai/zh/cli`)
 - [AI Influencer Studio](https://omnimux.ai/ai-influencer-studio): create AI characters, apply styling, upscale media, and recreate reference videos
-- [Starmiro TikTok Hub](https://starmiro.omnimux.ai): TikTok cross-border workflows and global mobile studio
+- [MuseHer](https://museher.omnimux.ai): independent AI portrait and video mobile app for female creators
 - [Wallet](https://omnimux.ai/wallet): sign-in required for balance and top-ups
 - [API](https://api.omnimux.ai/v1): advanced gateway access
 - [API status](https://api.omnimux.ai/api/status): health JSON
