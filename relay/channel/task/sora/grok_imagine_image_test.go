@@ -945,11 +945,12 @@ func TestGPTImage26ValidationAndBodyNormalization(t *testing.T) {
 		wantReject bool
 		wantAction string
 	}{
-		{"t2i minimal defaults", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat"}`, false, constant.TaskActionGenerate},
-		{"t2i full valid", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","version":"SUNBURST","resolution":"4K","aspect_ratio":"16:9","quality":"xhigh","complexity":"medium","output_format":"jpg","n":1,"size_mode":"ratio","background":"opaque"}`, false, constant.TaskActionGenerate},
+		{"t2i minimal defaults", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat"}`, false, constant.TaskActionTextToImage},
+		{"t2i full valid", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","version":"SUNBURST","resolution":"4K","aspect_ratio":"16:9","quality":"xhigh","complexity":"medium","output_format":"jpg","n":1,"size_mode":"ratio","background":"opaque"}`, false, constant.TaskActionTextToImage},
+		{"i2i 1 ref via generations path", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png;base64,AAAA"]}`, false, constant.TaskActionImageToImage},
 		{"i2i 1 ref alias + data url", "/pg/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png;base64,AAAA"]}`, false, constant.TaskActionImageEdit},
 		{"i2i jpeg and webp data urls", "/pg/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","image_urls":["data:image/jpeg;base64,AAAA","data:image/webp;base64,AAAA"]}`, false, constant.TaskActionImageEdit},
-		{"t2i top-level null image_urls ignored", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","image_urls":null}`, false, constant.TaskActionGenerate},
+		{"t2i top-level null image_urls ignored", "/v1/images/generations", `{"model":"gpt-image-2.6","prompt":"a cat","image_urls":null}`, false, constant.TaskActionTextToImage},
 		{"svg data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="]}`, true, ""},
 		{"gif data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/gif;base64,R0lGODlhAQABAAAAACw="]}`, true, ""},
 		{"malformed base64 data url rejected", "/v1/images/edits", `{"model":"gpt-image-2.6","prompt":"edit","images":["data:image/png;base64,!!!"]}`, true, ""},

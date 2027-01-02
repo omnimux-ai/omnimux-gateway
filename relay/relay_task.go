@@ -1021,6 +1021,13 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
+	action := constant.NormalizeTaskAction(task.Action)
+	if task.Action == constant.TaskActionGenerate &&
+		(task.IsImageTask() ||
+			sora.IsAsyncImageModel(task.Properties.OriginModelName) ||
+			sora.IsAsyncImageModel(task.Properties.UpstreamModelName)) {
+		action = constant.TaskActionTextToImage
+	}
 	return &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
@@ -1031,7 +1038,7 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Group:      task.Group,
 		ChannelId:  task.ChannelId,
 		Quota:      task.Quota,
-		Action:     constant.NormalizeTaskAction(task.Action),
+		Action:     action,
 		Status:     string(task.Status),
 		Stage:      taskStage(task),
 		FailReason: task.FailReason,
