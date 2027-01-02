@@ -616,6 +616,37 @@ describe('chatwoot integration bridge', () => {
     expect(document.documentElement.dataset.chatwootHidden).toBe('true')
   })
 
+  it('injects higher-specificity centering rules for resized non-expanded launcher and close icons', () => {
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+
+    initChatwoot({ locale: 'en', pathname: '/' })
+    const styleEl = document.querySelector('#omnimux-chatwoot-host-style')
+    expect(styleEl).not.toBeNull()
+    const css = styleEl?.textContent ?? ''
+
+    expect(css).toContain('.woot-widget-bubble:not(.woot-widget--expanded)')
+    expect(css).toMatch(
+      /\.woot-widget-bubble:not\(\.woot-widget--expanded\)\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s
+    )
+    expect(css).toMatch(
+      /\.woot-widget-bubble:not\(\.woot-widget--expanded\)\s+svg\s*\{[^}]*margin:\s*0\s*!important;/s
+    )
+    expect(css).toContain(
+      '.woot-widget-bubble:not(.woot-widget--expanded).woot--close:before'
+    )
+    expect(css).toContain(
+      '.woot-widget-bubble:not(.woot-widget--expanded).woot--close:after'
+    )
+    expect(css).toContain('left: calc(50% - 1px);')
+    expect(css).toContain('top: calc(50% - 12px);')
+  })
+
   it('never marks chatwootVisible when Chatwoot config is absent', () => {
     initChatwoot({ locale: 'en', pathname: '/keys' })
     expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()

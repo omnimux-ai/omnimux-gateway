@@ -158,6 +158,20 @@ html.light #omnimux-chatwoot-facade {
     0 10px 28px rgba(0, 0, 0, 0.45),
     0 0 0 1px rgba(255, 255, 255, 0.14) !important;
 }
+.woot-widget-bubble:not(.woot-widget--expanded) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.woot-widget-bubble:not(.woot-widget--expanded) svg {
+  margin: 0 !important;
+}
+.woot-widget-bubble:not(.woot-widget--expanded).woot--close:before,
+.woot-widget-bubble:not(.woot-widget--expanded).woot--close:after {
+  left: calc(50% - 1px);
+  top: calc(50% - 12px);
+}
 .woot-widget-bubble:active {
   transform: scale(0.96);
 }
