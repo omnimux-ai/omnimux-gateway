@@ -104,15 +104,15 @@ For commercial licensing, please contact support@quantumnous.com
 .cn-langmenu {width:208px}
 /* fork: nav 工具菜单（两列布局：左列 Agent 与移动端，右列创意） */
 .omc .nav-links .ico-caret {width:13px;height:13px;opacity:.7}
-.cn-toolsmenu {width:492px;max-width:calc(100vw - 24px);display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.25fr);gap:12px;padding:12px}
+.cn-usermenu.cn-toolsmenu {width:520px;max-width:calc(100vw - 24px);display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1.18fr);gap:12px;padding:12px}
 .cn-toolsmenu-col {display:flex;flex-direction:column;gap:2px;min-width:0}
 .cn-toolsmenu-col-left {padding-right:12px;border-right:1px solid var(--hair);gap:8px}
 .cn-toolsmenu-section {display:flex;flex-direction:column;gap:2px}
 .cn-toolsmenu-section + .cn-toolsmenu-section {padding-top:8px;border-top:1px solid var(--hair)}
 .cn-toolsmenu-group {font-size:11px;letter-spacing:.04em;color:var(--fg-3);padding:8px 10px 6px}
-.cn-toolsmenu .cn-item {color:var(--fg)}
+.cn-toolsmenu .cn-item {color:var(--fg);white-space:nowrap}
 .cn-toolsmenu .cn-item svg {color:var(--violet-hi)}
-.cn-toolsmenu .cn-item-ext {margin-left:auto;width:13px;height:13px;color:var(--fg-3);opacity:.8}
+.cn-toolsmenu .cn-item svg.cn-item-ext {margin-left:auto;width:13px;height:13px;color:var(--fg-3);opacity:.8}
 /* fork: nav 资源菜单（灵感社区 / 开发文档） */
 .cn-resourcesmenu {width:220px}
 .cn-resourcesmenu .cn-item {color:var(--fg)}

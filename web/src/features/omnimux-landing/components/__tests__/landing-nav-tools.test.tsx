@@ -28,7 +28,6 @@ import {
   TOOL_PATHS,
   TOOLS_HUB_PATHS,
 } from '../../desktop/tools/content'
-import { museherLandingUrl } from '../../lib/landing-urls'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: (props: { to: string; children: React.ReactNode }) => (
@@ -195,10 +194,10 @@ describe('landing nav tools menu', () => {
       const localizedMobileApp = within(menu).getByRole('menuitem', {
         name: LANDING_COPIES[lang].nav.toolsMenu.mobileApp,
       })
-      expect(localizedMobileApp).toHaveAttribute(
-        'href',
-        museherLandingUrl(lang)
-      )
+      const expectedMobileHref = lang.startsWith('zh')
+        ? 'https://museher.omnimux.ai/?lang=zh'
+        : 'https://museher.omnimux.ai'
+      expect(localizedMobileApp).toHaveAttribute('href', expectedMobileHref)
       expect(localizedMobileApp).toHaveAttribute('target', '_blank')
       expect(localizedMobileApp).toHaveAttribute('rel', 'noopener noreferrer')
       view.unmount()

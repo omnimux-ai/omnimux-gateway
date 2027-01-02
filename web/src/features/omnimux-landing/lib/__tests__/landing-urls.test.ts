@@ -26,6 +26,8 @@ import {
   DISCORD_URL,
   DOCS_URL,
   docsQuickstartUrl,
+  MUSEHER_URL,
+  museherLandingUrl,
   X_URL,
 } from '../landing-urls.ts'
 
@@ -79,5 +81,18 @@ describe('landing hero and navigation urls', () => {
       'https://docs.omnimux.ai/en/quickstart'
     )
     assert.equal(docsQuickstartUrl(), 'https://docs.omnimux.ai/en/quickstart')
+  })
+
+  test('appends ?lang=zh to MuseHer landing URL only for Chinese locales', () => {
+    assert.equal(MUSEHER_URL, 'https://museher.omnimux.ai')
+    for (const lang of ['zh-CN', 'zh-TW', 'zh_Hant', 'ZH-CN', 'zh']) {
+      assert.equal(
+        museherLandingUrl(lang),
+        'https://museher.omnimux.ai/?lang=zh'
+      )
+    }
+    for (const lang of ['en', 'ja', 'es', 'id', '', null, undefined]) {
+      assert.equal(museherLandingUrl(lang), 'https://museher.omnimux.ai')
+    }
   })
 })
