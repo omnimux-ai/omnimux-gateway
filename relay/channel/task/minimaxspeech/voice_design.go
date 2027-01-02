@@ -118,7 +118,7 @@ func (a *TaskAdaptor) parseVoiceDesignSubmit(resp *http.Response, info *relaycom
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		release()
+		// Retain pending ownership claim on ambiguous post-2xx read failures so another tenant cannot hijack the voice.
 		return nil, service.TaskErrorWrapper(err, "read_response_failed", http.StatusInternalServerError)
 	}
 	var upstream struct {
@@ -127,7 +127,7 @@ func (a *TaskAdaptor) parseVoiceDesignSubmit(resp *http.Response, info *relaycom
 		BaseResp   miniMaxBaseResp `json:"base_resp"`
 	}
 	if err := common.Unmarshal(body, &upstream); err != nil {
-		release()
+		// Retain pending ownership claim on ambiguous post-2xx decode failures so another tenant cannot hijack the voice.
 		return nil, service.TaskErrorWrapper(err, "unmarshal_response_failed", http.StatusBadGateway)
 	}
 	if upstream.BaseResp.StatusCode != 0 {

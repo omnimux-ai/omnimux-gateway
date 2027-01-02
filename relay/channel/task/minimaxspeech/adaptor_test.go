@@ -324,6 +324,40 @@ func TestVoiceCloneAndDesignOwnershipLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, owned)
 	})
+
+	t.Run("voice design retains pending claim on ambiguous post-2xx decode failure", func(t *testing.T) {
+		badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"voice_id":"omnimux_mm_vd_ambig01",`)
+		}))
+		defer badSrv.Close()
+
+		body := `{"model":"minimax-voice-design","prompt":"warm voice","preview_text":"你好","voice_id":"omnimux_mm_vd_ambig01"}`
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/audio/voices/design", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{
+			UserId:          12,
+			OriginModelName: PublicModelVoiceDesign,
+			ChannelMeta:     &relaycommon.ChannelMeta{ApiKey: "k", ChannelBaseUrl: badSrv.URL},
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_vd_ambig"},
+		}
+		a := &TaskAdaptor{}
+		a.Init(info)
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+		br, err := a.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		resp, err := a.DoRequest(c, info, br)
+		require.NoError(t, err)
+		_, taskErr := a.ParseResponse(c, resp, info)
+		require.NotNil(t, taskErr)
+		assert.Equal(t, "unmarshal_response_failed", taskErr.Code)
+
+		var rec model.VoiceClone
+		require.NoError(t, db.Where("speaker_id = ?", "omnimux_mm_vd_ambig01").First(&rec).Error)
+		assert.Equal(t, "pending", rec.Status)
+		assert.Equal(t, 12, rec.UserId)
+	})
 }
 
 func nilJSONClientReq() channelClientReqAlias {
