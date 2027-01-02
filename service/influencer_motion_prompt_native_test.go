@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,89 +184,116 @@ func TestInfluencerMotionChatUsesGeminiHydrogenNativeDefault(t *testing.T) {
 		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
 		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
 
-		// Relay omits promptTokensDetails but reports promptTokenCount above the
-		// conservative text + image + video token floor -> accepted.
-		omittedAboveFloor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Relay omits promptTokensDetails even with high promptTokenCount -> fail closed.
+		omittedHighTokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"omitted-ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5662,"candidatesTokenCount":1556,"totalTokenCount":8274}}`)
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5849,"candidatesTokenCount":1556,"totalTokenCount":7405}}`)
 		}))
-		defer omittedAboveFloor.Close()
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, omittedAboveFloor.URL, "k1")})
-		reply, err = influencerMotionChatViaChannel(context.Background(), strings.Repeat("规", 4000), plannerContent(), nil, nil)
-		require.NoError(t, err)
-		assert.Equal(t, "omitted-ok", reply)
+		defer omittedHighTokens.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, omittedHighTokens.URL, "k1")})
+		_, err = influencerMotionChatViaChannel(context.Background(), strings.Repeat("规", 4000), plannerContent(), nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
 
-		// Relay collapses all prompt tokens into a single TEXT entry above floor -> accepted.
-		collapsedAboveFloor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Relay collapses all prompt tokens into a single TEXT entry even with high count -> fail closed.
+		collapsedHighTokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"collapsed-ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7191,"promptTokensDetails":[{"modality":"TEXT","tokenCount":7191}],"candidatesTokenCount":100}}`)
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7191,"promptTokensDetails":[{"modality":"TEXT","tokenCount":7191}],"candidatesTokenCount":100}}`)
 		}))
-		defer collapsedAboveFloor.Close()
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, collapsedAboveFloor.URL, "k1")})
-		reply, err = influencerMotionChatViaChannel(context.Background(), strings.Repeat("规", 4000), plannerContent(), nil, nil)
-		require.NoError(t, err)
-		assert.Equal(t, "collapsed-ok", reply)
+		defer collapsedHighTokens.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, collapsedHighTokens.URL, "k1")})
+		_, err = influencerMotionChatViaChannel(context.Background(), strings.Repeat("规", 4000), plannerContent(), nil, nil)
+		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
 
-		// Collapsed TEXT or omitted details with prompt-only token count (no video surplus) -> fail closed.
-		collapsedLow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// OpenAI-bridged relay returning billing_usage.source=oai_chat with zero image/audio
+		// tokens fails closed even when promptTokenCount is high, handing off to the healthy line.
+		var bridgeHits []string
+		bridgedTextOnly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			bridgeHits = append(bridgeHits, "bridged_text")
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":47,"promptTokensDetails":[{"modality":"TEXT","tokenCount":47}]}}`)
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"billing_usage":{"source":"oai_chat","semantic":"openai","openai_usage":{"prompt_tokens":5849,"completion_tokens":2950,"prompt_tokens_details":{"text_tokens":5849,"audio_tokens":0,"image_tokens":0}}},"promptTokenCount":5849,"promptTokensDetails":null,"candidatesTokenCount":2950,"totalTokenCount":8799}}`)
 		}))
-		defer collapsedLow.Close()
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, collapsedLow.URL, "k1")})
+		defer bridgedTextOnly.Close()
+		bridgedZeroCounts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			bridgeHits = append(bridgeHits, "bridged_zero")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"billing_usage":{"source":"oai_chat","semantic":"openai","openai_usage":{"prompt_tokens":3379,"completion_tokens":2648,"prompt_tokens_details":{"text_tokens":0,"audio_tokens":0,"image_tokens":0}}},"promptTokenCount":3379,"candidatesTokenCount":2648,"totalTokenCount":6027}}`)
+		}))
+		defer bridgedZeroCounts.Close()
+		healthyNative := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			bridgeHits = append(bridgeHits, "healthy")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"grounded"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":6000,"promptTokensDetails":[{"modality":"TEXT","tokenCount":2500},{"modality":"IMAGE","tokenCount":1000},{"modality":"VIDEO","tokenCount":2500}]}}`)
+		}))
+		defer healthyNative.Close()
+		stubPlannerLines(t, []*model.Channel{
+			plannerLine(100, bridgedZeroCounts.URL, "k1"),
+			plannerLine(90, bridgedTextOnly.URL, "k2"),
+			plannerLine(80, healthyNative.URL, "k3"),
+		})
+		reply, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "grounded", reply)
+		assert.Equal(t, []string{"bridged_zero", "bridged_text", "healthy"}, bridgeHits)
+
+		// Joint video+image turn with VIDEO > 0 but missing IMAGE fails closed.
+		missingImageModality := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"missing-image"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3000,"promptTokensDetails":[{"modality":"TEXT","tokenCount":500},{"modality":"VIDEO","tokenCount":2500}]}}`)
+		}))
+		defer missingImageModality.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, missingImageModality.URL, "k1")})
 		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", plannerContent(), nil, nil)
 		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
 
-		// Depth-sized CJK prompt + 1 image: exact-floor passes, floor-1 fails closed.
-		cjkSystem := strings.Repeat("规", 4000) // (75*4000+99)/100 = 3000 text tokens
-		depthContentWithImage := []map[string]any{
-			{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,AAAA"}},
-			{"type": "file", "file": map[string]any{"file_data": "data:video/mp4;base64,BBBB"}},
+		// Image-only turn missing IMAGE fails closed.
+		imageOnlyContent := []map[string]any{
+			{"type": "text", "text": "describe image"},
+			{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,SU1BR0U="}},
 		}
-		exactFloor := influencerPlannerMinimumPromptTokensForModality(cjkSystem, depthContentWithImage, "VIDEO")
-		assert.Equal(t, 4620, exactFloor)
-
-		depthNoVideoSurplus := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		textOnlyForImage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":"hallucinated"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":%d}}`, exactFloor-1))
+			_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"no-image"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3000,"promptTokensDetails":[{"modality":"TEXT","tokenCount":3000}]}}`)
 		}))
-		defer depthNoVideoSurplus.Close()
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, depthNoVideoSurplus.URL, "k1")})
-		_, err = influencerMotionChatViaChannel(context.Background(), cjkSystem, depthContentWithImage, nil, nil)
+		defer textOnlyForImage.Close()
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, textOnlyForImage.URL, "k1")})
+		_, err = influencerMotionChatViaChannel(context.Background(), "system rules", imageOnlyContent, nil, nil)
 		require.ErrorIs(t, err, ErrInfluencerMotionVideoUnobserved)
 
-		depthAtFloor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":"floor-ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":%d}}`, exactFloor))
-		}))
-		defer depthAtFloor.Close()
-		stubPlannerLines(t, []*model.Channel{plannerLine(100, depthAtFloor.URL, "k1")})
-		reply, err = influencerMotionChatViaChannel(context.Background(), cjkSystem, depthContentWithImage, nil, nil)
+		// Text-only turn succeeds even with TEXT-only usage.
+		textOnlyContent := []map[string]any{{"type": "text", "text": "plain text"}}
+		stubPlannerLines(t, []*model.Channel{plannerLine(100, textOnlyForImage.URL, "k1")})
+		reply, err = influencerMotionChatViaChannel(context.Background(), "system rules", textOnlyContent, nil, nil)
 		require.NoError(t, err)
-		assert.Equal(t, "floor-ok", reply)
+		assert.Equal(t, "no-image", reply)
 
-		// file_uri image + file inline image both count toward non-target image budget.
-		twoOtherImages := []map[string]any{
-			{"type": "file_uri", "file_uri": "https://files.example/a.jpg", "mime_type": "image/jpeg"},
-			{"type": "file", "file": map[string]any{"file_data": "data:image/png;base64,CCCC"}},
-			{"type": "file_uri", "file_uri": "https://files.example/clip.mp4", "mime_type": "video/mp4"},
-		}
-		assert.Equal(t, 2*influencerPlannerOtherImageTokens+influencerPlannerMinVideoTokens, influencerPlannerMinimumPromptTokensForModality("", twoOtherImages, "VIDEO"))
-		assert.Equal(t, 2*influencerPlannerMinTokensPerImage, influencerPlannerMinimumPromptTokensForModality("", twoOtherImages, "IMAGE"))
-		assert.Equal(t, influencerPlannerMinTokensPerImage, influencerPlannerMinimumPromptTokensForModality("", nil, "IMAGE"))
-
-		// openai_chat omitted details remain allowed; collapsed single-TEXT below floor fails closed.
-		obsOmittedOpenAI := influencerPlannerObservedRequiredModality(json.RawMessage(`{"prompt_tokens":40}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO", cjkSystem, depthContentWithImage)
+		// Standard openai_chat omitted details remain allowed, while explicit text-only
+		// prompt_tokens_details fails closed.
+		obsOmittedOpenAI := influencerPlannerObservedRequiredModality(json.RawMessage(`{"prompt_tokens":40}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO")
 		assert.True(t, obsOmittedOpenAI.Observed)
-		assert.False(t, obsOmittedOpenAI.Inferred)
-		obsCollapsedOpenAI := influencerPlannerObservedRequiredModality(json.RawMessage(`{"promptTokenCount":47,"promptTokensDetails":[{"modality":"TEXT","tokenCount":47}]}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO", cjkSystem, depthContentWithImage)
+		obsOpenAICachedZero := influencerPlannerObservedRequiredModality(json.RawMessage(`{"prompt_tokens":40,"prompt_tokens_details":{"cached_tokens":0,"audio_tokens":0}}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO")
+		assert.True(t, obsOpenAICachedZero.Observed)
+		obsOpenAITextOnly := influencerPlannerObservedRequiredModality(json.RawMessage(`{"prompt_tokens":5849,"prompt_tokens_details":{"text_tokens":5849,"audio_tokens":0,"image_tokens":0}}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO")
+		assert.False(t, obsOpenAITextOnly.Observed)
+		assert.True(t, obsOpenAITextOnly.OpenAITextOnly)
+		obsOpenAITextWithCached := influencerPlannerObservedRequiredModality(json.RawMessage(`{"prompt_tokens":5849,"prompt_tokens_details":{"text_tokens":5800,"cached_tokens":49,"audio_tokens":0,"image_tokens":0}}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO")
+		assert.False(t, obsOpenAITextWithCached.Observed)
+		assert.True(t, obsOpenAITextWithCached.OpenAITextOnly)
+		obsBridged := influencerPlannerObservedRequiredModality(json.RawMessage(`{"billing_usage":{"source":"oai_chat","semantic":"openai","openai_usage":{"prompt_tokens":5849,"prompt_tokens_details":{"text_tokens":5849,"audio_tokens":0,"image_tokens":0}}}}`), string(influencerPlannerProtocolGeminiNative), "VIDEO")
+		assert.False(t, obsBridged.Observed)
+		assert.True(t, obsBridged.OpenAIBridged)
+		obsOpenAIBridgedWithMedia := influencerPlannerObservedRequiredModality(json.RawMessage(`{"billing_usage":{"source":"oai_chat","semantic":"openai","openai_usage":{"prompt_tokens":5849,"prompt_tokens_details":{"text_tokens":3000,"audio_tokens":0,"image_tokens":2849}}}}`), string(influencerPlannerProtocolOpenAIChat), "IMAGE")
+		assert.True(t, obsOpenAIBridgedWithMedia.Observed)
+		obsCollapsedOpenAI := influencerPlannerObservedRequiredModality(json.RawMessage(`{"promptTokenCount":47,"promptTokensDetails":[{"modality":"TEXT","tokenCount":47}]}`), string(influencerPlannerProtocolOpenAIChat), "VIDEO")
 		assert.False(t, obsCollapsedOpenAI.Observed)
-		// Snake_case prompt_tokens with collapsed promptTokensDetails stays safely non-collapsed.
+		// Uppercase inline video URI is still detected as VIDEO.
+		assert.True(t, influencerContentHasInlineVideo([]map[string]any{{"type": "image_url", "image_url": map[string]any{"url": "DATA:VIDEO/MP4;base64,VklERU8="}}}))
 		snakePromptSummary := parseInfluencerPromptUsage(json.RawMessage(`{"prompt_tokens":5000,"promptTokensDetails":[{"modality":"TEXT","tokenCount":5000}]}`))
 		assert.False(t, snakePromptSummary.CollapsedText)
-		// promptTokenCount=0 must not be treated as collapsed single-TEXT.
 		zeroPromptSummary := parseInfluencerPromptUsage(json.RawMessage(`{"promptTokensDetails":[{"modality":"TEXT","tokenCount":500}]}`))
 		assert.False(t, zeroPromptSummary.CollapsedText)
+		// Required modality list checks deduplication and preserves missing list.
+		assert.Equal(t, []string{"VIDEO", "IMAGE"}, influencerContentRequiredModalities(plannerContent()))
+		assert.Empty(t, influencerContentRequiredModalities(textOnlyContent))
 
 		// Multi-modality breakdown missing VIDEO fails closed even when promptTokenCount is high.
 		multiMissingVideo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

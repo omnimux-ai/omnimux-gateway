@@ -802,7 +802,7 @@ func influencerPlannerDispatch(ctx context.Context, cfg influencerPlannerDispatc
 					if checkErr := cfg.Check(exchange); checkErr != nil {
 						if cfg.UserSafeErrors {
 							common.SysError(common.LogText("%s reply on channel %d rejected by validator: %v", cfg.LogPrefix, channel.Id, checkErr))
-							if errors.Is(checkErr, ErrInfluencerRecreateVideoUnobserved) {
+							if errors.Is(checkErr, ErrInfluencerRecreateVideoUnobserved) || errors.Is(checkErr, ErrInfluencerRecreateImageUnobserved) {
 								lastErr = checkErr
 							} else {
 								lastErr = errors.New("视频分析结果不可用，请稍后重试")

@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -31,6 +31,10 @@ const (
 // ErrInfluencerRecreateVideoUnobserved reports that the planner provider failed
 // to confirm VIDEO prompt tokens when a reference clip was supplied.
 var ErrInfluencerRecreateVideoUnobserved = errors.New("视频分析未能读取参考视频画面，请稍后重试")
+
+// ErrInfluencerRecreateImageUnobserved reports that the planner provider failed
+// to confirm IMAGE prompt tokens when reference images were supplied.
+var ErrInfluencerRecreateImageUnobserved = errors.New("图片分析未能读取参考图片画面，请稍后重试")
 
 // influencerRecreateMaxStreamBytes caps raw SSE wire bytes; 16 MiB accommodates
 // 16384 streamed completion tokens without silent mid-JSON truncation.
@@ -150,15 +154,15 @@ func influencerRecreateChatViaChannel(
 		common.SysError(common.LogText("influencer recreate planner invalid group config: %v", err))
 		return "", errors.New("视频分析服务暂未配置可用线路，请稍后重试")
 	}
-	requiresVideo := influencerContentHasVideo(content)
+	requiredModalities := influencerContentRequiredModalities(content)
 	exchangeCheck := func(ex influencerPlannerExchange) error {
-		if requiresVideo {
-			obs := influencerPlannerObservedRequiredModality(ex.Usage, ex.Transport, "VIDEO", system, content)
+		if len(requiredModalities) > 0 {
+			obs := influencerPlannerObservedRequiredModalities(ex.Usage, ex.Transport, requiredModalities)
 			if !obs.Observed {
-				return ErrInfluencerRecreateVideoUnobserved
-			}
-			if obs.Inferred {
-				common.SysLog(fmt.Sprintf("influencer recreate planner inferred VIDEO observation: channel_id=%d prompt_tokens=%d min_tokens=%d collapsed_text=%t", ex.ChannelID, obs.PromptTokens, obs.MinTokens, obs.CollapsedText))
+				if slices.Contains(obs.Missing, "VIDEO") {
+					return ErrInfluencerRecreateVideoUnobserved
+				}
+				return ErrInfluencerRecreateImageUnobserved
 			}
 		}
 		if check != nil {

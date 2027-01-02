@@ -1419,6 +1419,29 @@ func TestInfluencerPlannerMultiModelFailover(t *testing.T) {
 		})
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInfluencerRecreateVideoUnobserved)
+
+		_, err = influencerPlannerDispatch(context.Background(), influencerPlannerDispatchConfig{
+			Model:          "gemini-helium",
+			FallbackModels: []string{"gemini-4-neon"},
+			Group:          "inf-planner-multimodal",
+			MaxRoutes:      4,
+			Protocol:       influencerPlannerProtocolGeminiNative,
+			System:         "sys",
+			Content:        []map[string]any{{"type": "text", "text": "hello"}},
+			UserSafeErrors: true,
+			SelectChannel: func(_, modelName string, retry int, filters []appdto.ChannelFilter) (*model.Channel, error) {
+				if modelName == "gemini-helium" {
+					return selectTestPlannerChannel([]*model.Channel{line1}, retry, filters), nil
+				}
+				return nil, fmt.Errorf("no channel for %s", modelName)
+			},
+			Check: func(influencerPlannerExchange) error {
+				return ErrInfluencerRecreateImageUnobserved
+			},
+			LogPrefix: "preserve image sentinel err",
+		})
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrInfluencerRecreateImageUnobserved)
 	})
 
 	t.Run("zero-id equal-priority channels isolate routeKey by model in shared session", func(t *testing.T) {
