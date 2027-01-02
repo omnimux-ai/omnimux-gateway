@@ -1,0 +1,93 @@
+{
+  "model_id": "web-reader-v1",
+  "display_name": "Web Reader V1",
+  "family": "data",
+  "vendor": "OmniMux",
+  "vendor_model_id": "web-reader-v1",
+  "capability": "网页内容读取（URL 转干净 Markdown / JSON）",
+  "operations": [
+    "read_webpage"
+  ],
+  "parameters": [
+    {
+      "name": "return_format",
+      "type": "enum",
+      "enum": [
+        "markdown",
+        "json"
+      ],
+      "default": "markdown",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "网关支持 markdown（默认）或 json 输出"
+      }
+    },
+    {
+      "name": "remove_selector",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "可选剔除元素选择器"
+      }
+    },
+    {
+      "name": "target_selector",
+      "type": "string",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "可选目标元素选择器"
+      }
+    },
+    {
+      "name": "no_cache",
+      "type": "boolean",
+      "limit_source": {
+        "kind": "official_docs",
+        "note": "可选禁用上游缓存"
+      }
+    }
+  ],
+  "endpoints": [
+    {
+      "name": "网页读取（URL 转 Markdown / JSON）",
+      "method": "POST",
+      "path": "/v1/reader"
+    }
+  ],
+  "auth": "bearer",
+  "rate_limit": null,
+  "pagination": "none",
+  "status": "documented",
+  "checked_at": "2027-01-02",
+  "sources": [
+    {
+      "claim": "网关公开接口 POST /v1/reader 由 RelayFormatReader 路由处理器提供网页读取能力",
+      "url": "repo:router/relay-router.go",
+      "quote": "httpRouter.POST(\"/reader\", func(c *gin.Context) {\n\t\t\tcontroller.Relay(c, types.RelayFormatReader)\n\t\t})",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "Monid 适配器注册中性模型 web-reader-v1 并校验 http(s) 目标地址与返回格式",
+      "url": "repo:relay/channel/monid/routes.go",
+      "quote": "ModelWebReaderV1     = \"web-reader-v1\"",
+      "retrieved_at": "2027-01-02"
+    }
+  ],
+  "unknowns": [
+    "rate_limit（按上游并发配额动态限制，本档案不编造静态上限）"
+  ],
+  "notes": "统一网页内容读取模型，支持公开静态页与动态单页正文提取，失败或空内容不结算。",
+  "billing": {
+    "unit": "per_request",
+    "unit_label": {
+      "zh": "每次",
+      "en": "per request"
+    },
+    "pricing_basis": "request_count",
+    "unit_price_usd": 0.002,
+    "notes": {
+      "zh": "按请求次数计费，与返回网页字数无关（实际费用受分组与会员倍率影响，以平台提交前报价为准）。",
+      "en": "Charged per request, independent of page length (final charges include group and membership multipliers; use the platform quote before submission)."
+    }
+  }
+}

@@ -1,10 +1,10 @@
 {
   "model_id": "jina-reader-v1",
-  "display_name": "Jina Reader V1",
+  "display_name": "Web Reader (Legacy Alias)",
   "family": "data",
   "vendor": "Jina",
-  "vendor_model_id": "jina-reader-v1",
-  "capability": "网页内容读取（URL 转 Markdown / JSON）",
+  "vendor_model_id": "web-reader-v1",
+  "capability": "网页内容读取（URL 转 Markdown / JSON，兼容旧模型名）",
   "operations": [
     "read_webpage"
   ],
@@ -19,55 +19,7 @@
       "default": "markdown",
       "limit_source": {
         "kind": "official_docs",
-        "note": "网关 Jina Reader 适配器依据 return_format 选择 text/markdown 或 application/json"
-      }
-    },
-    {
-      "name": "retain_images",
-      "type": "string",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-Retain-Images 请求头（如 none 移除图片）"
-      }
-    },
-    {
-      "name": "with_links_summary",
-      "type": "boolean",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-With-Links-Summary 请求头"
-      }
-    },
-    {
-      "name": "with_images_summary",
-      "type": "boolean",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-With-Images-Summary 请求头"
-      }
-    },
-    {
-      "name": "with_generated_alt",
-      "type": "boolean",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-With-Generated-Alt 请求头"
-      }
-    },
-    {
-      "name": "no_cache",
-      "type": "boolean",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-No-Cache 请求头"
-      }
-    },
-    {
-      "name": "respond_with",
-      "type": "string",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-Respond-With 请求头（如 readerlm-v2）"
+        "note": "网关支持 markdown（默认）或 json 输出"
       }
     },
     {
@@ -75,7 +27,7 @@
       "type": "string",
       "limit_source": {
         "kind": "official_docs",
-        "note": "透传为 X-Remove-Selector 请求头"
+        "note": "可选剔除元素选择器"
       }
     },
     {
@@ -83,23 +35,15 @@
       "type": "string",
       "limit_source": {
         "kind": "official_docs",
-        "note": "透传为 X-Target-Selector 请求头"
+        "note": "可选目标元素选择器"
       }
     },
     {
-      "name": "wait_for_selector",
-      "type": "string",
+      "name": "no_cache",
+      "type": "boolean",
       "limit_source": {
         "kind": "official_docs",
-        "note": "透传为 X-Wait-For-Selector 请求头"
-      }
-    },
-    {
-      "name": "timeout",
-      "type": "string",
-      "limit_source": {
-        "kind": "official_docs",
-        "note": "透传为 X-Timeout 请求头（秒）"
+        "note": "可选禁用上游缓存"
       }
     }
   ],
@@ -113,49 +57,44 @@
   "auth": "bearer",
   "rate_limit": null,
   "pagination": "none",
-  "status": "documented",
-  "checked_at": "2026-12-01",
+  "status": "partial",
+  "checked_at": "2027-01-02",
   "sources": [
     {
       "claim": "网关公开接口 POST /v1/reader 由 RelayFormatReader 路由处理器提供网页读取能力",
       "url": "repo:router/relay-router.go",
       "quote": "httpRouter.POST(\"/reader\", func(c *gin.Context) {\n\t\t\tcontroller.Relay(c, types.RelayFormatReader)\n\t\t})",
-      "retrieved_at": "2026-12-01"
+      "retrieved_at": "2027-01-02"
     },
     {
-      "claim": "Jina 适配器注册模型 jina-reader-v1，独立转发至 https://r.jina.ai",
-      "url": "repo:relay/channel/jina/constant.go",
-      "quote": "const JinaReaderBaseURL = \"https://r.jina.ai\"\n\nvar ModelList = []string{\n\t\"jina-clip-v1\",\n\t\"jina-reranker-v2-base-multilingual\",\n\t\"jina-reranker-m0\",\n\t\"jina-reader-v1\",\n}",
-      "retrieved_at": "2026-12-01"
+      "claim": "网页读取兼容旧模型名并由 Monid 适配器路由至主备网页抓取通道",
+      "url": "repo:relay/channel/monid/routes.go",
+      "quote": "case \"\", ModelWebReaderV1, ModelJinaReaderV1, ModelFirecrawlScrape:",
+      "retrieved_at": "2027-01-02"
     },
     {
-      "claim": "ReaderRequest 支持 url 与 return_format（markdown/json），以及选择器和摘要等请求头透传参数",
+      "claim": "ReaderRequest 定义 url、return_format 与选择器字段",
       "url": "repo:relaykit/dto/reader.go",
-      "quote": "type ReaderRequest struct {\n\t// Model 是 OmniMux 侧模型名（如 jina-reader-v1），用于渠道路由与计费。\n\tModel string `json:\"model\"`\n\t// Url 是要抓取的目标 URL（http/https），会拼在 r.jina.ai 之后。\n\tUrl string `json:\"url\"`\n\t// ReturnFormat 控制响应格式：markdown（默认）或 json。\n\tReturnFormat string `json:\"return_format,omitempty\"`",
-      "retrieved_at": "2026-12-01"
-    },
-    {
-      "claim": "Jina Reader 适配器校检 return_format 仅允许 markdown 或 json，并优先按上游返回的 usage.tokens 结算词元",
-      "url": "repo:relay/channel/jina/adaptor.go",
-      "quote": "switch readerReq.ReturnFormat {\n\tcase \"json\":\n\t\treq.Set(\"Accept\", \"application/json\")\n\tcase \"markdown\", \"\":\n\t\treq.Set(\"Accept\", \"text/markdown\")\n\tdefault:\n\t\treturn fmt.Errorf(\"unsupported return_format: %s\", readerReq.ReturnFormat)\n\t}",
-      "retrieved_at": "2026-12-01"
+      "quote": "type ReaderRequest struct {\n\t// Model 是 OmniMux 侧模型名（如 jina-reader-v1），用于渠道路由与计费。\n\tModel string `json:\"model\"`",
+      "retrieved_at": "2027-01-02"
     }
   ],
   "unknowns": [
-    "rate_limit（上游 r.jina.ai 按账户等级限制并发与速率，本档案不编造静态上限）"
+    "兼容别名保留期限未公布，新接入请优先使用 web-reader-v1",
+    "rate_limit（按上游并发配额动态限制，本档案不编造静态上限）"
   ],
-  "notes": "OmniMux 通过 POST /v1/reader（Bearer Token 鉴权）将 URL 转发至 Jina Reader，支持返回 markdown（默认）或 json。预扣阶段按 URL 长度估算，最终按上游返回的 usage.tokens（缺失时本地估算输出内容词元）结算。",
+  "notes": "历史兼容别名：原按词元计费已迁移为统一网页读取通道，按次计费并保持 POST /v1/reader markdown/json 响应格式兼容。",
   "billing": {
-    "unit": "per_token",
+    "unit": "per_request",
     "unit_label": {
-      "zh": "每百万词元",
-      "en": "per 1M tokens"
+      "zh": "每次",
+      "en": "per request"
     },
-    "pricing_basis": "reported_tokens",
-    "unit_price_usd": 0.1,
+    "pricing_basis": "request_count",
+    "unit_price_usd": 0.002,
     "notes": {
-      "zh": "按上游返回的读取词元用量计费（每百万词元 0.10 美元，实际费用受分组与会员倍率影响，以平台提交前报价为准）。",
-      "en": "Charged by reported reader token usage (USD 0.10 per 1M tokens; final charges include group and membership multipliers; use the platform quote before submission)."
+      "zh": "按请求次数计费，与返回网页字数无关（实际费用受分组与会员倍率影响，以平台提交前报价为准）。",
+      "en": "Charged per request, independent of page length (final charges include group and membership multipliers; use the platform quote before submission)."
     }
   }
 }
