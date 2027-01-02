@@ -47,20 +47,20 @@ export function readRootModulePath(repoRoot) {
 
 export function parseGoImports(sourceText) {
   const noComments = scanFileLines('sample.go', sourceText)
-    .map((entry) => entry.code)
+    .map((entry) => (entry.inMultilineString ? '' : entry.code))
     .join('\n')
   const imports = new Set()
 
   // Grouped import blocks: `import ( ... )`
-  for (const block of noComments.matchAll(/(?:^|\n)[ \t]*import\s*\(([\s\S]*?)\)/g)) {
+  for (const block of noComments.matchAll(/(?:^|[\n;])[ \t]*import\s*\(([\s\S]*?)\)/g)) {
     for (const spec of block[1].matchAll(/(?:^|[\n;])[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*|\.|_)?[ \t]*(?:"([^"]+)"|`([^`]+)`)/g)) {
       const pkg = spec[1] || spec[2]
       if (pkg) imports.add(pkg)
     }
   }
 
-  // Single-line imports: `import [alias] "pkg"`
-  for (const single of noComments.matchAll(/(?:^|\n)[ \t]*import[ \t]+(?:[A-Za-z_][A-Za-z0-9_]*|\.|_)?[ \t]*(?:"([^"]+)"|`([^`]+)`)/g)) {
+  // Single-line imports: `import [alias] "pkg"` (including semicolon-separated statements)
+  for (const single of noComments.matchAll(/(?:^|[\n;])[ \t]*import[ \t]+(?:[A-Za-z_][A-Za-z0-9_]*|\.|_)?[ \t]*(?:"([^"]+)"|`([^`]+)`)/g)) {
     const pkg = single[1] || single[2]
     if (pkg) imports.add(pkg)
   }
@@ -231,9 +231,10 @@ export function main(argv = process.argv.slice(2), { stdout = process.stdout, st
   if (res.staleEntries.length > 0) {
     const writer = opts.strictPrune ? stderr : stdout
     const level = opts.strictPrune ? 'FAIL' : 'NOTE'
+    const baselineDisplay = opts.baseline || DEFAULT_BASELINE_REL
     for (const s of res.staleEntries) {
       writer.write(
-        `[go-layer-deps] ${level} stale baseline entry: ${s.source} -> ${s.target} (no longer imported; prune it from ${DEFAULT_BASELINE_REL})\n`,
+        `[go-layer-deps] ${level} stale baseline entry: ${s.source} -> ${s.target} (no longer imported; prune it from ${baselineDisplay})\n`,
       )
     }
   }
