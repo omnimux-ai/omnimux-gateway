@@ -409,7 +409,7 @@ const (
 
 func isInteractiveLoginMethod(loginMethod string) bool {
 	switch loginMethod {
-	case VerificationMethodPassword, VerificationMethodTwoFA, VerificationMethodPasskey, VerificationMethodOAuth, "wechat", "telegram":
+	case VerificationMethodPassword, VerificationMethodTwoFA, VerificationMethodPasskey, VerificationMethodOAuth, "sms", "wechat", "telegram":
 		return true
 	default:
 		return strings.HasPrefix(loginMethod, "oauth:") && len(loginMethod) > len("oauth:")
