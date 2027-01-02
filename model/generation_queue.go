@@ -58,8 +58,9 @@ type GenerationQueueRequest struct {
 // fallback target used only when primary submission fails before any upstream
 // task is created.
 type GenerationFallbackRoute struct {
-	Model string `json:"model"`
-	Group string `json:"group"`
+	Model      string `json:"model"`
+	Group      string `json:"group"`
+	Resolution string `json:"resolution,omitempty"`
 }
 
 type GenerationImageInputs struct {
@@ -874,6 +875,9 @@ func AdvanceGenerationToFallbackRoute(ctx context.Context, reserved *Task) (*Tas
 		bodyMap["model"] = fbModel
 		if _, hasGroup := bodyMap["group"]; hasGroup {
 			bodyMap["group"] = fbGroup
+		}
+		if fbResolution := strings.TrimSpace(fb.Resolution); fbResolution != "" {
+			bodyMap["resolution"] = fbResolution
 		}
 		updatedBody, err := common.Marshal(bodyMap)
 		if err != nil {
