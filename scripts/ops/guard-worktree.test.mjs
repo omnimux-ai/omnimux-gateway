@@ -366,6 +366,23 @@ try {
     ['isolated primary: git push origin HEAD on main is refused', () => bash('git push origin HEAD', isoPrimary), 'deny'],
     ['isolated worktree: git commit with > in message stays allowed', () => bash('git commit -m "fix: a > b"', isoWt), 'allow'],
     ['isolated worktree: nested bash -c push main is refused', () => bash('bash -c "git push origin main"', isoWt), 'deny'],
+    ['isolated worktree: git commit --no-verify is refused', () => bash('git commit --no-verify -m "x"', isoWt), 'deny'],
+    ['isolated worktree: git commit -n is refused', () => bash('git commit -n -m "x"', isoWt), 'deny'],
+    ['isolated worktree: git commit -anm is refused', () => bash('git commit -anm "x"', isoWt), 'deny'],
+    ['isolated worktree: git commit -am followed by -n is refused', () => bash('git commit -am "x" -n', isoWt), 'deny'],
+    ['isolated worktree: git -c core.hooksPath override is refused', () => bash('git -c core.hooksPath=/dev/null commit -m "x"', isoWt), 'deny'],
+    ['isolated worktree: compact -ccore.hooksPath override is refused', () => bash('git -ccore.hooksPath=/dev/null status', isoWt), 'deny'],
+    ['isolated worktree: GIT_CONFIG_PARAMETERS core.hooksPath override is refused', () => bash(`GIT_CONFIG_PARAMETERS="'core.hooksPath=/dev/null'" git commit -m "x"`, isoWt), 'deny'],
+    ['isolated worktree: GIT_CONFIG_KEY_0 core.hooksPath override is refused', () => bash('GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m "x"', isoWt), 'deny'],
+    ['isolated worktree: git config core.hooksPath mutation is refused', () => bash('git config core.hooksPath /dev/null', isoWt), 'deny'],
+    ['isolated worktree: git config --unset core.hooksPath is refused', () => bash('git config --unset core.hooksPath', isoWt), 'deny'],
+    ['isolated worktree: nested bash -c commit --no-verify is refused', () => bash('bash -c "git commit --no-verify -m x"', isoWt), 'deny'],
+    ['isolated worktree: commit message mentioning -n stays allowed', () => bash('git commit -m "fix: handle -n flag"', isoWt), 'allow'],
+    ['isolated worktree: compact -m"-n" stays allowed', () => bash('git commit -m"-n"', isoWt), 'allow'],
+    ['isolated worktree: commit -am mentioning --no-verify stays allowed', () => bash('git commit -am "docs: mention --no-verify"', isoWt), 'allow'],
+    ['isolated worktree: commit --amend --no-edit stays allowed', () => bash('git commit --amend --no-edit', isoWt), 'allow'],
+    ['isolated worktree: git config --get core.hooksPath stays allowed', () => bash('git config --get core.hooksPath', isoWt), 'allow'],
+    ['isolated worktree: git config --list stays allowed', () => bash('git config --list', isoWt), 'allow'],
   ]
   for (const [name, fn, expected] of isoCases) {
     total += 1
@@ -427,6 +444,7 @@ try {
     ['antigravity write_file on primary tracked file is refused', () => runAgy('write_file', { Path: join(isoPrimary, 'README.md') }), 'deny'],
     ['antigravity edit_file on primary tracked file is refused', () => runAgy('edit_file', { Path: join(isoPrimary, 'README.md') }), 'deny'],
     ['antigravity run_command git push origin main is refused', () => runAgy('run_command', { CommandLine: 'git push origin main' }, isoWt), 'deny'],
+    ['antigravity run_command git commit --no-verify is refused', () => runAgy('run_command', { CommandLine: 'git commit --no-verify -m "x"' }, isoWt), 'deny'],
     ['antigravity write_file inside linked worktree is allowed', () => runAgy('write_file', { Path: join(isoWt, 'README.md') }, isoWt), 'allow'],
   ]
   for (const [name, fn, expected] of agyCases) {

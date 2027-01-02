@@ -774,11 +774,30 @@ const GIT_GLOBAL_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', 
 const MERGE_VALUE_FLAGS = new Set(['-s', '--strategy', '-X', '--strategy-option', '-m', '-F', '--file', '--into-name', '--cleanup'])
 const PUSH_VALUE_FLAGS = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec'])
 
+function hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx) {
+  for (let i = 0; i < cmdIdx; i += 1) {
+    const token = tokens[i]
+    if (!token || token === 'env') continue
+    const eq = token.indexOf('=')
+    if (eq === -1) continue
+    const name = token.slice(0, eq)
+    const value = token.slice(eq + 1)
+    if (name === 'GIT_CONFIG_PARAMETERS' && /core\.hookspath/i.test(value)) {
+      return true
+    }
+    if (/^GIT_CONFIG_KEY_\d+$/i.test(name) && /^core\.hookspath$/i.test(value)) {
+      return true
+    }
+  }
+  return false
+}
+
 function parseGitSegment(tokens, cwd) {
-  let idx = skipEnvPrefixIndex(tokens)
-  const cmdName = tokens[idx] ? tokens[idx].split('/').pop() : ''
+  const cmdIdx = skipEnvPrefixIndex(tokens)
+  const cmdName = tokens[cmdIdx] ? tokens[cmdIdx].split('/').pop() : ''
   if (cmdName.toLowerCase() !== 'git') return null
-  idx += 1
+  let hooksPathOverride = hasHooksPathOverrideInEnvPrefix(tokens, cmdIdx)
+  let idx = cmdIdx + 1
 
   let effectiveCwd = cwd
   const contextFlags = []
@@ -809,7 +828,23 @@ function parseGitSegment(tokens, cwd) {
       idx += 1
       continue
     }
+    if (flag === '-c' && tokens[idx + 1]) {
+      if (/^core\.hookspath(?:=|$)/i.test(tokens[idx + 1])) hooksPathOverride = true
+      idx += 2
+      continue
+    }
     if (flag.startsWith('-c') && flag.length > 2) {
+      if (/^core\.hookspath(?:=|$)/i.test(flag.slice(2))) hooksPathOverride = true
+      idx += 1
+      continue
+    }
+    if (flag === '--config-env' && tokens[idx + 1]) {
+      if (/^core\.hookspath(?:=|$)/i.test(tokens[idx + 1])) hooksPathOverride = true
+      idx += 2
+      continue
+    }
+    if (flag.startsWith('--config-env=')) {
+      if (/^core\.hookspath(?:=|$)/i.test(flag.slice('--config-env='.length))) hooksPathOverride = true
       idx += 1
       continue
     }
@@ -824,7 +859,96 @@ function parseGitSegment(tokens, cwd) {
     idx += 1
   }
   const sub = String(tokens[idx] || '').toLowerCase()
-  return { sub, args: tokens.slice(idx + 1), cwd: effectiveCwd, contextFlags }
+  return { sub, args: tokens.slice(idx + 1), cwd: effectiveCwd, contextFlags, hooksPathOverride }
+}
+
+const COMMIT_LONG_VALUE_FLAGS = new Set([
+  '--message',
+  '--file',
+  '--reuse-message',
+  '--reedit-message',
+  '--fixup',
+  '--squash',
+  '--author',
+  '--date',
+  '--template',
+  '--cleanup',
+  '--trailer',
+  '--pathspec-from-file',
+])
+const COMMIT_SHORT_VALUE_FLAGS = new Set(['m', 'F', 'C', 'c', 't'])
+
+function hasCommitHookBypassFlag(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (token === '--') return null
+    if (token === '--no-verify') return '--no-verify'
+    if (token.startsWith('--')) {
+      if (!token.includes('=') && COMMIT_LONG_VALUE_FLAGS.has(token)) i += 1
+      continue
+    }
+    if (token.startsWith('-') && token.length > 1) {
+      const cluster = token.slice(1)
+      for (let j = 0; j < cluster.length; j += 1) {
+        const ch = cluster[j]
+        if (ch === 'n') return token
+        if (COMMIT_SHORT_VALUE_FLAGS.has(ch)) {
+          if (j === cluster.length - 1) i += 1
+          break
+        }
+      }
+    }
+  }
+  return null
+}
+
+const CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment'])
+const CONFIG_READ_ONLY_FLAGS = new Set([
+  '--get',
+  '--get-all',
+  '--get-regexp',
+  '--get-urlmatch',
+  '--list',
+  '-l',
+  '--get-color',
+  '--get-colorbool',
+])
+const CONFIG_MUTATION_FLAGS = new Set([
+  '--unset',
+  '--unset-all',
+  '--replace-all',
+  '--add',
+  '--rename-section',
+  '--remove-section',
+])
+
+function isHooksPathConfigMutation(args) {
+  let hasReadOnly = false
+  let hasMutation = false
+  const positional = []
+  let stopFlags = false
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i]
+    if (!stopFlags && token === '--') {
+      stopFlags = true
+      continue
+    }
+    if (!stopFlags && token.startsWith('-')) {
+      if (CONFIG_READ_ONLY_FLAGS.has(token)) hasReadOnly = true
+      if (CONFIG_MUTATION_FLAGS.has(token)) hasMutation = true
+      if (CONFIG_VALUE_FLAGS.has(token) && !token.includes('=')) i += 1
+      continue
+    }
+    positional.push(token)
+  }
+  const sub = positional[0] ? positional[0].toLowerCase() : ''
+  if (!hasMutation && (hasReadOnly || sub === 'get' || sub === 'list')) return false
+  if (sub === 'set' || sub === 'unset') {
+    const key = positional[1] || ''
+    return /^core\.hookspath(?:=|$)/i.test(key)
+  }
+  if (!hasMutation && positional.length <= 1) return false
+  return positional.some((item) => /^core\.hookspath(?:=|$)/i.test(item))
 }
 
 function collectPositionalArgs(args, valueFlags) {
@@ -877,6 +1001,14 @@ function decideGitMutationOrPush(command, cwd) {
     const gitCall = parseGitSegment(tokens, segCwd)
     if (!gitCall || !gitCall.sub) continue
 
+    if (gitCall.hooksPathOverride) {
+      return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
+    }
+
+    if (gitCall.sub === 'config' && isHooksPathConfigMutation(gitCall.args)) {
+      return { decision: 'deny', reason: 'forbidden-hooks-path-override', target: 'core.hooksPath' }
+    }
+
     if (gitCall.sub === 'push') {
       const explicitRepos = extractPushRepoFlags(gitCall.args)
       const positional = collectPositionalArgs(gitCall.args, PUSH_VALUE_FLAGS)
@@ -905,6 +1037,10 @@ function decideGitMutationOrPush(command, cwd) {
     if (gitCall.sub === 'commit') {
       if (checkoutContext(gitCall.cwd, gitCall.contextFlags).primary) {
         return { decision: 'deny', reason: 'forbidden-main-branch-commit' }
+      }
+      const bypassFlag = hasCommitHookBypassFlag(gitCall.args)
+      if (bypassFlag) {
+        return { decision: 'deny', reason: 'forbidden-hook-bypass', target: bypassFlag }
       }
       continue
     }
@@ -1052,6 +1188,20 @@ function formatDenyReason(reason, extra = {}) {
   }
   if (reason === 'primary-checkout-branch-pinned') {
     return branchSwitchDenial(extra)
+  }
+  if (reason === 'forbidden-hook-bypass') {
+    return [
+      `🚫【OmniMux 仓库 Hook】严禁跳过本地提交校验钩子（检测到参数 ${extra.target || '--no-verify'}）！`,
+      '📌 核心防线原则：提交前钩子拦截公开仓边界、密钥与高确定性测试卫生红线，不得通过 --no-verify 或 -n 绕过。',
+      '👉 正确流程：去掉跳过参数并直接修复钩子报告的具体问题后再重新提交。',
+    ].join('\n')
+  }
+  if (reason === 'forbidden-hooks-path-override') {
+    return [
+      `🚫【OmniMux 仓库 Hook】严禁临时改写或取消 ${extra.target || 'core.hooksPath'}！`,
+      '📌 核心防线原则：改写或卸载 Git 钩子目录会静默失效全部提交前守卫。',
+      '👉 正确流程：保持仓库默认 core.hooksPath=.githooks，直接修复钩子报告的问题后再执行操作。',
+    ].join('\n')
   }
   if (reason === 'forbidden-main-branch-commit') {
     return [

@@ -57,6 +57,9 @@ if command -v node >/dev/null 2>&1 && [ -n "${TOP}" ]; then
   if [ -f "${TOP}/scripts/ops/check-public-boundary.mjs" ]; then
     node "${TOP}/scripts/ops/check-public-boundary.mjs" --staged
   fi
+  if [ -f "${TOP}/scripts/ops/check-test-hygiene.mjs" ]; then
+    node "${TOP}/scripts/ops/check-test-hygiene.mjs" --staged
+  fi
   if [ -f "${TOP}/scripts/ops/check-supplier-names.mjs" ]; then
     node "${TOP}/scripts/ops/check-supplier-names.mjs"
   fi
