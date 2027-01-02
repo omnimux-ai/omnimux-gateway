@@ -330,7 +330,7 @@ func sanitizeErrorMessage(raw, fallback string) string {
 		return fallback
 	}
 	lower := strings.ToLower(msg)
-	for _, marker := range []string{"monid_", "api key", "apikey", "x-api-key", "bearer ", "wallet", "balance", "credit", "quota", "workspace", "organization", "billing", "insufficient"} {
+	for _, marker := range []string{"monid", "api key", "apikey", "x-api-key", "bearer ", "wallet", "balance", "credit", "quota", "workspace", "organization", "billing", "insufficient"} {
 		if strings.Contains(lower, marker) {
 			return fallback
 		}
