@@ -1,7 +1,6 @@
 package sora
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -40,7 +39,7 @@ func TestImageCapabilitiesDriveSoraAdaptorWireFormat(t *testing.T) {
 		})
 		require.NoError(t, err)
 		var payload map[string]any
-		require.NoError(t, json.Unmarshal(got, &payload))
+		require.NoError(t, common.Unmarshal(got, &payload))
 		assert.Equal(t, "1536x864", payload["size"])
 		assert.Equal(t, "gpt-image-2.6", payload["model"])
 	})

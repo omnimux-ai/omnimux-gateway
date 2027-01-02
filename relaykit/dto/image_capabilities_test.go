@@ -51,6 +51,7 @@ func TestImageModelCapabilityValidate(t *testing.T) {
 		"i2i missing edits_protocol": {Operations: []string{ImageOpTextToImage, ImageOpImageToImage}},
 		"i2i none edits_protocol":    {Operations: []string{ImageOpImageToImage}, EditsProtocol: ImageEditsProtocolNone},
 		"edits_protocol without i2i": {Operations: []string{ImageOpTextToImage}, EditsProtocol: ImageEditsProtocolImageURLsJSON},
+		"unimplemented multipart":    {Operations: []string{ImageOpTextToImage, ImageOpImageToImage}, EditsProtocol: ImageEditsProtocolOpenAIMultipart},
 		"invalid edits_protocol":     {Operations: []string{ImageOpImageToImage}, EditsProtocol: "unknown"},
 		"invalid size_mode":          {Operations: []string{ImageOpTextToImage}, SizeMode: "guess"},
 		"size_4k without pixel mode": {Operations: []string{ImageOpTextToImage}, SizeMode: ImageSizeModeRatio, Size4K: "3840"},

@@ -131,10 +131,21 @@ func (p Pricing) ImageCapabilitiesForGroups(groupRatios map[string]float64) *Eff
 }
 
 // ProjectImageContractForGroups returns a shallow copy of p.Contract whose
-// operations reflect the union of operations served in effective.Groups.
+// operations reflect the union of operations served in effective.Groups only
+// when every visible enabled group is represented in effective.Groups. If any
+// visible group still lacks a complete declaration (e.g. during compat rollout),
+// the original contract is preserved so reachable legacy operations are not masked.
 func (p Pricing) ProjectImageContractForGroups(effective *EffectiveImage) *modelcontracts.Contract {
 	if p.Contract == nil || p.Contract.Family != "image" || effective == nil || len(effective.Groups) == 0 {
 		return p.Contract
+	}
+	for _, group := range p.EnableGroup {
+		if group == "" || group == "auto" {
+			continue
+		}
+		if _, ok := effective.Groups[group]; !ok {
+			return p.Contract
+		}
 	}
 	allowed := make(map[string]struct{})
 	for _, ops := range effective.Groups {

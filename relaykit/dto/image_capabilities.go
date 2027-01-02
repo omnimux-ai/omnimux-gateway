@@ -62,10 +62,12 @@ func (c ImageModelCapability) Validate() error {
 		if hasI2I {
 			return fmt.Errorf("image_to_image requires a supported edits_protocol")
 		}
-	case ImageEditsProtocolImageURLsJSON, ImageEditsProtocolOpenAIJSONEdits, ImageEditsProtocolOpenAIMultipart:
+	case ImageEditsProtocolImageURLsJSON, ImageEditsProtocolOpenAIJSONEdits:
 		if !hasI2I {
 			return fmt.Errorf("edits_protocol %q requires image_to_image operation", c.EditsProtocol)
 		}
+	case ImageEditsProtocolOpenAIMultipart:
+		return fmt.Errorf("edits_protocol %q is not yet supported by the image adaptor", c.EditsProtocol)
 	default:
 		return fmt.Errorf("invalid image_capabilities edits_protocol %q", c.EditsProtocol)
 	}

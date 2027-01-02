@@ -207,12 +207,6 @@ func countImageReferences(mapsToCheck []map[string]any) int {
 						}
 					}
 				}
-			case []string:
-				for _, elem := range typed {
-					if strings.TrimSpace(elem) != "" {
-						count++
-					}
-				}
 			case map[string]any:
 				if len(typed) > 0 {
 					count++

@@ -117,4 +117,17 @@ func TestPricingImageCapabilitiesProjection(t *testing.T) {
 	require.NotNil(t, projected)
 	assert.Equal(t, []string{"text_to_image"}, projected.OperationIDs)
 	assert.Greater(t, len(contract.OperationIDs), 1, "projection must not mutate original contract")
+
+	mixed := Pricing{
+		ModelName:   "nano-banana-3",
+		EnableGroup: []string{"default", "legacy-compat"},
+		Contract:    &contract,
+		imageOperationsByGroup: map[string][]string{
+			"default": {"text_to_image"},
+		},
+	}
+	mixedEff := mixed.ImageCapabilitiesForGroups(map[string]float64{"default": 1, "legacy-compat": 1})
+	require.NotNil(t, mixedEff)
+	mixedProjected := mixed.ProjectImageContractForGroups(mixedEff)
+	assert.Equal(t, contract.OperationIDs, mixedProjected.OperationIDs, "mixed declared and undeclared visible groups must not narrow contract")
 }
