@@ -602,7 +602,10 @@ func SocialTikTokOAuthStart(c *gin.Context) {
 				return
 			}
 			c.Header("Vary", "Accept-Language")
-			c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'")
+			// Chromium CSP3 enforces form-action across the entire redirect chain of a form POST
+			// (POST -> 302 https://www.tiktok.com/v2/auth/authorize/ -> optional 302 /login).
+			// Pin the allowlist to 'self' and the exact origin enforced by validateTikTokAuthorizeURL.
+			c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://www.tiktok.com")
 			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(renderTikTokStartConfirmPage(lang, info.AccountLabel, ticket, nonce)))
 			return
 		}

@@ -378,13 +378,28 @@ func TestSocialTikTokOAuthStartAndCallbackOWASP(t *testing.T) {
 		return rest[:end]
 	}
 
-	confirmStart := func(t *testing.T, rawStartURI string) *httptest.ResponseRecorder {
+	const expectedConfirmCSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://www.tiktok.com"
+	extractFormActionSources := func(t *testing.T, csp string) []string {
+		t.Helper()
+		for part := range strings.SplitSeq(csp, ";") {
+			part = strings.TrimSpace(part)
+			if sources, ok := strings.CutPrefix(part, "form-action "); ok {
+				return strings.Fields(sources)
+			}
+		}
+		t.Fatalf("missing form-action directive in CSP: %q", csp)
+		return nil
+	}
+
+	confirmStartWithDetails := func(t *testing.T, rawStartURI string) (*httptest.ResponseRecorder, string, url.Values, *http.Cookie) {
 		t.Helper()
 		getRec := httptest.NewRecorder()
 		router.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, rawStartURI, nil))
 		require.Equal(t, http.StatusOK, getRec.Code, getRec.Body.String())
 		assertStartSecurityHeaders(t, getRec.Header())
-		assert.Contains(t, getRec.Header().Get("Content-Security-Policy"), "form-action 'self'")
+		confirmCSP := getRec.Header().Get("Content-Security-Policy")
+		assert.Equal(t, expectedConfirmCSP, confirmCSP)
+		assert.Equal(t, []string{"'self'", "https://www.tiktok.com"}, extractFormActionSources(t, confirmCSP))
 		confirmCookies := getRec.Result().Cookies()
 		require.Len(t, confirmCookies, 1)
 		csrf := extractConfirmCSRF(t, getRec.Body.String())
@@ -398,6 +413,12 @@ func TestSocialTikTokOAuthStartAndCallbackOWASP(t *testing.T) {
 		postReq.AddCookie(confirmCookies[0])
 		postRec := httptest.NewRecorder()
 		router.ServeHTTP(postRec, postReq)
+		return postRec, confirmCSP, form, confirmCookies[0]
+	}
+
+	confirmStart := func(t *testing.T, rawStartURI string) *httptest.ResponseRecorder {
+		t.Helper()
+		postRec, _, _, _ := confirmStartWithDetails(t, rawStartURI)
 		return postRec
 	}
 
@@ -461,6 +482,7 @@ func TestSocialTikTokOAuthStartAndCallbackOWASP(t *testing.T) {
 		forgedRec := httptest.NewRecorder()
 		router.ServeHTTP(forgedRec, forgedPost)
 		assert.Equal(t, http.StatusForbidden, forgedRec.Code)
+		assertStrictCallbackHTML(t, forgedRec)
 
 		// Mismatched logged-in session must be rejected (403) without consuming ticket.
 		mismatchRec := httptest.NewRecorder()
@@ -471,7 +493,7 @@ func TestSocialTikTokOAuthStartAndCallbackOWASP(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, mismatchRec.Code)
 
 		// Explicit confirmation POST redeems the ticket, sets __Host cookie, and ignores untrusted query params.
-		startRec := confirmStart(t, startURL.RequestURI()+"&redirect_url=https://evil.example/steal&next=https://evil.example/steal")
+		startRec, confirmCSP, confirmForm, confirmCookie := confirmStartWithDetails(t, startURL.RequestURI()+"&redirect_url=https://evil.example/steal&next=https://evil.example/steal")
 		require.Equal(t, http.StatusFound, startRec.Code)
 		assertStartSecurityHeaders(t, startRec.Header())
 
@@ -480,6 +502,24 @@ func TestSocialTikTokOAuthStartAndCallbackOWASP(t *testing.T) {
 		assert.Equal(t, "https", loc.Scheme)
 		assert.Equal(t, "www.tiktok.com", loc.Host)
 		assert.Equal(t, "/v2/auth/authorize/", loc.Path)
+		assert.Contains(t, extractFormActionSources(t, confirmCSP), loc.Scheme+"://"+loc.Host)
+
+		// Re-submitting after browser clears the confirm cookie returns 403 with strict sandbox CSP.
+		clearedReplayReq := httptest.NewRequest(http.MethodPost, "/api/social/v1/oauth/tiktok/start", strings.NewReader(confirmForm.Encode()))
+		clearedReplayReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		clearedReplayRec := httptest.NewRecorder()
+		router.ServeHTTP(clearedReplayRec, clearedReplayReq)
+		assert.Equal(t, http.StatusForbidden, clearedReplayRec.Code)
+		assertStrictCallbackHTML(t, clearedReplayRec)
+
+		// Re-submitting with the stale confirm cookie still fails because the ticket is single-use.
+		staleCookieReplayReq := httptest.NewRequest(http.MethodPost, "/api/social/v1/oauth/tiktok/start", strings.NewReader(confirmForm.Encode()))
+		staleCookieReplayReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		staleCookieReplayReq.AddCookie(confirmCookie)
+		staleCookieReplayRec := httptest.NewRecorder()
+		router.ServeHTTP(staleCookieReplayRec, staleCookieReplayReq)
+		assert.Equal(t, http.StatusBadRequest, staleCookieReplayRec.Code)
+		assertStrictCallbackHTML(t, staleCookieReplayRec)
 		state := loc.Query().Get("state")
 		require.NotEmpty(t, state)
 		assert.NotEqual(t, ticket, state)
