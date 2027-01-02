@@ -76,6 +76,7 @@ interface ChatwootController {
   failed: boolean
   ready: boolean
   suppressed: boolean
+  mobileHidden: boolean
   openOnReady: boolean
   resetPending: boolean
   resetEpoch: number
@@ -84,6 +85,8 @@ interface ChatwootController {
   identifiedUserId: string | null
   identifiedKey: string | null
   themeObserver: MutationObserver | null
+  mobileMediaQuery: MediaQueryList | null
+  onMobileMediaChange: (() => void) | null
   preloadTimer: number | null
   idleCallbackId: number | null
   onWindowLoad: (() => void) | null
@@ -108,6 +111,7 @@ const CHATWOOT_FACADE_SELECTOR = `#${CHATWOOT_FACADE_ID}`
 const CHATWOOT_PRELOAD_DELAY_MS = 8000
 const CHATWOOT_WIDGET_IFRAME_SELECTOR = '#chatwoot_live_chat_widget'
 const CHATWOOT_MESSAGE_PREFIX = 'chatwoot-widget:'
+const CHATWOOT_MOBILE_MEDIA_QUERY = '(max-width: 767px)'
 
 const CHATWOOT_HOST_STYLES = `
 html[data-chatwoot-hidden='true'] .woot-widget-bubble,
@@ -158,6 +162,20 @@ html.light #omnimux-chatwoot-facade {
     0 10px 28px rgba(0, 0, 0, 0.45),
     0 0 0 1px rgba(255, 255, 255, 0.14) !important;
 }
+.woot-widget-bubble:not(.woot-widget--expanded) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.woot-widget-bubble:not(.woot-widget--expanded) svg {
+  margin: 0 !important;
+}
+.woot-widget-bubble:not(.woot-widget--expanded).woot--close:before,
+.woot-widget-bubble:not(.woot-widget--expanded).woot--close:after {
+  left: calc(50% - 1px);
+  top: calc(50% - 12px);
+}
 .woot-widget-bubble:active {
   transform: scale(0.96);
 }
@@ -166,7 +184,7 @@ html.light .woot-widget-bubble {
     0 10px 24px rgba(103, 87, 231, 0.28),
     0 0 0 1px rgba(103, 87, 231, 0.22) !important;
 }
-@media only screen and (min-width: 668px) {
+@media only screen and (min-width: 768px) {
   .woot-widget-holder:not(.has-unread-view) {
     background: #0a0a0b;
     border: 1px solid rgba(255, 255, 255, 0.12);
@@ -186,23 +204,15 @@ html.light .woot-widget-bubble {
     height: 56px;
   }
 }
-@media only screen and (max-width: 667px) {
-  .woot-widget-holder:not(.has-unread-view) {
-    border: 0;
-    border-radius: 0;
-  }
-  .woot-widget-bubble:not(.woot-widget--expanded) {
-    width: 52px;
-    height: 52px;
-  }
-  #omnimux-chatwoot-facade {
-    width: 52px;
-    height: 52px;
-  }
-}
 @media (max-width: 767px) {
-  html[data-chatwoot-mobile-lift='true'] #omnimux-chatwoot-facade {
-    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
+  .woot-widget-bubble,
+  .woot--bubble-holder,
+  .woot-widget-holder,
+  .woot-widget-holder--unread,
+  #omnimux-chatwoot-facade {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
   }
 }
 `.trim()
@@ -290,13 +300,27 @@ export function shouldSuppressChatwoot(
   )
 }
 
+function isMobileViewport(): boolean {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return false
+  }
+  return window.matchMedia(CHATWOOT_MOBILE_MEDIA_QUERY).matches
+}
+
+function isWidgetHidden(controller: ChatwootController): boolean {
+  return controller.suppressed || controller.mobileHidden
+}
+
 function applyHostVisibilityAttributes(
-  suppressed: boolean,
+  hidden: boolean,
   configured: boolean
 ): void {
   if (typeof document === 'undefined') return
   const { dataset } = document.documentElement
-  if (suppressed) {
+  if (hidden) {
     dataset.chatwootHidden = 'true'
     delete dataset.chatwootVisible
     return
@@ -369,7 +393,7 @@ function facadeAriaLabel(locale: string): string {
 
 function ensureFacadeButton(controller: ChatwootController): void {
   if (typeof document === 'undefined') return
-  if (controller.suppressed || controller.ready) {
+  if (isWidgetHidden(controller) || controller.ready) {
     removeFacadeButton()
     return
   }
@@ -388,7 +412,11 @@ function ensureFacadeButton(controller: ChatwootController): void {
     '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M20 11.5a8.5 8.5 0 0 1-12.56 7.46L3 20l1.04-4.44A8.5 8.5 0 1 1 20 11.5Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   button.addEventListener('click', () => {
     const win = window as ChatwootWindow
-    if (controller.ready && !controller.suppressed) {
+    if (isWidgetHidden(controller)) {
+      removeFacadeButton()
+      return
+    }
+    if (controller.ready) {
       removeFacadeButton()
       try {
         win.$chatwoot?.toggle?.('open')
@@ -413,12 +441,14 @@ function ensureFacadeButton(controller: ChatwootController): void {
 }
 
 function applyVisibilityToWidget(controller: ChatwootController): void {
-  applyHostVisibilityAttributes(controller.suppressed, true)
+  const hidden = isWidgetHidden(controller)
+  applyHostVisibilityAttributes(hidden, true)
   const win = window as ChatwootWindow
   if (win.chatwootSettings) {
-    win.chatwootSettings.hideMessageBubble = controller.suppressed
+    win.chatwootSettings.hideMessageBubble = hidden
   }
-  if (controller.suppressed) {
+  if (hidden) {
+    controller.openOnReady = false
     cancelScheduledLoad(controller)
     removeFacadeButton()
   } else if (!controller.ready) {
@@ -426,7 +456,7 @@ function applyVisibilityToWidget(controller: ChatwootController): void {
   }
   if (!controller.ready || controller.resetPending) return
   try {
-    if (controller.suppressed) {
+    if (hidden) {
       win.$chatwoot?.toggle?.('close')
       win.$chatwoot?.toggleBubbleVisibility?.('hide')
       return
@@ -674,7 +704,7 @@ function triggerWidgetReset(controller: ChatwootController): void {
   if (win.chatwootSettings) {
     win.chatwootSettings.locale = controller.locale
     win.chatwootSettings.darkMode = nextScheme
-    win.chatwootSettings.hideMessageBubble = controller.suppressed
+    win.chatwootSettings.hideMessageBubble = isWidgetHidden(controller)
   }
 
   controller.resetEpoch += 1
@@ -689,7 +719,7 @@ function triggerWidgetReset(controller: ChatwootController): void {
 }
 
 function loadChatwootSdk(controller: ChatwootController): void {
-  if (controller.suppressed) {
+  if (isWidgetHidden(controller)) {
     controller.scriptScheduled = false
     return
   }
@@ -702,7 +732,7 @@ function loadChatwootSdk(controller: ChatwootController): void {
   ensureChatwootHostStyle()
   const win = window as ChatwootWindow
   win.chatwootSettings = {
-    hideMessageBubble: controller.suppressed,
+    hideMessageBubble: isWidgetHidden(controller),
     position: 'right',
     type: 'standard',
     darkMode: resolveColorScheme(controller.config.darkMode),
@@ -720,7 +750,7 @@ function loadChatwootSdk(controller: ChatwootController): void {
   script.addEventListener('load', () => {
     controller.scriptLoaded = true
     if (win.chatwootSettings) {
-      win.chatwootSettings.hideMessageBubble = controller.suppressed
+      win.chatwootSettings.hideMessageBubble = isWidgetHidden(controller)
     }
     try {
       win.chatwootSDK?.run({
@@ -745,7 +775,7 @@ function loadChatwootSdk(controller: ChatwootController): void {
 
 function scheduleSdkLoad(controller: ChatwootController): void {
   if (
-    controller.suppressed ||
+    isWidgetHidden(controller) ||
     controller.scriptScheduled ||
     controller.scriptLoaded ||
     controller.failed
@@ -762,13 +792,13 @@ function scheduleSdkLoad(controller: ChatwootController): void {
     loadChatwootSdk(controller)
   }
   const queueDelay = () => {
-    if (controller.suppressed || controller.scriptLoaded || controller.failed) {
+    if (isWidgetHidden(controller) || controller.scriptLoaded || controller.failed) {
       return
     }
     controller.preloadTimer = window.setTimeout(() => {
       controller.preloadTimer = null
       if (
-        controller.suppressed ||
+        isWidgetHidden(controller) ||
         controller.scriptLoaded ||
         controller.failed
       ) {
@@ -823,7 +853,7 @@ export function initChatwoot(options?: {
   )
   const config = readChatwootConfig()
   if (!config) {
-    applyHostVisibilityAttributes(suppressed, false)
+    applyHostVisibilityAttributes(suppressed || isMobileViewport(), false)
     return
   }
 
@@ -835,6 +865,10 @@ export function initChatwoot(options?: {
     const initialLocale = toChatwootLocale(
       options?.locale ?? document.documentElement.lang
     )
+    const mobileMediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia(CHATWOOT_MOBILE_MEDIA_QUERY)
+        : null
     const created: ChatwootController = {
       config,
       baseOrigin,
@@ -843,6 +877,7 @@ export function initChatwoot(options?: {
       failed: false,
       ready: false,
       suppressed,
+      mobileHidden: mobileMediaQuery?.matches ?? false,
       openOnReady: false,
       resetPending: false,
       resetEpoch: 0,
@@ -851,6 +886,8 @@ export function initChatwoot(options?: {
       identifiedUserId: null,
       identifiedKey: null,
       themeObserver: null,
+      mobileMediaQuery,
+      onMobileMediaChange: null,
       preloadTimer: null,
       idleCallbackId: null,
       onWindowLoad: null,
@@ -861,9 +898,10 @@ export function initChatwoot(options?: {
         try {
           applyColorSchemeToWidget(created)
           win.$chatwoot?.setLocale(created.locale)
+          const shouldOpen = created.openOnReady && !isWidgetHidden(created)
+          created.openOnReady = false
           applyVisibilityToWidget(created)
-          if (created.openOnReady && !created.suppressed) {
-            created.openOnReady = false
+          if (shouldOpen) {
             win.$chatwoot?.toggle?.('open')
           }
         } catch {
@@ -896,25 +934,47 @@ export function initChatwoot(options?: {
       })
       created.themeObserver = observer
     }
+    if (mobileMediaQuery) {
+      const onMobileMediaChange = () => {
+        const nextMobileHidden = mobileMediaQuery.matches
+        if (created.mobileHidden === nextMobileHidden) return
+        created.mobileHidden = nextMobileHidden
+        applyVisibilityToWidget(created)
+        if (!isWidgetHidden(created)) {
+          scheduleSdkLoad(created)
+        }
+      }
+      created.onMobileMediaChange = onMobileMediaChange
+      if (typeof mobileMediaQuery.addEventListener === 'function') {
+        mobileMediaQuery.addEventListener('change', onMobileMediaChange)
+      } else if (typeof mobileMediaQuery.addListener === 'function') {
+        mobileMediaQuery.addListener(onMobileMediaChange)
+      }
+    }
     win.__OMNIMUX_CHATWOOT_CONTROLLER__ = created
     window.addEventListener('chatwoot:ready', created.onReady)
     window.addEventListener('message', created.onMessage)
     controller = created
-    applyHostVisibilityAttributes(controller.suppressed, true)
+    applyHostVisibilityAttributes(isWidgetHidden(controller), true)
   } else {
     if (options?.locale) {
       syncChatwootLocale(options.locale)
     }
+    const nextMobileHidden =
+      controller.mobileMediaQuery?.matches ?? isMobileViewport()
+    const mobileChanged = controller.mobileHidden !== nextMobileHidden
+    controller.mobileHidden = nextMobileHidden
     if (
       options?.pathname !== undefined ||
-      options?.isNotFoundOrError !== undefined
+      options?.isNotFoundOrError !== undefined ||
+      mobileChanged
     ) {
       controller.suppressed = suppressed
       applyVisibilityToWidget(controller)
     }
   }
 
-  if (!controller.suppressed) {
+  if (!isWidgetHidden(controller)) {
     ensureFacadeButton(controller)
     scheduleSdkLoad(controller)
   }
@@ -931,12 +991,14 @@ export function syncChatwootRoute(
   )
   const controller = getController()
   if (!controller) {
-    applyHostVisibilityAttributes(suppressed, false)
+    applyHostVisibilityAttributes(suppressed || isMobileViewport(), false)
     return
   }
   controller.suppressed = suppressed
+  controller.mobileHidden =
+    controller.mobileMediaQuery?.matches ?? isMobileViewport()
   applyVisibilityToWidget(controller)
-  if (!suppressed) {
+  if (!isWidgetHidden(controller)) {
     scheduleSdkLoad(controller)
   }
 }
@@ -996,6 +1058,20 @@ export function resetChatwootControllerForTest(): void {
     cancelScheduledLoad(existing)
     existing.themeObserver?.disconnect()
     existing.themeObserver = null
+    if (existing.mobileMediaQuery && existing.onMobileMediaChange) {
+      if (typeof existing.mobileMediaQuery.removeEventListener === 'function') {
+        existing.mobileMediaQuery.removeEventListener(
+          'change',
+          existing.onMobileMediaChange
+        )
+      } else if (
+        typeof existing.mobileMediaQuery.removeListener === 'function'
+      ) {
+        existing.mobileMediaQuery.removeListener(existing.onMobileMediaChange)
+      }
+    }
+    existing.mobileMediaQuery = null
+    existing.onMobileMediaChange = null
     window.removeEventListener('chatwoot:ready', existing.onReady)
     window.removeEventListener('message', existing.onMessage)
     delete win.__OMNIMUX_CHATWOOT_CONTROLLER__

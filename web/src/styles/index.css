@@ -681,20 +681,8 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 
-/* fork: chatwoot — lift bottom-right chat bubble above the mobile sticky CTA bar on /pricing. */
-@media (max-width: 767px) {
-  html[data-chatwoot-mobile-lift='true'] .woot-widget-bubble:not(.woot--hide),
-  html[data-chatwoot-mobile-lift='true'] .woot--bubble-holder:not(.woot--hide) {
-    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
-  }
-}
-
-/* fork: chatwoot — reserve bottom-right clearance on pinned table footers when the bubble is visible. */
-html[data-chatwoot-visible='true'] [data-slot='page-footer'] {
-  padding-inline-end: 5.25rem;
-}
-
-@media (min-width: 640px) {
+/* fork: chatwoot — reserve bottom-right clearance on pinned table footers when the desktop bubble is visible. */
+@media (min-width: 768px) {
   html[data-chatwoot-visible='true'] [data-slot='page-footer'] {
     padding-inline-end: 5.75rem;
   }
