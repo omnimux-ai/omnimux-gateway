@@ -10217,6 +10217,19 @@
     "Sign in or sign up": "ログインまたは新規登録",
     "Sign in with SMS": "SMS認証コードでログイン",
     "Sign in with password": "パスワードでログイン",
-    "Verification code sent": "確認コードを送信しました"
+    "Verification code sent": "確認コードを送信しました",
+    "Sign in to continue authorization": "ログインして認証を続行",
+    "Authorize sign-in": "ログインを許可",
+    "Client authorization": "クライアント認証",
+    "Only continue if you started this sign-in request": "このログイン要求を自分で開始した場合のみ続行してください",
+    "Sign in and authorize": "ログインして許可",
+    "Completing authorization...": "認証を完了しています...",
+    "Confirm authorization": "認証を確定",
+    "Only confirm if you started this in {{client}}": "{{client}} から自分で開始した場合のみ確認してください",
+    "Verification successful": "認証が完了しました",
+    "You can close this page and return to {{client}}.": "このページを閉じて {{client}} に戻ってください。",
+    "No credentials were issued.": "認証情報は発行されませんでした。",
+    "Includes template publish admin permission": "テンプレート公開の管理者権限が含まれます",
+    "Manage API keys and files for 30 days": "API キーとファイルを 30 日間管理"
   }
 }

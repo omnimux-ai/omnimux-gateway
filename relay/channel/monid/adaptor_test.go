@@ -10,10 +10,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -120,7 +122,17 @@ func TestReaderAnyAPIFoundFalseAndPolling(t *testing.T) {
 		a := &Adaptor{httpClient: srv.Client()}
 		respAny, err := a.DoRequest(c, info, nil)
 		require.NoError(t, err)
-		require.Equal(t, http.StatusNotFound, respAny.(*http.Response).StatusCode)
+		resp := respAny.(*http.Response)
+		require.Equal(t, http.StatusNotFound, resp.StatusCode)
+		body, _ := io.ReadAll(resp.Body)
+		require.NotContains(t, strings.ToLower(string(body)), "monid")
+		var parsed struct {
+			Error struct {
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(body, &parsed))
+		require.Equal(t, "not_found_error", parsed.Error.Type)
 	})
 
 	t.Run("202 async then COMPLETED on follow-up poll", func(t *testing.T) {
@@ -189,7 +201,15 @@ func TestReaderAnyAPIFoundFalseAndPolling(t *testing.T) {
 		require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 		body, _ := io.ReadAll(resp.Body)
 		require.NotContains(t, strings.ToLower(string(body)), "wallet")
+		require.NotContains(t, strings.ToLower(string(body)), "monid")
 		require.NotContains(t, string(body), "monid_live_secret_do_not_leak")
+		var parsed struct {
+			Error struct {
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(body, &parsed))
+		require.Equal(t, "server_error", parsed.Error.Type)
 	})
 
 	t.Run("empty firecrawl markdown returns 502", func(t *testing.T) {
@@ -212,7 +232,17 @@ func TestReaderAnyAPIFoundFalseAndPolling(t *testing.T) {
 		a := &Adaptor{httpClient: srv.Client()}
 		respAny, err := a.DoRequest(c, info, nil)
 		require.NoError(t, err)
-		require.Equal(t, http.StatusBadGateway, respAny.(*http.Response).StatusCode)
+		resp := respAny.(*http.Response)
+		require.Equal(t, http.StatusBadGateway, resp.StatusCode)
+		body, _ := io.ReadAll(resp.Body)
+		require.NotContains(t, strings.ToLower(string(body)), "monid")
+		var parsed struct {
+			Error struct {
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(body, &parsed))
+		require.Equal(t, "server_error", parsed.Error.Type)
 	})
 }
 
@@ -421,4 +451,133 @@ func TestMonidErrorMappingsAndInvalidReaderInputs(t *testing.T) {
 	require.NotContains(t, string(formatted), "\nInjected:")
 	require.NotContains(t, ModelList, ModelFirecrawlScrape)
 	require.NotContains(t, ModelList, ModelAnyAPIWebScrape)
+}
+
+func TestStandardErrorTypeAndSupplierRedaction(t *testing.T) {
+	cases := []struct {
+		name       string
+		callErr    *CallError
+		wantStatus int
+		wantType   string
+		wantCode   string
+		wantMsg    string
+		checkNoBan bool
+	}{
+		{name: "400 invalid request", callErr: newCallError(http.StatusBadRequest, "invalid_request", "bad input"), wantStatus: http.StatusBadRequest, wantType: "invalid_request_error", wantCode: "invalid_request", wantMsg: "bad input", checkNoBan: true},
+		{name: "422 unprocessable entity", callErr: newCallError(http.StatusUnprocessableEntity, "invalid_request", "unprocessable"), wantStatus: http.StatusUnprocessableEntity, wantType: "invalid_request_error", wantCode: "invalid_request", wantMsg: "unprocessable"},
+		{name: "401 unauthorized", callErr: newCallError(http.StatusUnauthorized, "unauthorized", "invalid api key"), wantStatus: http.StatusUnauthorized, wantType: "authentication_error", wantCode: "unauthorized", wantMsg: "invalid api key"},
+		{name: "402 payment required", callErr: newCallError(http.StatusPaymentRequired, "insufficient_quota", "insufficient quota"), wantStatus: http.StatusPaymentRequired, wantType: "insufficient_quota", wantCode: "insufficient_quota", wantMsg: "insufficient quota"},
+		{name: "403 forbidden", callErr: newCallError(http.StatusForbidden, "forbidden", "forbidden"), wantStatus: http.StatusForbidden, wantType: "permission_error", wantCode: "forbidden", wantMsg: "forbidden"},
+		{name: "404 not found", callErr: newCallError(http.StatusNotFound, "not_found", "requested resource not found"), wantStatus: http.StatusNotFound, wantType: "not_found_error", wantCode: "not_found", wantMsg: "requested resource not found", checkNoBan: true},
+		{name: "429 rate limited", callErr: newCallError(http.StatusTooManyRequests, "rate_limited", "rate limit exceeded"), wantStatus: http.StatusTooManyRequests, wantType: "rate_limit_error", wantCode: "rate_limited", wantMsg: "rate limit exceeded"},
+		{name: "500 internal error", callErr: newCallError(http.StatusInternalServerError, "marshal_error", "encode failed"), wantStatus: http.StatusInternalServerError, wantType: "server_error", wantCode: "marshal_error", wantMsg: "encode failed"},
+		{name: "502 bad gateway", callErr: newCallError(http.StatusBadGateway, "upstream_error", "upstream failed"), wantStatus: http.StatusBadGateway, wantType: "server_error", wantCode: "upstream_error", wantMsg: "upstream failed"},
+		{name: "503 unavailable", callErr: newCallError(http.StatusServiceUnavailable, "channel_unavailable", "temporarily unavailable"), wantStatus: http.StatusServiceUnavailable, wantType: "server_error", wantCode: "channel_unavailable", wantMsg: "temporarily unavailable", checkNoBan: true},
+		{name: "504 timeout", callErr: newCallError(http.StatusGatewayTimeout, "upstream_timeout", "timed out"), wantStatus: http.StatusGatewayTimeout, wantType: "server_error", wantCode: "upstream_timeout", wantMsg: "timed out"},
+		{name: "zero status defaults to 500", callErr: newCallError(0, "unknown_error", "unexpected"), wantStatus: http.StatusInternalServerError, wantType: "server_error", wantCode: "unknown_error", wantMsg: "unexpected"},
+		{name: "nil callErr defaults to 500", callErr: nil, wantStatus: http.StatusInternalServerError, wantType: "server_error", wantCode: "server_error", wantMsg: "internal data channel error"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := syntheticErrorResponse(tc.callErr)
+			require.Equal(t, tc.wantStatus, resp.StatusCode)
+			raw, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NotContains(t, strings.ToLower(string(raw)), "monid")
+
+			var envelope struct {
+				Error struct {
+					Message string `json:"message"`
+					Type    string `json:"type"`
+					Code    string `json:"code"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &envelope))
+			require.Equal(t, tc.wantType, envelope.Error.Type)
+			require.Equal(t, tc.wantCode, envelope.Error.Code)
+			require.Equal(t, tc.wantMsg, envelope.Error.Message)
+
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			apiErr := service.RelayErrorHandler(t.Context(), resp, false)
+			require.NotNil(t, apiErr)
+			require.Equal(t, tc.wantStatus, apiErr.StatusCode)
+			oaiErr := apiErr.ToOpenAIError()
+			require.Equal(t, tc.wantType, oaiErr.Type)
+			require.Equal(t, tc.wantCode, oaiErr.Code)
+			require.Equal(t, tc.wantMsg, oaiErr.Message)
+			if tc.checkNoBan {
+				prevAutoDisable := common.AutomaticDisableChannelEnabled
+				common.AutomaticDisableChannelEnabled = true
+				t.Cleanup(func() {
+					common.AutomaticDisableChannelEnabled = prevAutoDisable
+				})
+				require.False(t, service.ShouldDisableChannel(apiErr))
+			}
+		})
+	}
+
+	a := &Adaptor{}
+	c, _ := newTestGinContext(http.MethodPost, "/v1/test", nil)
+	info := &relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "http://127.0.0.1:1", ApiKey: "k"},
+	}
+
+	_, err := a.ConvertRerankRequest(c, relayconstant.RelayModeRerank, dto.RerankRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	_, err = a.ConvertEmbeddingRequest(c, info, dto.EmbeddingRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	_, err = a.ConvertAudioRequest(c, info, dto.AudioRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	_, err = a.ConvertImageRequest(c, info, dto.ImageRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	_, err = a.ConvertOpenAIResponsesRequest(c, info, dto.OpenAIResponsesRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	_, err = a.ConvertClaudeRequest(c, info, &dto.ClaudeRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	_, err = a.ConvertGeminiRequest(c, info, &dto.GeminiChatRequest{})
+	require.Error(t, err)
+	require.NotContains(t, strings.ToLower(err.Error()), "monid")
+
+	infoUnsupported := &relaycommon.RelayInfo{
+		RelayMode:   relayconstant.RelayModeRerank,
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "http://127.0.0.1:1", ApiKey: "k"},
+	}
+	respAny, doErr := a.DoRequest(c, infoUnsupported, nil)
+	require.NoError(t, doErr)
+	respUnsupported := respAny.(*http.Response)
+	require.Equal(t, http.StatusBadRequest, respUnsupported.StatusCode)
+	rawUnsupported, readErr := io.ReadAll(respUnsupported.Body)
+	require.NoError(t, readErr)
+	require.NotContains(t, strings.ToLower(string(rawUnsupported)), "monid")
+	var parsedUnsupported struct {
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rawUnsupported, &parsedUnsupported))
+	require.Equal(t, "invalid_request_error", parsedUnsupported.Error.Type)
+
+	_, planErr := buildSocialPlan("unknown-model", []byte("{}"))
+	require.NotNil(t, planErr)
+	require.Equal(t, http.StatusBadRequest, planErr.StatusCode)
+	require.NotContains(t, strings.ToLower(planErr.Message), "monid")
+
+	require.Equal(t, "invalid request", sanitizeErrorMessage("Monid API rejected url", "invalid request"))
+	mapped := mapMonidHTTPError(http.StatusBadRequest, []byte(`{"message":"Monid upstream rejected input"}`))
+	require.Equal(t, http.StatusBadRequest, mapped.StatusCode)
+	require.Equal(t, "invalid request for data endpoint", mapped.Message)
+	require.NotContains(t, strings.ToLower(mapped.Message), "monid")
 }

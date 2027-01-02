@@ -50,31 +50,31 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 }
 
 func (a *Adaptor) ConvertRerankRequest(c *gin.Context, relayMode int, request dto.RerankRequest) (any, error) {
-	return nil, errors.New("monid channel does not support rerank requests")
+	return nil, errors.New("data channel does not support rerank requests")
 }
 
 func (a *Adaptor) ConvertEmbeddingRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.EmbeddingRequest) (any, error) {
-	return nil, errors.New("monid channel does not support embedding requests")
+	return nil, errors.New("data channel does not support embedding requests")
 }
 
 func (a *Adaptor) ConvertAudioRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.AudioRequest) (io.Reader, error) {
-	return nil, errors.New("monid channel does not support audio requests")
+	return nil, errors.New("data channel does not support audio requests")
 }
 
 func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.ImageRequest) (any, error) {
-	return nil, errors.New("monid channel does not support image requests")
+	return nil, errors.New("data channel does not support image requests")
 }
 
 func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.OpenAIResponsesRequest) (any, error) {
-	return nil, errors.New("monid channel does not support responses requests")
+	return nil, errors.New("data channel does not support responses requests")
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.ClaudeRequest) (any, error) {
-	return nil, errors.New("monid channel does not support claude messages requests")
+	return nil, errors.New("data channel does not support claude messages requests")
 }
 
 func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeminiChatRequest) (any, error) {
-	return nil, errors.New("monid channel does not support gemini requests")
+	return nil, errors.New("data channel does not support gemini requests")
 }
 
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (any, error) {
@@ -115,7 +115,7 @@ func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, request
 		}
 		plan, callErr = buildSocialPlan(model, raw)
 	default:
-		return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "unsupported relay mode for monid channel")), nil
+		return syntheticErrorResponse(newCallError(http.StatusBadRequest, "invalid_request", "unsupported relay mode for data channel")), nil
 	}
 
 	if callErr != nil {
@@ -195,18 +195,44 @@ func syntheticOKResponse(contentType string, body []byte) *http.Response {
 	}
 }
 
+func standardErrorType(statusCode int) string {
+	switch statusCode {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return "invalid_request_error"
+	case http.StatusUnauthorized:
+		return "authentication_error"
+	case http.StatusPaymentRequired:
+		return "insufficient_quota"
+	case http.StatusForbidden:
+		return "permission_error"
+	case http.StatusNotFound:
+		return "not_found_error"
+	case http.StatusTooManyRequests:
+		return "rate_limit_error"
+	default:
+		return "server_error"
+	}
+}
+
 func syntheticErrorResponse(callErr *CallError) *http.Response {
+	if callErr == nil {
+		callErr = newCallError(http.StatusInternalServerError, "server_error", "internal data channel error")
+	}
+	statusCode := callErr.StatusCode
+	if statusCode == 0 {
+		statusCode = http.StatusInternalServerError
+	}
 	payload, _ := json.Marshal(map[string]any{
 		"error": map[string]any{
 			"message": callErr.Message,
-			"type":    "monid_error",
+			"type":    standardErrorType(statusCode),
 			"code":    callErr.Code,
 		},
 	})
 	h := make(http.Header)
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	return &http.Response{
-		StatusCode:    callErr.StatusCode,
+		StatusCode:    statusCode,
 		Header:        h,
 		Body:          io.NopCloser(bytes.NewReader(payload)),
 		ContentLength: int64(len(payload)),

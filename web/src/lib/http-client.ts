@@ -20,6 +20,10 @@ import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { t } from 'i18next'
 
 import {
+  buildSignInRedirectHref,
+  isAuthRoutePath,
+} from '@/features/auth/lib/auth-redirect'
+import {
   applyAuthRotation,
   clearAuthentication,
   getFreshAuthHeaders,
@@ -87,9 +91,12 @@ api.get = ((url: string, config: ApiRequestConfig = {}) => {
 function redirectToSignIn(): void {
   if (
     typeof window !== 'undefined' &&
-    window.location.pathname !== '/sign-in'
+    !isAuthRoutePath(window.location.pathname)
   ) {
-    window.location.replace('/sign-in')
+    const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    window.location.replace(
+      buildSignInRedirectHref(currentHref, window.location.origin)
+    )
   }
 }
 

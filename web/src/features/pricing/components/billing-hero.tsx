@@ -40,7 +40,7 @@ export function BillingHero() {
     >
       <h1
         id='billing-hero-heading'
-        className='text-foreground mx-auto max-w-4xl text-4xl leading-tight font-bold tracking-tight text-balance sm:text-6xl'
+        className='text-foreground mx-auto max-w-4xl text-4xl leading-tight font-bold tracking-tight text-balance wrap-break-word sm:text-6xl [&:lang(zh)]:break-keep'
       >
         {t('Pay for what you use — no subscription required')}
       </h1>

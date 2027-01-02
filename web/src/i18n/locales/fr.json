@@ -10217,6 +10217,19 @@
     "Sign in or sign up": "Se connecter ou s'inscrire",
     "Sign in with SMS": "Se connecter par SMS",
     "Sign in with password": "Se connecter avec un mot de passe",
-    "Verification code sent": "Code de vérification envoyé"
+    "Verification code sent": "Code de vérification envoyé",
+    "Sign in to continue authorization": "Connectez-vous pour poursuivre l'autorisation",
+    "Authorize sign-in": "Autoriser la connexion",
+    "Client authorization": "Autorisation du client",
+    "Only continue if you started this sign-in request": "Ne continuez que si vous êtes à l’origine de cette demande de connexion",
+    "Sign in and authorize": "Se connecter et autoriser",
+    "Completing authorization...": "Finalisation de l'autorisation...",
+    "Confirm authorization": "Confirmer l'autorisation",
+    "Only confirm if you started this in {{client}}": "Confirmez uniquement si vous avez lancé cette demande depuis {{client}}",
+    "Verification successful": "Vérification réussie",
+    "You can close this page and return to {{client}}.": "Vous pouvez fermer cette page et revenir dans {{client}}.",
+    "No credentials were issued.": "Aucun identifiant n'a été délivré.",
+    "Includes template publish admin permission": "Inclut l'autorisation d'administration de publication de modèles",
+    "Manage API keys and files for 30 days": "Gérer les clés API et les fichiers pendant 30 jours"
   }
 }
