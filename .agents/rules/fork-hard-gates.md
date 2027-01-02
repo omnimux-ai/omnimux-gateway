@@ -20,7 +20,7 @@ Authoritative details remain in root `AGENTS.md` (which may truncate past 24 KB)
 - **LLM thinking efforts**: `family: "llm"` with `deep_thinking` must check official thinking docs and declare `reasoning_efforts` + `default_reasoning_effort` with a verbatim official quote (or record the gap in `unknowns[]`).
 - After editing specs, run `go run ./modelcontracts/gen`, `make model-contract-check`, and `node scripts/ops/check-supplier-names.mjs`.
 - **CN `Om` model naming**: Classify every contract model in `common/cn_model_compliance.json` (mirrored to `web/src/lib/cn-model-compliance.json`) using `Om <Core> <Ver>` display names and `om-*-cn` wire keys for overseas models; keep domestic models unchanged and run `node scripts/ops/check-cn-model-naming.mjs`.
-- **Same-group capability homogeneity**: Every enabled channel in the same `(model, group)` must expose equivalent operations, protocol, and parameter bounds; `ProjectImageOperationForCapabilities` intersects strictly and `loadPricing{Image,Video}Operations` log divergence rather than widening by union. Adaptors must route by declared `image_capabilities` and reject unsupported parameters instead of silently dropping or rewriting them.
+- **Same-group homogeneity**: Channels in one (model, group) must share equivalent capabilities; projection intersects strictly and adaptors reject unsupported params.
 
 ## 4. PR, Review & Auto-Merge Closeout
 - Read `.agents/rules/lessons.md` before source edits or PR reviews.
