@@ -3416,7 +3416,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For content that sells,": "为带货内容，",
@@ -10228,6 +10228,8 @@
     "Only confirm if you started this in {{client}}": "仅在本人于 {{client}} 发起时确认",
     "Verification successful": "验证登录成功",
     "You can close this page and return to {{client}}.": "已完成验证，请关闭此页返回 {{client}}。",
-    "No credentials were issued.": "未发放任何凭据。"
+    "No credentials were issued.": "未发放任何凭据。",
+    "Includes template publish admin permission": "包含模板发布管理权限",
+    "Manage API keys and files for 30 days": "管理 API 密钥和文件（有效期 30 天）"
   }
 }

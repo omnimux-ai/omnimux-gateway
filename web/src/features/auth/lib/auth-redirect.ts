@@ -45,16 +45,48 @@ export function isOAuthConsentRedirect(redirect?: string): boolean {
 const authRoutePrefixes = [
   '/sign-in',
   '/sign-up',
+  '/register',
   '/otp',
   '/forgot-password',
   '/reset-password',
+  '/reset',
+  '/user/reset',
 ] as const
 
+function normalizeRedirectPathname(rawPath: string): string {
+  const withoutQueryOrHash = rawPath.split(/[?#]/, 1)[0] ?? ''
+  let decoded = withoutQueryOrHash
+  try {
+    decoded = decodeURIComponent(withoutQueryOrHash)
+  } catch {
+    decoded = withoutQueryOrHash
+  }
+  const normalized = decoded.toLowerCase().replaceAll(/\/{2,}/g, '/')
+  if (normalized.length > 1 && normalized.endsWith('/')) {
+    return normalized.replaceAll(/\/+$/g, '') || '/'
+  }
+  return normalized
+}
+
 export function isAuthRoutePath(path: string): boolean {
-  const pathname = path.split(/[?#]/, 1)[0] ?? ''
-  return authRoutePrefixes.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  )
+  const pathname = normalizeRedirectPathname(path)
+  if (
+    authRoutePrefixes.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
+  ) {
+    return true
+  }
+  // Exclude OAuth callback routes (/oauth, /oauth/<provider>) while keeping /oauth/consent redirectable.
+  if (pathname === '/oauth') {
+    return true
+  }
+  if (pathname.startsWith('/oauth/')) {
+    return (
+      pathname !== '/oauth/consent' && !pathname.startsWith('/oauth/consent/')
+    )
+  }
+  return false
 }
 
 export function buildSignInRedirectDestination(

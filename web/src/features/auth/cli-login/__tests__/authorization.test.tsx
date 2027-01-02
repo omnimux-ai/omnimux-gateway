@@ -441,11 +441,22 @@ it('a rejected approval keeps the page retryable and never reports success', asy
   expect(screen.getByRole('button', { name: 'Authorize CLI' })).toBeEnabled()
 })
 
-it('signed-out authorization keeps the device code in the sign-in redirect and arms auto-approve intent', async () => {
+it('signed-out authorization discloses client and admin scope before keeping redirect and arming auto-approve intent', async () => {
   useAuthStore.getState().auth.reset()
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return appGrantResponse((body as { user_code: string }).user_code)
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
   const { router } = renderAuthorization()
+  expect(await screen.findByText('星镜拍 iOS/Android App')).toBeVisible()
+  expect(
+    screen.getByText('Includes template publish admin permission')
+  ).toBeVisible()
+  expect(screen.getByText('Manage API keys and files for 30 days')).toBeVisible()
   await userEvent.click(
-    await screen.findByRole('button', { name: 'Sign in and authorize' })
+    screen.getByRole('button', { name: 'Sign in and authorize' })
   )
   expect(await screen.findByText('Sign-in destination')).toBeVisible()
   expect(router.state.location.search).toEqual({
@@ -457,7 +468,36 @@ it('signed-out authorization keeps the device code in the sign-in redirect and a
   expect(stored.userCode).toBe('ABCDEFGH')
   expect(typeof stored.createdAt).toBe('number')
   expect(router.history.length).toBe(1)
-  expect(api.post).not.toHaveBeenCalled()
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.every(([url]) => url === '/api/user/device/code')
+  ).toBe(true)
+})
+
+it('signed-out authorization falls back to manual sign-in without arming auto-approve when grant lookup fails', async () => {
+  useAuthStore.getState().auth.reset()
+  vi.mocked(api.post).mockResolvedValue({
+    data: { success: false, message: 'invalid or expired user code' },
+  })
+  const { router } = renderAuthorization()
+  const btn = await screen.findByRole('button', { name: 'Sign in to continue' })
+  await waitFor(() => {
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/user/device/code',
+      { user_code: 'ABCDEFGH' },
+      expect.anything()
+    )
+  })
+  expect(
+    screen.queryByRole('button', { name: 'Sign in and authorize' })
+  ).not.toBeInTheDocument()
+  await userEvent.click(btn)
+  expect(await screen.findByText('Sign-in destination')).toBeVisible()
+  expect(router.state.location.search).toEqual({
+    redirect: '/cli/login?user_code=ABCD-EFGH',
+  })
+  expect(window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY)).toBeNull()
 })
 
 it('signed-out authorization offers sign-up keeping the device code redirect without arming auto-approve', async () => {
@@ -476,7 +516,11 @@ it('signed-out authorization offers sign-up keeping the device code redirect wit
   })
   expect(window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY)).toBeNull()
   expect(router.history.length).toBe(1)
-  expect(api.post).not.toHaveBeenCalled()
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.every(([url]) => url === '/api/user/device/code')
+  ).toBe(true)
 })
 
 it('shows the requesting device, account, code and collapses scopes behind a toggle before approval', async () => {
@@ -1139,4 +1183,50 @@ it('uses neutral copy when denying an app authorization request', async () => {
   expect(
     screen.queryByText('No credentials were issued to the CLI.')
   ).not.toBeInTheDocument()
+})
+
+it('clears stale auto-approve intent when looking up another failing device code', async () => {
+  window.sessionStorage.setItem(
+    PENDING_AUTO_APPROVE_KEY,
+    JSON.stringify({ userCode: 'OLDDCODE', createdAt: Date.now() })
+  )
+  vi.mocked(api.post).mockResolvedValue({
+    data: { success: false, message: 'invalid or expired user code' },
+  })
+  renderAuthorization('/cli/login?user_code=NEWC-ODE1')
+  await waitFor(() => {
+    expect(window.sessionStorage.getItem(PENDING_AUTO_APPROVE_KEY)).toBeNull()
+  })
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.filter(([url]) => url === '/api/user/device/approve')
+  ).toHaveLength(0)
+})
+
+it('fails closed to manual confirmation when sessionStorage throws', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('storage disabled')
+  })
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('storage disabled')
+  })
+  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+    throw new Error('storage disabled')
+  })
+  vi.mocked(api.post).mockImplementation(async (url, body) => {
+    if (url === '/api/user/device/code') {
+      return appGrantResponse((body as { user_code: string }).user_code)
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  renderAuthorization('/cli/login?user_code=ABCD-EFGH')
+  expect(
+    await screen.findByRole('button', { name: 'Confirm authorization' })
+  ).toBeEnabled()
+  expect(
+    vi
+      .mocked(api.post)
+      .mock.calls.filter(([url]) => url === '/api/user/device/approve')
+  ).toHaveLength(0)
 })

@@ -19,7 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { t } from 'i18next'
 
-import { buildSignInRedirectHref } from '@/features/auth/lib/auth-redirect'
+import {
+  buildSignInRedirectHref,
+  isAuthRoutePath,
+} from '@/features/auth/lib/auth-redirect'
 import {
   applyAuthRotation,
   clearAuthentication,
@@ -88,7 +91,7 @@ api.get = ((url: string, config: ApiRequestConfig = {}) => {
 function redirectToSignIn(): void {
   if (
     typeof window !== 'undefined' &&
-    window.location.pathname !== '/sign-in'
+    !isAuthRoutePath(window.location.pathname)
   ) {
     const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
     window.location.replace(

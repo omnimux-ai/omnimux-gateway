@@ -71,19 +71,31 @@ describe('authentication redirect validation', () => {
 
   test('detects auth route paths without blocking non-auth siblings', () => {
     expect(isAuthRoutePath('/sign-in')).toBe(true)
+    expect(isAuthRoutePath('/SIGN-IN')).toBe(true)
+    expect(isAuthRoutePath('/sign-in/')).toBe(true)
+    expect(isAuthRoutePath('/%73ign-in')).toBe(true)
     expect(isAuthRoutePath('/sign-in?redirect=%2Fcli%2Flogin')).toBe(true)
     expect(isAuthRoutePath('/sign-up/step-2')).toBe(true)
+    expect(isAuthRoutePath('/register')).toBe(true)
     expect(isAuthRoutePath('/otp#verify')).toBe(true)
     expect(isAuthRoutePath('/forgot-password')).toBe(true)
     expect(isAuthRoutePath('/reset-password/token')).toBe(true)
+    expect(isAuthRoutePath('/reset?email=a@b.com&token=secret')).toBe(true)
+    expect(isAuthRoutePath('/user/reset?email=a@b.com&token=secret')).toBe(true)
+    expect(isAuthRoutePath('/oauth?provider=wechat&code=1&state=2')).toBe(true)
+    expect(isAuthRoutePath('/oauth/github?code=1&state=2')).toBe(true)
+    expect(isAuthRoutePath('/oauth/consent?client_id=foo')).toBe(false)
     expect(isAuthRoutePath('/cli/login?user_code=ABCD-EFGH')).toBe(false)
     expect(isAuthRoutePath('/sign-in-help')).toBe(false)
   })
 
-  test('builds sign-in redirect targets while dropping root, auth loops, and external URLs', () => {
+  test('builds sign-in redirect targets while dropping root, auth loops, callbacks, and external URLs', () => {
     expect(
       buildSignInRedirectDestination('/cli/login?user_code=ABCD-EFGH', origin)
     ).toBe('/cli/login?user_code=ABCD-EFGH')
+    expect(
+      buildSignInRedirectDestination('/oauth/consent?client_id=foo', origin)
+    ).toBe('/oauth/consent?client_id=foo')
     expect(
       buildSignInRedirectHref('/cli/login?user_code=ABCD-EFGH', origin)
     ).toBe('/sign-in?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH')
@@ -92,6 +104,17 @@ describe('authentication redirect validation', () => {
     expect(
       buildSignInRedirectDestination('/sign-in?redirect=%2Fdashboard', origin)
     ).toBe(undefined)
+    expect(
+      buildSignInRedirectHref('/reset?email=a@b.com&token=SECRET', origin)
+    ).toBe('/sign-in')
+    expect(buildSignInRedirectHref('/user/reset?token=SECRET', origin)).toBe(
+      '/sign-in'
+    )
+    expect(
+      buildSignInRedirectHref('/oauth/github?code=1&state=2', origin)
+    ).toBe('/sign-in')
+    expect(buildSignInRedirectHref('/SIGN-IN', origin)).toBe('/sign-in')
+    expect(buildSignInRedirectHref('/sign-in/', origin)).toBe('/sign-in')
     expect(buildSignInRedirectHref('/otp', origin)).toBe('/sign-in')
     expect(
       buildSignInRedirectHref('https://attacker.example/cli/login', origin)

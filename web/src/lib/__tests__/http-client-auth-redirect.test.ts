@@ -23,6 +23,7 @@ import { api } from '../http-client'
 
 const mocks = vi.hoisted(() => ({
   refreshAuthentication: vi.fn(),
+  desktopEmbed: false,
 }))
 
 vi.mock('@/lib/auth-session', () => ({
@@ -34,7 +35,7 @@ vi.mock('@/lib/auth-session', () => ({
 }))
 
 vi.mock('@/lib/desktop-embed', () => ({
-  isDesktopEmbedMode: () => false,
+  isDesktopEmbedMode: () => mocks.desktopEmbed,
 }))
 
 vi.mock('@/lib/handle-server-error', () => ({
@@ -75,6 +76,7 @@ function rejectUnauthorized(config: InternalAxiosRequestConfig) {
 
 describe('http-client 401 sign-in redirect preservation', () => {
   beforeEach(() => {
+    mocks.desktopEmbed = false
     mocks.refreshAuthentication.mockResolvedValue({ kind: 'anonymous' })
     api.defaults.adapter = rejectUnauthorized
   })
@@ -100,17 +102,52 @@ describe('http-client 401 sign-in redirect preservation', () => {
     )
   })
 
-  it('omits redirect parameter when 401 occurs on root or auth routes', async () => {
+  it('omits redirect parameter when 401 occurs on root', async () => {
     const replaceRoot = mockLocation('https://console.example.com/')
     await expect(
       api.get('/api/user/self', { skipErrorHandler: true })
     ).rejects.toThrow()
     expect(replaceRoot).toHaveBeenCalledWith('/sign-in')
+  })
 
-    const replaceOtp = mockLocation('https://console.example.com/otp')
+  it('does not redirect on auth, case-variant sign-in, trailing slash, reset, or callback routes', async () => {
+    for (const url of [
+      'https://console.example.com/otp',
+      'https://console.example.com/SIGN-IN',
+      'https://console.example.com/sign-in/',
+      'https://console.example.com/reset?email=a@b.com&token=SECRET',
+      'https://console.example.com/oauth/github?code=1&state=2',
+    ]) {
+      const replace = mockLocation(url)
+      await expect(
+        api.get('/api/user/self', { skipErrorHandler: true })
+      ).rejects.toThrow()
+      expect(replace).not.toHaveBeenCalled()
+    }
+  })
+
+  it('preserves redirect on authRetry 401 and skips redirect in desktop embed mode', async () => {
+    const replaceRetry = mockLocation(
+      'https://console.example.com/cli/login?user_code=ABCD-EFGH'
+    )
     await expect(
-      api.get('/api/user/self', { skipErrorHandler: true })
+      api.post(
+        '/api/verify',
+        { method: 'session' },
+        { authRetry: true, skipErrorHandler: true }
+      )
     ).rejects.toThrow()
-    expect(replaceOtp).toHaveBeenCalledWith('/sign-in')
+    expect(replaceRetry).toHaveBeenCalledWith(
+      '/sign-in?redirect=%2Fcli%2Flogin%3Fuser_code%3DABCD-EFGH'
+    )
+
+    mocks.desktopEmbed = true
+    const replaceEmbed = mockLocation(
+      'https://console.example.com/cli/login?user_code=ABCD-EFGH'
+    )
+    await expect(
+      api.post('/api/verify', { method: 'session' }, { skipErrorHandler: true })
+    ).rejects.toThrow()
+    expect(replaceEmbed).not.toHaveBeenCalled()
   })
 })

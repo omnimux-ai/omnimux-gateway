@@ -26,6 +26,7 @@ import {
   ChevronUp,
   Loader2,
   ShieldAlert,
+  ShieldCheck,
   Terminal,
   X,
 } from 'lucide-react'
@@ -278,11 +279,13 @@ export function CliLogin() {
       : decisionClientName
     )?.trim() || ''
   const isCliClient =
-    !effectiveClientName || /\bcli\b/i.test(effectiveClientName)
+    !effectiveClientName ||
+    /(?:^|[\s_-])cli(?:$|[\s_-])/i.test(effectiveClientName)
   const requestClientName = effectiveClientName || 'OmniMux CLI'
+  const ClientIcon = isCliClient ? Terminal : ShieldCheck
 
   useEffect(() => {
-    if (!user || normalizedUserCode.length !== 8 || status !== 'idle') {
+    if (normalizedUserCode.length !== 8 || status !== 'idle') {
       setGrant(null)
       setGrantStatus('idle')
       return
@@ -316,27 +319,32 @@ export function CliLogin() {
         }
       })
     return () => controller.abort()
-  }, [normalizedUserCode, status, user])
+  }, [normalizedUserCode, status])
+
+  const hasLoadedGrant =
+    grantStatus === 'loaded' &&
+    grant?.verification_context.user_code === normalizedUserCode
 
   useEffect(() => {
-    if (!user || status !== 'idle' || normalizedUserCode.length !== 8) {
+    if (status !== 'idle') {
       return
     }
-    if (grantStatus === 'failed') {
-      if (
-        pendingAutoApproveCodeRef.current === normalizedUserCode ||
-        readPendingAutoApprove(normalizedUserCode)
-      ) {
-        clearPendingAutoApprove()
-        pendingAutoApproveCodeRef.current = null
-        setAutoApproving(false)
-      }
+    if (normalizedUserCode.length !== 8 || grantStatus === 'failed') {
+      clearPendingAutoApprove()
+      pendingAutoApproveCodeRef.current = null
+      setAutoApproving(false)
       return
     }
     if (grantStatus !== 'loaded' || !grant) {
       return
     }
     if (grant.verification_context.user_code !== normalizedUserCode) {
+      clearPendingAutoApprove()
+      pendingAutoApproveCodeRef.current = null
+      setAutoApproving(false)
+      return
+    }
+    if (!user) {
       return
     }
     if (pendingAutoApproveCodeRef.current === normalizedUserCode) {
@@ -584,19 +592,26 @@ export function CliLogin() {
     (Boolean(user) &&
       status === 'idle' &&
       codeReady &&
-      (grantStatus === 'idle' || grantStatus === 'loading') &&
+      (grantStatus === 'idle' || grantStatus === 'loading' || hasLoadedGrant) &&
       readPendingAutoApprove(normalizedUserCode))
+  const hasAdminScope = requestedScopes.includes('influencer_admin:write')
 
   const disclosureBody = (
     <>
       <div className='flex items-center justify-between gap-2 text-sm'>
         <span className='flex min-w-0 items-center gap-2 font-semibold'>
-          <Terminal className='size-4 shrink-0' aria-hidden='true' />
+          <ClientIcon className='size-4 shrink-0' aria-hidden='true' />
           <span className='truncate'>{requestClientName}</span>
         </span>
-        {accountLabel && (
-          <span className='text-muted-foreground max-w-40 truncate text-xs'>
-            {accountLabel}
+        {user ? (
+          accountLabel && (
+            <span className='text-muted-foreground max-w-40 truncate text-xs'>
+              {accountLabel}
+            </span>
+          )
+        ) : (
+          <span className='text-muted-foreground text-xs'>
+            {t('Sign in required')}
           </span>
         )}
       </div>
@@ -616,6 +631,12 @@ export function CliLogin() {
       <div className='bg-border/60 h-px' />
 
       <div className='space-y-2 text-sm'>
+        {hasAdminScope && (
+          <div className='text-warning flex items-start gap-2 font-medium'>
+            <ShieldAlert className='mt-0.5 size-4 shrink-0' aria-hidden='true' />
+            <span>{t('Includes template publish admin permission')}</span>
+          </div>
+        )}
         <div className='flex items-start gap-2'>
           <Check
             className='text-success mt-0.5 size-4 shrink-0'
@@ -629,9 +650,11 @@ export function CliLogin() {
             aria-hidden='true'
           />
           <span>
-            {t(
-              'Manage API keys and files for 30 days (replaces prior CLI token)'
-            )}
+            {isCliClient
+              ? t(
+                  'Manage API keys and files for 30 days (replaces prior CLI token)'
+                )
+              : t('Manage API keys and files for 30 days')}
           </span>
         </div>
       </div>
@@ -747,38 +770,53 @@ export function CliLogin() {
       </div>
     )
   } else if (!user) {
+    const canArmAutoApprove = codeReady && hasLoadedGrant
+    let signedOutWarning = t('Only continue if you started this sign-in request')
+    if (hasLoadedGrant) {
+      signedOutWarning = isCliClient
+        ? t('Only confirm if you started this in your terminal')
+        : t('Only confirm if you started this in {{client}}', {
+            client: requestClientName,
+          })
+    }
     statusContent = (
       <div className='space-y-4'>
         <div className='border-border/80 bg-card space-y-3 rounded-(--radius-card) border p-4'>
-          <div className='flex items-center justify-between gap-2 text-sm'>
-            <span className='flex items-center gap-2 font-semibold'>
-              <Terminal className='size-4 shrink-0' aria-hidden='true' />
-              <span>{t('Client authorization')}</span>
-            </span>
-            <span className='text-muted-foreground text-xs'>
-              {t('Sign in required')}
-            </span>
-          </div>
+          {hasLoadedGrant ? (
+            disclosureBody
+          ) : (
+            <>
+              <div className='flex items-center justify-between gap-2 text-sm'>
+                <span className='flex items-center gap-2 font-semibold'>
+                  <ShieldCheck className='size-4 shrink-0' aria-hidden='true' />
+                  <span>{t('Client authorization')}</span>
+                </span>
+                <span className='text-muted-foreground text-xs'>
+                  {t('Sign in required')}
+                </span>
+              </div>
 
-          <DeviceCodeField
-            userCode={userCode}
-            isEditing={isEditingCode}
-            codeReady={codeReady}
-            onChange={setUserCode}
-            onEditingChange={setIsEditingCode}
-          />
+              <DeviceCodeField
+                userCode={userCode}
+                isEditing={isEditingCode}
+                codeReady={codeReady}
+                onChange={setUserCode}
+                onEditingChange={setIsEditingCode}
+              />
+            </>
+          )}
         </div>
 
         <p className='text-warning flex items-center gap-2 px-1 text-xs'>
           <ShieldAlert className='size-4 shrink-0' aria-hidden='true' />
-          <span>{t('Only continue if you started this sign-in request')}</span>
+          <span>{signedOutWarning}</span>
         </p>
 
         <Button
           type='button'
           className={AUTH_PRIMARY_BUTTON_CLASS}
           onClick={() => {
-            if (codeReady) {
+            if (canArmAutoApprove) {
               armPendingAutoApprove(normalizedUserCode)
             } else {
               clearPendingAutoApprove()
@@ -786,7 +824,9 @@ export function CliLogin() {
             redirectToSignIn()
           }}
         >
-          {codeReady ? t('Sign in and authorize') : t('Sign in to continue')}
+          {canArmAutoApprove
+            ? t('Sign in and authorize')
+            : t('Sign in to continue')}
         </Button>
 
         <div className='text-muted-foreground flex min-h-11 items-center justify-center gap-1 text-sm'>
