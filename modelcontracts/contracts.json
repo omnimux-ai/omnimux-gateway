@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "b6082f5f00a230bb",
+  "version": "6edfeb558e18be84",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -13654,14 +13654,14 @@
       "model_id": "nano-banana-2-lite",
       "display_name": "Nano Banana 2 Lite",
       "schemaVersion": "2.0",
-      "contractVersion": "81795de4b990a296",
+      "contractVersion": "b760068833592301",
       "execution_status": "live",
       "family": "image",
       "brand_id": "google",
       "brand_name": "Google",
       "status": "partial",
       "basis": "line_restricted",
-      "service_notes": "当前公开线路仅接受 application/json 请求（不支持 multipart/form-data 文件上传），固定输出 1K 分辨率，画幅比例支持 auto 及 14 种预设比例（不接受像素尺寸）；不支持参考图编辑的分组会在路由与能力投影层显式裁剪为仅文生图。",
+      "service_notes": "当前公开线路仅接受 application/json 请求（不支持 multipart/form-data 文件上传），固定输出 1K 分辨率，画幅比例支持 auto 及 14 种预设比例（gemini_pixel 通道额外允许显式像素尺寸）；不支持参考图编辑的分组会在路由与能力投影层显式裁剪为仅文生图。",
       "operation_ids": [
         "text_to_image",
         "image_to_image"
@@ -13714,7 +13714,7 @@
               "default": "auto",
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "网关允许 auto 或 14 种预设宽高比，不接受像素尺寸"
+                "note": "网关允许 auto 或 14 种预设宽高比，gemini_pixel 通道额外允许显式像素尺寸"
               }
             },
             {
@@ -13722,6 +13722,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647,
+              "step": 1,
               "default": 0,
               "limitSource": {
                 "kind": "policy_conservative",
@@ -13733,6 +13734,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 4,
+              "step": 1,
               "default": 1,
               "limitSource": {
                 "kind": "policy_conservative",
@@ -13824,7 +13826,7 @@
               "default": "auto",
               "limitSource": {
                 "kind": "policy_conservative",
-                "note": "网关允许 auto 或 14 种预设宽高比，不接受像素尺寸"
+                "note": "网关允许 auto 或 14 种预设宽高比，gemini_pixel 通道额外允许显式像素尺寸"
               }
             },
             {
@@ -13832,6 +13834,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647,
+              "step": 1,
               "default": 0,
               "limitSource": {
                 "kind": "policy_conservative",
@@ -13843,6 +13846,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 4,
+              "step": 1,
               "default": 1,
               "limitSource": {
                 "kind": "policy_conservative",

@@ -138,6 +138,9 @@ func (c ImageModelCapability) Validate() error {
 	if err := validateUniqueEnumSlice(c.UnsupportedParams, ValidImageUnsupportedParams, "unsupported_param"); err != nil {
 		return err
 	}
+	if len(c.AspectRatios) > 0 && slices.Contains(c.UnsupportedParams, "aspect_ratio") {
+		return fmt.Errorf("image_capabilities cannot declare aspect_ratios while marking aspect_ratio unsupported")
+	}
 	if c.MaxReferences < 0 {
 		return fmt.Errorf("image_capabilities max_references must be non-negative")
 	}
@@ -147,8 +150,14 @@ func (c ImageModelCapability) Validate() error {
 func validateUniqueAspectRatios(values []string) error {
 	seen := make(map[string]struct{}, len(values))
 	for _, value := range values {
-		if value != "auto" && !imageAspectRatioRe.MatchString(value) {
-			return fmt.Errorf("invalid image_capabilities aspect_ratio %q", value)
+		if value != "auto" {
+			if !imageAspectRatioRe.MatchString(value) {
+				return fmt.Errorf("invalid image_capabilities aspect_ratio %q", value)
+			}
+			parts := strings.Split(value, ":")
+			if len(parts) != 2 || strings.TrimLeft(parts[0], "0") == "" || strings.TrimLeft(parts[1], "0") == "" {
+				return fmt.Errorf("invalid image_capabilities aspect_ratio %q", value)
+			}
 		}
 		if _, dup := seen[value]; dup {
 			return fmt.Errorf("duplicate image_capabilities aspect_ratio %q", value)

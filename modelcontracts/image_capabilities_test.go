@@ -77,6 +77,21 @@ func TestImageCapabilityAllows(t *testing.T) {
 	assert.False(t, ImageCapabilityAllows(restricted, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage, Resolution: "2k", Complexity: "medium"}))
 	assert.False(t, ImageCapabilityAllows(restricted, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage, Resolution: "2k", Count: 2}))
 
+	allUnsup := kitdto.ImageModelCapability{
+		Operations:        []string{kitdto.ImageOpTextToImage},
+		UnsupportedParams: []string{"seed", "size", "resolution", "version"},
+	}
+	assert.True(t, ImageCapabilityAllows(allUnsup, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage}))
+	assert.False(t, ImageCapabilityAllows(allUnsup, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage, HasSeed: true}))
+	assert.False(t, ImageCapabilityAllows(allUnsup, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage, HasSize: true}))
+	assert.False(t, ImageCapabilityAllows(allUnsup, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage, HasResolution: true}))
+	assert.False(t, ImageCapabilityAllows(allUnsup, &ImageRouteIntent{Operation: kitdto.ImageOpTextToImage, HasVersion: true}))
+
+	assert.True(t, ImageCapabilitiesEquivalent(
+		kitdto.ImageModelCapability{Operations: []string{"text_to_image"}, SizeMode: ""},
+		kitdto.ImageModelCapability{Operations: []string{"text_to_image"}, SizeMode: "ratio"},
+	))
+
 	// Legacy desktop v2.0.47/v2.0.48 compat: pixel channel without explicit AspectRatios still accepts "auto"
 	pixelNoList := kitdto.ImageModelCapability{
 		Operations:    []string{kitdto.ImageOpTextToImage, kitdto.ImageOpImageToImage},
@@ -259,6 +274,18 @@ func TestProjectImageOperationForCapabilities(t *testing.T) {
 		_, ok := ProjectImageOperationForCapabilities(orig, []kitdto.ImageModelCapability{
 			{Operations: []string{kitdto.ImageOpTextToImage}, Resolutions: []string{"1k"}},
 			{Operations: []string{kitdto.ImageOpTextToImage}, Resolutions: []string{"2k"}},
+		})
+		assert.False(t, ok)
+	})
+
+	t.Run("non-empty intersection disjoint from contract enum fails closed", func(t *testing.T) {
+		orig := findOp(t, "gpt-image-2.6", kitdto.ImageOpTextToImage)
+		_, ok := ProjectImageOperationForCapabilities(orig, []kitdto.ImageModelCapability{
+			{Operations: []string{kitdto.ImageOpTextToImage}, Resolutions: []string{"8k"}},
+		})
+		assert.False(t, ok)
+		_, ok = ProjectImageOperationForCapabilities(orig, []kitdto.ImageModelCapability{
+			{Operations: []string{kitdto.ImageOpTextToImage}, AspectRatios: []string{"7:3"}},
 		})
 		assert.False(t, ok)
 	})

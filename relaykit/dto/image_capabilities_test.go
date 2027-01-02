@@ -70,12 +70,14 @@ func TestImageModelCapabilityValidate(t *testing.T) {
 		"duplicate resolution":       {Operations: []string{ImageOpTextToImage}, Resolutions: []string{"1k", "1k"}},
 		"invalid version":             {Operations: []string{ImageOpTextToImage}, Versions: []string{"turbo"}},
 		"duplicate version":           {Operations: []string{ImageOpTextToImage}, Versions: []string{"flare", "flare"}},
-		"invalid aspect ratio":        {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1024x1024"}},
-		"uppercase auto aspect ratio": {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"AUTO"}},
-		"duplicate aspect ratio":      {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1:1", "1:1"}},
-		"invalid unsupported param":   {Operations: []string{ImageOpTextToImage}, UnsupportedParams: []string{"prompt"}},
-		"duplicate unsupported param": {Operations: []string{ImageOpTextToImage}, UnsupportedParams: []string{"quality", "quality"}},
-		"negative max_references":     {Operations: []string{ImageOpTextToImage}, MaxReferences: -1},
+		"invalid aspect ratio":           {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1024x1024"}},
+		"zero aspect ratio":              {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"16:0"}},
+		"uppercase auto aspect ratio":    {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"AUTO"}},
+		"duplicate aspect ratio":         {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1:1", "1:1"}},
+		"invalid unsupported param":      {Operations: []string{ImageOpTextToImage}, UnsupportedParams: []string{"prompt"}},
+		"duplicate unsupported param":    {Operations: []string{ImageOpTextToImage}, UnsupportedParams: []string{"quality", "quality"}},
+		"contradictory aspect ratio uns": {Operations: []string{ImageOpTextToImage}, AspectRatios: []string{"1:1"}, UnsupportedParams: []string{"aspect_ratio"}},
+		"negative max_references":        {Operations: []string{ImageOpTextToImage}, MaxReferences: -1},
 	}
 	for name, cap := range invalidCases {
 		t.Run("invalid/"+name, func(t *testing.T) {

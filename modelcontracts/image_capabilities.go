@@ -26,6 +26,10 @@ type ImageRouteIntent struct {
 	ThinkingLevel   string
 	MediaResolution string
 	Count           int
+	HasSeed         bool
+	HasSize         bool
+	HasResolution   bool
+	HasVersion      bool
 	ReferenceCount  int
 }
 
@@ -103,6 +107,18 @@ func ImageCapabilityAllows(capability kitdto.ImageModelCapability, intent *Image
 		if intent.Count > 1 && slices.Contains(capability.UnsupportedParams, "n") {
 			return false
 		}
+		if intent.HasSeed && slices.Contains(capability.UnsupportedParams, "seed") {
+			return false
+		}
+		if intent.HasSize && slices.Contains(capability.UnsupportedParams, "size") {
+			return false
+		}
+		if intent.HasResolution && slices.Contains(capability.UnsupportedParams, "resolution") {
+			return false
+		}
+		if intent.HasVersion && slices.Contains(capability.UnsupportedParams, "version") {
+			return false
+		}
 	}
 	if ratio := strings.ToLower(strings.TrimSpace(intent.AspectRatio)); ratio != "" && len(capability.AspectRatios) > 0 {
 		if !slices.ContainsFunc(capability.AspectRatios, func(allowed string) bool {
@@ -131,10 +147,14 @@ func imageCapabilitySignature(c kitdto.ImageModelCapability) string {
 	if edits == "" {
 		edits = kitdto.ImageEditsProtocolNone
 	}
+	sizeMode := strings.TrimSpace(c.SizeMode)
+	if sizeMode == "" {
+		sizeMode = kitdto.ImageSizeModeRatio
+	}
 	return fmt.Sprintf("ops=%s|edits=%s|size=%s|4k=%s|res=%s|ver=%s|ar=%s|unsup=%s|max=%d",
 		strings.Join(ops, ","),
 		edits,
-		strings.TrimSpace(c.SizeMode),
+		sizeMode,
 		strings.TrimSpace(c.Size4K),
 		strings.Join(res, ","),
 		strings.Join(vers, ","),
@@ -229,51 +249,56 @@ func ProjectImageOperationForCapabilities(op Operation, caps []kitdto.ImageModel
 		param := &cloned.Parameters[i]
 		switch param.Name {
 		case "aspect_ratio":
-			if hasRatioSet {
-				narrowEnumToSet(param, ratioSet)
+			if hasRatioSet && !narrowEnumToSet(param, ratioSet) {
+				return Operation{}, false
 			}
-			if !allSupportsAuto {
-				dropAutoEnumValue(param)
+			if !allSupportsAuto && !dropAutoEnumValue(param) {
+				return Operation{}, false
 			}
 		case "size":
 			if allKTierEnumValues(param.Enum) {
-				if hasResSet {
-					narrowEnumToSet(param, resSet)
+				if hasResSet && !narrowEnumToSet(param, resSet) {
+					return Operation{}, false
 				}
 			} else {
-				if hasRatioSet {
-					narrowEnumToSet(param, ratioSet)
+				if hasRatioSet && !narrowEnumToSet(param, ratioSet) {
+					return Operation{}, false
 				}
-				if !allSupportsAuto {
-					dropAutoEnumValue(param)
+				if !allSupportsAuto && !dropAutoEnumValue(param) {
+					return Operation{}, false
 				}
 			}
 		case "resolution":
-			if hasResSet {
-				narrowEnumToSet(param, resSet)
+			if hasResSet && !narrowEnumToSet(param, resSet) {
+				return Operation{}, false
 			}
 		case "version":
-			if hasVerSet {
-				narrowEnumToSet(param, verSet)
+			if hasVerSet && !narrowEnumToSet(param, verSet) {
+				return Operation{}, false
 			}
 		}
 	}
 
 	if hasResSet && len(cloned.Output.Sizes) > 0 {
 		filtered := make([]string, 0, len(cloned.Output.Sizes))
+		hadKTier := false
+		keptKTier := false
 		for _, size := range cloned.Output.Sizes {
 			trimmed := strings.TrimSpace(size)
 			if semanticKTierRe.MatchString(trimmed) {
+				hadKTier = true
 				if _, ok := resSet[strings.ToLower(trimmed)]; ok {
+					keptKTier = true
 					filtered = append(filtered, size)
 				}
 			} else {
 				filtered = append(filtered, size)
 			}
 		}
-		if len(filtered) > 0 {
-			cloned.Output.Sizes = filtered
+		if hadKTier && !keptKTier && len(filtered) == 0 {
+			return Operation{}, false
 		}
+		cloned.Output.Sizes = filtered
 	}
 
 	if hasMaxRefs && minMaxRefs > 0 {
@@ -442,12 +467,12 @@ func allKTierEnumValues(values []any) bool {
 	return true
 }
 
-func dropAutoEnumValue(param *Parameter) {
+func dropAutoEnumValue(param *Parameter) bool {
 	if param.Fixed != nil && strings.EqualFold(strings.TrimSpace(fmt.Sprint(param.Fixed)), "auto") {
 		param.Fixed = nil
 	}
 	if len(param.Enum) == 0 {
-		return
+		return true
 	}
 	narrowed := make([]any, 0, len(param.Enum))
 	for _, value := range param.Enum {
@@ -457,14 +482,18 @@ func dropAutoEnumValue(param *Parameter) {
 		narrowed = append(narrowed, value)
 	}
 	if len(narrowed) == 0 {
-		return
+		return false
 	}
 	applyNarrowedEnum(param, narrowed)
+	return true
 }
 
-func narrowEnumToSet(param *Parameter, allowed map[string]struct{}) {
-	if len(param.Enum) == 0 || len(allowed) == 0 {
-		return
+func narrowEnumToSet(param *Parameter, allowed map[string]struct{}) bool {
+	if len(param.Enum) == 0 {
+		return true
+	}
+	if len(allowed) == 0 {
+		return false
 	}
 	narrowed := make([]any, 0, len(param.Enum))
 	for _, value := range param.Enum {
@@ -473,9 +502,10 @@ func narrowEnumToSet(param *Parameter, allowed map[string]struct{}) {
 		}
 	}
 	if len(narrowed) == 0 {
-		return
+		return false
 	}
 	applyNarrowedEnum(param, narrowed)
+	return true
 }
 
 func applyNarrowedEnum(param *Parameter, narrowed []any) {

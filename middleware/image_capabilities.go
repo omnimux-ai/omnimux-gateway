@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -115,14 +116,19 @@ func prepareImageCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 		}
 	}
 
-	aspectRatio := extractImageAspectRatio(raw)
-	quality := extractOptionalLowerString(raw, "quality")
-	complexity := extractOptionalLowerString(raw, "complexity")
-	outputFormat := extractOptionalLowerString(raw, "output_format")
-	background := extractOptionalLowerString(raw, "background")
-	thinkingLevel := extractOptionalLowerString(raw, "thinking_level")
-	mediaResolution := extractOptionalLowerString(raw, "media_resolution")
-	count := extractImageCount(raw)
+	mapsToCheck := collectNestedParamMaps(raw)
+	aspectRatio := extractImageAspectRatioFromMaps(mapsToCheck)
+	quality := extractOptionalLowerStringFromMaps(mapsToCheck, "quality")
+	complexity := extractOptionalLowerStringFromMaps(mapsToCheck, "complexity")
+	outputFormat := extractOptionalLowerStringFromMaps(mapsToCheck, "output_format")
+	background := extractOptionalLowerStringFromMaps(mapsToCheck, "background")
+	thinkingLevel := extractOptionalLowerStringFromMaps(mapsToCheck, "thinking_level")
+	mediaResolution := extractOptionalLowerStringFromMaps(mapsToCheck, "media_resolution")
+	count := extractImageCountFromMaps(mapsToCheck)
+	hasSeed := hasExplicitParam(mapsToCheck, "seed")
+	hasSize := hasExplicitParam(mapsToCheck, "size")
+	hasResolution := hasExplicitParam(mapsToCheck, "resolution")
+	hasVersion := hasExplicitParam(mapsToCheck, "version")
 
 	operation, refCount := classifyImageOperation(c.Request.URL.Path, modelName, raw)
 	service.GetChannelConstraints(c).AddFilter(taskdto.ChannelFilter{
@@ -140,38 +146,61 @@ func prepareImageCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 			ThinkingLevel:   thinkingLevel,
 			MediaResolution: mediaResolution,
 			Count:           count,
+			HasSeed:         hasSeed,
+			HasSize:         hasSize,
+			HasResolution:   hasResolution,
+			HasVersion:      hasVersion,
 			ReferenceCount:  refCount,
 		},
 	})
 	return nil
 }
 
-func extractOptionalLowerString(raw map[string]any, key string) string {
-	val, ok := raw[key].(string)
-	if !ok {
-		return ""
+func hasExplicitParam(maps []map[string]any, key string) bool {
+	for _, m := range maps {
+		val, exists := m[key]
+		if !exists || val == nil {
+			continue
+		}
+		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		return true
 	}
-	return strings.ToLower(strings.TrimSpace(val))
+	return false
 }
 
-func extractImageAspectRatio(raw map[string]any) string {
-	if ar := extractOptionalLowerString(raw, "aspect_ratio"); ar != "" {
+func extractOptionalLowerStringFromMaps(maps []map[string]any, key string) string {
+	for _, m := range maps {
+		if val, ok := m[key].(string); ok {
+			if norm := strings.ToLower(strings.TrimSpace(val)); norm != "" {
+				return norm
+			}
+		}
+	}
+	return ""
+}
+
+func extractImageAspectRatioFromMaps(maps []map[string]any) string {
+	if ar := extractOptionalLowerStringFromMaps(maps, "aspect_ratio"); ar != "" {
 		return ar
 	}
-	sz := extractOptionalLowerString(raw, "size")
+	sz := extractOptionalLowerStringFromMaps(maps, "size")
 	if sz == "auto" || imageAspectRatioValueRe.MatchString(sz) {
 		return sz
 	}
 	return ""
 }
 
-func extractImageCount(raw map[string]any) int {
-	val, exists := raw["n"]
-	if !exists || val == nil {
-		return 0
-	}
-	if n, ok := val.(float64); ok && n >= 1 {
-		return int(n)
+func extractImageCountFromMaps(maps []map[string]any) int {
+	for _, m := range maps {
+		val, exists := m["n"]
+		if !exists || val == nil {
+			continue
+		}
+		if n, ok := val.(float64); ok && n > 0 {
+			return int(math.Ceil(n))
+		}
 	}
 	return 0
 }

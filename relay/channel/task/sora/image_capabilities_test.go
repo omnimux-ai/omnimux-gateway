@@ -209,6 +209,45 @@ func TestImageCapabilitiesDriveSoraAdaptorWireFormat(t *testing.T) {
 		})
 		require.Error(t, err)
 	})
+
+	t.Run("gpt-image-2.6 omitted size does not trip missing auto or unsupported aspect_ratio", func(t *testing.T) {
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "gpt-image-2.6",
+			ChannelMeta: &relaycommon.ChannelMeta{
+				UpstreamModelName: "gpt-image-2.6-{version}-eco#edits=openai_json",
+				IsModelMapped:     true,
+				ChannelBaseUrl:    "https://neutral-upstream.example",
+				ChannelOtherSettings: kitdto.ChannelOtherSettings{
+					ImageCapabilities: map[string]kitdto.ImageModelCapability{
+						"gpt-image-2.6": {
+							Operations:        []string{kitdto.ImageOpTextToImage},
+							EditsProtocol:     kitdto.ImageEditsProtocolNone,
+							SizeMode:          kitdto.ImageSizeModePixel,
+							AspectRatios:      []string{"1:1", "16:9"},
+							UnsupportedParams: []string{"quality", "complexity"},
+						},
+					},
+				},
+			},
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+		}
+		_, err := buildGPTImage26UpstreamBody(nil, info, "gpt-image-2.6-{version}-eco#edits=openai_json", map[string]any{
+			"model":  "gpt-image-2.6",
+			"prompt": "a chair",
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("normalizeImageURLsJSONEditBody errors instead of dropping unrecognized reference object", func(t *testing.T) {
+		body := map[string]any{
+			"prompt": "cat",
+			"images": []any{map[string]any{"unexpected_key": "https://neutral-upstream.example/a.png"}},
+		}
+		err := normalizeImageURLsJSONEditBody(body)
+		require.Error(t, err)
+		_, stillPresent := body["images"]
+		assert.True(t, stillPresent)
+	})
 }
 
 func TestValidateNanoBanana2LiteImageRequest(t *testing.T) {
@@ -228,6 +267,10 @@ func TestValidateNanoBanana2LiteImageRequest(t *testing.T) {
 		{"invalid pixel size", `{"model":"nano-banana-2-lite","prompt":"cat","size":"1024x1024"}`, true},
 		{"invalid 2K resolution", `{"model":"nano-banana-2-lite","prompt":"cat","resolution":"2K"}`, true},
 		{"mismatched size and aspect_ratio", `{"model":"nano-banana-2-lite","prompt":"cat","size":"1:1","aspect_ratio":"16:9"}`, true},
+		{"invalid seed fractional", `{"model":"nano-banana-2-lite","prompt":"cat","seed":1.5}`, true},
+		{"invalid n out of range", `{"model":"nano-banana-2-lite","prompt":"cat","n":5}`, true},
+		{"invalid quality", `{"model":"nano-banana-2-lite","prompt":"cat","quality":"ultra"}`, true},
+		{"valid seed n quality", `{"model":"nano-banana-2-lite","prompt":"cat","seed":7,"n":2,"quality":"high"}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -244,4 +287,30 @@ func TestValidateNanoBanana2LiteImageRequest(t *testing.T) {
 			}
 		})
 	}
+	t.Run("gemini_pixel channel allows explicit pixel size", func(t *testing.T) {
+		pixelInfo := &relaycommon.RelayInfo{
+			OriginModelName: "nano-banana-2-lite",
+			ChannelMeta: &relaycommon.ChannelMeta{
+				UpstreamModelName: "gemini-3.1-flash-lite-image",
+				ChannelOtherSettings: kitdto.ChannelOtherSettings{
+					ImageCapabilities: map[string]kitdto.ImageModelCapability{
+						"nano-banana-2-lite": {
+							Operations:    []string{kitdto.ImageOpTextToImage},
+							EditsProtocol: kitdto.ImageEditsProtocolNone,
+							SizeMode:      kitdto.ImageSizeModeGeminiPixel,
+							Resolutions:   []string{"1k"},
+						},
+					},
+				},
+			},
+			TaskRelayInfo: &relaycommon.TaskRelayInfo{},
+		}
+		body := `{"model":"nano-banana-2-lite","prompt":"cat","size":"1024x1536"}`
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader([]byte(body)))
+		c.Request.Header.Set("Content-Type", "application/json")
+		var req relaycommon.TaskSubmitReq
+		require.NoError(t, common.Unmarshal([]byte(body), &req))
+		assert.Nil(t, validateNanoBanana2LiteImageRequest(c, pixelInfo, req))
+	})
 }
