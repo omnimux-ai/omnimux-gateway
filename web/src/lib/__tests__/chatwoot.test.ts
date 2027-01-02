@@ -58,6 +58,51 @@ function dispatchWidgetLoaded(origin: string) {
   )
 }
 
+function createMobileMatchMediaMock(initialMobile: boolean) {
+  let isMobile = initialMobile
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+    get matches() {
+      return query === '(max-width: 767px)' ? isMobile : false
+    },
+    media: query,
+    onchange: null,
+    addEventListener: (_type: string, cb: EventListenerOrEventListenerObject) => {
+      if (typeof cb === 'function') {
+        listeners.add(cb as (event: MediaQueryListEvent) => void)
+      }
+    },
+    removeEventListener: (
+      _type: string,
+      cb: EventListenerOrEventListenerObject
+    ) => {
+      if (typeof cb === 'function') {
+        listeners.delete(cb as (event: MediaQueryListEvent) => void)
+      }
+    },
+    addListener: (cb: (event: MediaQueryListEvent) => void) => {
+      listeners.add(cb)
+    },
+    removeListener: (cb: (event: MediaQueryListEvent) => void) => {
+      listeners.delete(cb)
+    },
+    dispatchEvent: () => true,
+  }))
+
+  return {
+    listeners,
+    setMobile(next: boolean) {
+      isMobile = next
+      for (const listener of listeners) {
+        listener({
+          matches: next,
+          media: '(max-width: 767px)',
+        } as MediaQueryListEvent)
+      }
+    },
+  }
+}
+
 describe('chatwoot integration bridge', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -616,7 +661,7 @@ describe('chatwoot integration bridge', () => {
     expect(document.documentElement.dataset.chatwootHidden).toBe('true')
   })
 
-  it('injects higher-specificity centering rules for resized non-expanded launcher and close icons', () => {
+  it('injects desktop centering rules, hides widget on mobile, and drops mobile lift rules', () => {
     mountConfigScript(
       JSON.stringify({
         baseUrl: 'https://chat.example.com',
@@ -630,13 +675,21 @@ describe('chatwoot integration bridge', () => {
     expect(styleEl).not.toBeNull()
     const css = styleEl?.textContent ?? ''
 
-    expect(css).toContain('.woot-widget-bubble:not(.woot-widget--expanded)')
-    expect(css).toMatch(
-      /\.woot-widget-bubble:not\(\.woot-widget--expanded\)\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s
+    const bubbleRuleMatch = css.match(
+      /\.woot-widget-bubble:not\(\.woot-widget--expanded\)\s*\{([^}]*)\}/
     )
-    expect(css).toMatch(
-      /\.woot-widget-bubble:not\(\.woot-widget--expanded\)\s+svg\s*\{[^}]*margin:\s*0\s*!important;/s
+    expect(bubbleRuleMatch).not.toBeNull()
+    const bubbleDecls = bubbleRuleMatch?.[1] ?? ''
+    expect(bubbleDecls).toContain('display: inline-flex;')
+    expect(bubbleDecls).toContain('align-items: center;')
+    expect(bubbleDecls).toContain('justify-content: center;')
+    expect(bubbleDecls).toContain('padding: 0;')
+
+    const svgRuleMatch = css.match(
+      /\.woot-widget-bubble:not\(\.woot-widget--expanded\)\s+svg\s*\{([^}]*)\}/
     )
+    expect(svgRuleMatch?.[1] ?? '').toContain('margin: 0 !important;')
+
     expect(css).toContain(
       '.woot-widget-bubble:not(.woot-widget--expanded).woot--close:before'
     )
@@ -645,6 +698,185 @@ describe('chatwoot integration bridge', () => {
     )
     expect(css).toContain('left: calc(50% - 1px);')
     expect(css).toContain('top: calc(50% - 12px);')
+
+    expect(css).toContain('@media only screen and (min-width: 768px)')
+    const mobileHideMatch = css.match(
+      /@media\s*\(max-width:\s*767px\)\s*\{([\s\S]*?\})\s*\}/
+    )
+    expect(mobileHideMatch).not.toBeNull()
+    const mobileHideBlock = mobileHideMatch?.[1] ?? ''
+    for (const selector of [
+      '.woot-widget-bubble',
+      '.woot--bubble-holder',
+      '.woot-widget-holder',
+      '.woot-widget-holder--unread',
+      '#omnimux-chatwoot-facade',
+    ]) {
+      expect(mobileHideBlock).toContain(selector)
+    }
+    expect(mobileHideBlock).toContain('display: none !important;')
+    expect(mobileHideBlock).toContain('visibility: hidden !important;')
+    expect(mobileHideBlock).toContain('pointer-events: none !important;')
+    expect(css).not.toContain('chatwoot-mobile-lift')
+    expect(css).not.toContain('max-width: 667px')
+  })
+
+  it('hides widget and skips sdk.js on mobile viewports, and reacts cleanly to viewport resize transitions', () => {
+    const { listeners, setMobile } = createMobileMatchMediaMock(true)
+
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+
+    // Initial load on mobile hides widget, skips facade, and skips sdk.js preload.
+    initChatwoot({ locale: 'en', pathname: '/' })
+    flushIdleLoad()
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+    expect(document.querySelector('#omnimux-chatwoot-facade')).toBeNull()
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+
+    syncChatwootRoute('/pricing')
+    flushIdleLoad()
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.querySelector('#omnimux-chatwoot-facade')).toBeNull()
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
+
+    // Resize mobile -> desktop mounts facade and preloads sdk.js.
+    setMobile(false)
+    expect(document.documentElement.dataset.chatwootHidden).toBeUndefined()
+    expect(document.documentElement.dataset.chatwootVisible).toBe('true')
+    expect(document.querySelector('#omnimux-chatwoot-facade')).not.toBeNull()
+
+    const toggleSpy = vi.fn()
+    const toggleBubbleSpy = vi.fn()
+    const win = window as unknown as {
+      chatwootSettings?: { hideMessageBubble?: boolean }
+      chatwootSDK?: { run: (opts: unknown) => void }
+      $chatwoot?: {
+        setUser: () => void
+        setCustomAttributes: () => void
+        setLocale: () => void
+        setColorScheme: () => void
+        toggle: (state?: 'open' | 'close') => void
+        toggleBubbleVisibility: (visibility: 'show' | 'hide') => void
+        reset: () => void
+      }
+    }
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: toggleBubbleSpy,
+      reset: vi.fn(),
+    }
+
+    flushIdleLoad()
+    expect(document.querySelectorAll('#chatwoot-sdk-script')).toHaveLength(1)
+    document
+      .querySelector('#chatwoot-sdk-script')
+      ?.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new Event('chatwoot:ready'))
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('show')
+
+    // Resize desktop -> mobile closes and hides the active widget.
+    setMobile(true)
+    expect(toggleSpy).toHaveBeenLastCalledWith('close')
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('hide')
+    expect(win.chatwootSettings?.hideMessageBubble).toBe(true)
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+
+    // Reset cleans up matchMedia listener.
+    resetChatwootControllerForTest()
+    expect(listeners.size).toBe(0)
+  })
+
+  it('cancels pending openOnReady when viewport shrinks to mobile before chatwoot:ready', () => {
+    const { setMobile } = createMobileMatchMediaMock(false)
+
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+    const toggleSpy = vi.fn()
+    const toggleBubbleSpy = vi.fn()
+    const win = window as unknown as {
+      chatwootSettings?: { hideMessageBubble?: boolean }
+      chatwootSDK?: { run: (opts: unknown) => void }
+      $chatwoot?: {
+        setUser: () => void
+        setCustomAttributes: () => void
+        setLocale: () => void
+        setColorScheme: () => void
+        toggle: (state?: 'open' | 'close') => void
+        toggleBubbleVisibility: (visibility: 'show' | 'hide') => void
+        reset: () => void
+      }
+    }
+    win.chatwootSDK = { run: vi.fn() }
+    win.$chatwoot = {
+      setUser: vi.fn(),
+      setCustomAttributes: vi.fn(),
+      setLocale: vi.fn(),
+      setColorScheme: vi.fn(),
+      toggle: toggleSpy,
+      toggleBubbleVisibility: toggleBubbleSpy,
+      reset: vi.fn(),
+    }
+
+    initChatwoot({ locale: 'en', pathname: '/' })
+    document
+      .querySelector<HTMLButtonElement>('#omnimux-chatwoot-facade')
+      ?.click()
+    expect(document.querySelectorAll('#chatwoot-sdk-script')).toHaveLength(1)
+
+    // Shrink to mobile while SDK is loading: pending open must be cancelled.
+    setMobile(true)
+    expect(document.querySelector('#omnimux-chatwoot-facade')).toBeNull()
+    document
+      .querySelector('#chatwoot-sdk-script')
+      ?.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new Event('chatwoot:ready'))
+    expect(toggleSpy).not.toHaveBeenCalledWith('open')
+    expect(toggleSpy).toHaveBeenLastCalledWith('close')
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('hide')
+
+    // Widening back to desktop shows the bubble without auto-opening.
+    toggleSpy.mockClear()
+    setMobile(false)
+    expect(toggleBubbleSpy).toHaveBeenLastCalledWith('show')
+    expect(toggleSpy).not.toHaveBeenCalledWith('open')
+  })
+
+  it('keeps suppressed routes hidden when resizing from mobile to desktop', () => {
+    const { setMobile } = createMobileMatchMediaMock(true)
+
+    mountConfigScript(
+      JSON.stringify({
+        baseUrl: 'https://chat.example.com',
+        websiteToken: 'cw_token_abc',
+        darkMode: 'dark',
+      })
+    )
+
+    initChatwoot({ locale: 'en', pathname: '/sign-in' })
+    setMobile(false)
+    flushIdleLoad()
+    expect(document.documentElement.dataset.chatwootHidden).toBe('true')
+    expect(document.documentElement.dataset.chatwootVisible).toBeUndefined()
+    expect(document.querySelector('#omnimux-chatwoot-facade')).toBeNull()
+    expect(document.querySelector('#chatwoot-sdk-script')).toBeNull()
   })
 
   it('never marks chatwootVisible when Chatwoot config is absent', () => {
