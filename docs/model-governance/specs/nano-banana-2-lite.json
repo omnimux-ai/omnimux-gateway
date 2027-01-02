@@ -9,8 +9,10 @@
     "text_to_image",
     "image_to_image"
   ],
-  "status": "documented",
-  "checked_at": "2026-10-05",
+  "status": "partial",
+  "basis": "line_restricted",
+  "checked_at": "2027-01-02",
+  "service_notes": "当前公开线路仅接受 application/json 请求（不支持 multipart/form-data 文件上传），固定输出 1K 分辨率，画幅比例支持 auto 及 14 种预设比例（gemini_pixel 通道额外允许显式像素尺寸）；不支持参考图编辑的分组会在路由与能力投影层显式裁剪为仅文生图。",
   "sources": [
     {
       "claim": "官方定价页将 Nano Banana 2 Lite 的 Model ID 列为 gemini-3.1-flash-lite-image",
@@ -35,6 +37,12 @@
       "url": "https://ai.google.dev/gemini-api/docs/pricing",
       "quote": "Designed as the efficiency specialist of the image generation family, the Gemini 3.1 Flash Lite Image model is designed for ultra-low latency and cost-effective image generation",
       "retrieved_at": "2026-10-05"
+    },
+    {
+      "claim": "网关校验层限制 nano-banana-2-lite 仅支持 1K 分辨率与 auto 或 14 种预设比例，并要求 size 与 aspect_ratio 一致",
+      "url": "repo:relay/channel/task/sora/grok_imagine_image.go",
+      "quote": "if !ok || (strings.TrimSpace(res) != \"\" && !strings.EqualFold(strings.TrimSpace(res), \"1k\")) {\n\t\t\t\treturn service.TaskErrorWrapperLocal(fmt.Errorf(\"nano-banana-2-lite only supports 1K resolution\"), \"invalid_request\", http.StatusBadRequest)\n\t\t\t}",
+      "retrieved_at": "2027-01-02"
     }
   ],
   "reference_images": {
@@ -53,6 +61,105 @@
   "output_sizes": [
     "1K"
   ],
+  "parameters": [
+    {
+      "name": "resolution",
+      "type": "enum",
+      "enum": [
+        "1K"
+      ],
+      "default": "1K",
+      "fixed": "1K",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "官方定价与网关校验层均仅开放 1K 一档"
+      }
+    },
+    {
+      "name": "aspect_ratio",
+      "type": "enum",
+      "enum": [
+        "auto",
+        "1:1",
+        "2:3",
+        "3:2",
+        "3:4",
+        "4:3",
+        "4:5",
+        "5:4",
+        "9:16",
+        "16:9",
+        "21:9",
+        "1:4",
+        "4:1",
+        "1:8",
+        "8:1"
+      ],
+      "default": "auto",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "网关允许 auto 或 14 种预设宽高比，gemini_pixel 通道额外允许显式像素尺寸"
+      }
+    },
+    {
+      "name": "seed",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647,
+      "step": 1,
+      "default": 0,
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "沿用平台标准生图可选 seed 参数"
+      }
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "step": 1,
+      "default": 1,
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "沿用平台标准生图可选 n 参数"
+      }
+    },
+    {
+      "name": "quality",
+      "type": "enum",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium",
+      "applies_to": [
+        "text_to_image",
+        "image_to_image"
+      ],
+      "limit_source": {
+        "kind": "policy_conservative",
+        "note": "沿用平台标准生图可选 quality 参数"
+      }
+    }
+  ],
   "output_formats": null,
   "prompt_max_chars": null,
   "unknowns": [
@@ -61,7 +168,7 @@
     "支持的宽高比清单：官方定价页未列，需以该模型专属页复核",
     "输出图片文件格式（官方未单独声明输出编码格式）",
     "提示词字符数上限（官方以 token 计量，未给出字符数口径）",
-    "尺寸参数只接受比例值、不接受 1024x1024 这类像素尺寸；该约束由上游实测确认",
+    "尺寸参数在非 gemini_pixel 线路只接受比例值、不接受 1024x1024 这类像素尺寸；gemini_pixel 通道允许显式像素尺寸",
     "该模型是否支持 0.5K / 2K / 4K：官方定价页只给出 1K 单价并称「仅 1K」，需以专属页确认是否完全不可更高档"
   ],
   "notes": "该模型的官方定价与命名取自 https://ai.google.dev/gemini-api/docs/pricing 的「Gemini 3.1 Flash Lite Image (Nano Banana 2 Lite)」段。本档案为该模型的首次登记；此前仓库仅有 nano-banana-2 与 nano-banana-pro 两份同族档案。reference_images 与 output_sizes 中标注为「沿用同族」的字段属推断，不得当作官方结论。 2026-11-13 起对外 ID 由官方 GA ID gemini-3.1-flash-lite-image 改为产品名 nano-banana-2-lite，与该族在售的 nano-banana-2 / nano-banana-pro 命名一致；官方 GA ID 保留在 vendor_model_id 与渠道 model_mapping 中作为上游 SKU。改名时该公开 ID 的生产扣费记录为 0，故不保留兼容别名。",

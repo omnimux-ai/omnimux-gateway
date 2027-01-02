@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"fmt"
+	"math"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,6 +15,9 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
+
+var imageKTierSizeRe = regexp.MustCompile(`^\d+(?:\.\d+)?k$`)
+var imageAspectRatioValueRe = regexp.MustCompile(`^\d+:\d+$`)
 
 // Legacy 2.5 models are governed by ImageTaskContract and standard_image_request
 // rather than channels.settings.$.image_capabilities.
@@ -104,27 +109,100 @@ func prepareImageCapabilityFilter(c *gin.Context, modelName string) *types.NewAP
 				resolution = res
 			}
 		}
-	} else if strings.EqualFold(strings.TrimSpace(modelName), "seedream-5-5") {
-		if rawSize, ok := raw["size"].(string); ok {
-			size := strings.ToLower(strings.TrimSpace(rawSize))
-			if size == "1k" || size == "1.5k" || size == "2k" {
-				resolution = size
-			}
+	} else if rawSize, ok := raw["size"].(string); ok {
+		size := strings.ToLower(strings.TrimSpace(rawSize))
+		if imageKTierSizeRe.MatchString(size) {
+			resolution = size
 		}
 	}
+
+	mapsToCheck := collectNestedParamMaps(raw)
+	aspectRatio := extractImageAspectRatioFromMaps(mapsToCheck)
+	quality := extractOptionalLowerStringFromMaps(mapsToCheck, "quality")
+	complexity := extractOptionalLowerStringFromMaps(mapsToCheck, "complexity")
+	outputFormat := extractOptionalLowerStringFromMaps(mapsToCheck, "output_format")
+	background := extractOptionalLowerStringFromMaps(mapsToCheck, "background")
+	thinkingLevel := extractOptionalLowerStringFromMaps(mapsToCheck, "thinking_level")
+	mediaResolution := extractOptionalLowerStringFromMaps(mapsToCheck, "media_resolution")
+	count := extractImageCountFromMaps(mapsToCheck)
+	hasSeed := hasExplicitParam(mapsToCheck, "seed")
+	hasSize := hasExplicitParam(mapsToCheck, "size")
+	hasResolution := hasExplicitParam(mapsToCheck, "resolution")
+	hasVersion := hasExplicitParam(mapsToCheck, "version")
 
 	operation, refCount := classifyImageOperation(c.Request.URL.Path, modelName, raw)
 	service.GetChannelConstraints(c).AddFilter(taskdto.ChannelFilter{
 		Kind: taskdto.FilterImageCapability,
 		ImageRequest: &modelcontracts.ImageRouteIntent{
-			Model:          modelName,
-			Operation:      operation,
-			Version:        version,
-			Resolution:     resolution,
-			ReferenceCount: refCount,
+			Model:           modelName,
+			Operation:       operation,
+			Version:         version,
+			Resolution:      resolution,
+			AspectRatio:     aspectRatio,
+			Quality:         quality,
+			Complexity:      complexity,
+			OutputFormat:    outputFormat,
+			Background:      background,
+			ThinkingLevel:   thinkingLevel,
+			MediaResolution: mediaResolution,
+			Count:           count,
+			HasSeed:         hasSeed,
+			HasSize:         hasSize,
+			HasResolution:   hasResolution,
+			HasVersion:      hasVersion,
+			ReferenceCount:  refCount,
 		},
 	})
 	return nil
+}
+
+func hasExplicitParam(maps []map[string]any, key string) bool {
+	for _, m := range maps {
+		val, exists := m[key]
+		if !exists || val == nil {
+			continue
+		}
+		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func extractOptionalLowerStringFromMaps(maps []map[string]any, key string) string {
+	for _, m := range maps {
+		if val, ok := m[key].(string); ok {
+			if norm := strings.ToLower(strings.TrimSpace(val)); norm != "" {
+				return norm
+			}
+		}
+	}
+	return ""
+}
+
+func extractImageAspectRatioFromMaps(maps []map[string]any) string {
+	if ar := extractOptionalLowerStringFromMaps(maps, "aspect_ratio"); ar != "" {
+		return ar
+	}
+	sz := extractOptionalLowerStringFromMaps(maps, "size")
+	if sz == "auto" || imageAspectRatioValueRe.MatchString(sz) {
+		return sz
+	}
+	return ""
+}
+
+func extractImageCountFromMaps(maps []map[string]any) int {
+	for _, m := range maps {
+		val, exists := m["n"]
+		if !exists || val == nil {
+			continue
+		}
+		if n, ok := val.(float64); ok && n > 0 {
+			return int(math.Ceil(n))
+		}
+	}
+	return 0
 }
 
 func classifyImageOperation(path, modelName string, raw map[string]any) (string, int) {

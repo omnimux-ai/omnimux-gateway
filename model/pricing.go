@@ -514,6 +514,7 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	}
 
 	operationsByModel := make(map[string]map[string][]modelcontracts.Operation)
+	videoChannelSigs := make(map[string]map[string]map[string]struct{})
 	for _, ability := range managedAbilities {
 		channel := channelsByID[ability.ChannelId]
 		if channel == nil || channel.Status != common.ChannelStatusEnabled {
@@ -527,10 +528,37 @@ func loadPricingVideoOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 			groups = make(map[string][]modelcontracts.Operation)
 			operationsByModel[ability.Model] = groups
 		}
-		groups[ability.Group] = append(groups[ability.Group], videoChannelOperations(rules, generation, channel, ability.Model)...)
+		channelOps := videoChannelOperations(rules, generation, channel, ability.Model)
+		if len(channelOps) > 0 {
+			encodedOps := make([]string, len(channelOps))
+			for i, op := range channelOps {
+				if raw, err := common.Marshal(op); err == nil {
+					encodedOps[i] = string(raw)
+				}
+			}
+			slices.Sort(encodedOps)
+			sig := strings.Join(encodedOps, "\x00")
+			if videoChannelSigs[ability.Model] == nil {
+				videoChannelSigs[ability.Model] = make(map[string]map[string]struct{})
+			}
+			if videoChannelSigs[ability.Model][ability.Group] == nil {
+				videoChannelSigs[ability.Model][ability.Group] = make(map[string]struct{})
+			}
+			videoChannelSigs[ability.Model][ability.Group][sig] = struct{}{}
+		}
+		groups[ability.Group] = append(groups[ability.Group], channelOps...)
 	}
 	if useCache {
 		channelSyncLock.RUnlock()
+	}
+
+	for _, modelName := range slices.Sorted(maps.Keys(videoChannelSigs)) {
+		groups := videoChannelSigs[modelName]
+		for _, group := range slices.Sorted(maps.Keys(groups)) {
+			if len(groups[group]) > 1 {
+				common.SysError(fmt.Sprintf("video_group_capability_divergence model=%s group=%s distinct_variants=%d", modelName, group, len(groups[group])))
+			}
+		}
 	}
 
 	for modelName, groups := range operationsByModel {
@@ -633,16 +661,24 @@ func loadPricingImageOperations(db *gorm.DB, enableAbilities []AbilityWithChanne
 	}
 
 	result := make(map[string]map[string][]modelcontracts.Operation)
-	for modelName, groups := range accums {
+	for _, modelName := range slices.Sorted(maps.Keys(accums)) {
+		groups := accums[modelName]
 		contract, ok := modelcontracts.For(modelName)
 		if !ok || contract.Family != "image" {
 			continue
 		}
-		for group, acc := range groups {
+		for _, group := range slices.Sorted(maps.Keys(groups)) {
+			acc := groups[group]
 			// Leave groups unmodified while any channel lacks a valid declaration
 			// (e.g. during compat rollout) to avoid masking active legacy traffic.
 			if !acc.hasDeclared || acc.hasMissing {
 				continue
+			}
+			for i := 1; i < len(acc.caps); i++ {
+				if !modelcontracts.ImageCapabilitiesEquivalent(acc.caps[0], acc.caps[i]) {
+					common.SysError(fmt.Sprintf("image_group_capability_divergence model=%s group=%s channels=%d", modelName, group, len(acc.caps)))
+					break
+				}
 			}
 			projected := make([]modelcontracts.Operation, 0, len(contract.Operations))
 			for _, op := range contract.Operations {

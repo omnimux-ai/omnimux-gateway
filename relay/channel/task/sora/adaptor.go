@@ -508,13 +508,22 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 		return fmt.Sprintf("%s/v1/image/generations", strings.TrimRight(a.baseURL, "/")), nil
 	}
 	if IsGrokImagineImage(info) {
-		if IsGPTImage26Model(info) {
-			usesOpenAIJSONEdits := gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName())
-			if cap, hasCap := lookupChannelImageCapability(info); hasCap {
-				usesOpenAIJSONEdits = cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits
+		hasRefs := IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)
+		if cap, hasCap := lookupChannelImageCapability(info); hasCap {
+			switch cap.EditsProtocol {
+			case kitdto.ImageEditsProtocolOpenAIJSONEdits:
+				if hasRefs {
+					if IsNanoBanana3Model(info) || IsEvoLinkGPTImageModel(info.GetUpstreamModelName()) {
+						return "", fmt.Errorf("openai_json_edits protocol is not supported by %s body serializer", info.OriginModelName)
+					}
+					return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
+				}
+			case kitdto.ImageEditsProtocolImageURLsJSON, kitdto.ImageEditsProtocolNone, "":
+				return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
 			}
-			if usesOpenAIJSONEdits &&
-				(IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)) {
+		}
+		if IsGPTImage26Model(info) {
+			if gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName()) && hasRefs {
 				return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 			}
 			return fmt.Sprintf("%s/v1/images/generations", strings.TrimRight(a.baseURL, "/")), nil
@@ -668,6 +677,24 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 				}
 				if err := normalizeEvoLinkGPTImageBody(bodyMap); err != nil {
 					return nil, err
+				}
+			} else if IsGrokImagineImage(info) {
+				hasRefs := IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)
+				if cap, hasCap := lookupChannelImageCapability(info); hasCap {
+					switch cap.EditsProtocol {
+					case kitdto.ImageEditsProtocolImageURLsJSON:
+						if err := normalizeImageURLsJSONEditBody(bodyMap); err != nil {
+							return nil, err
+						}
+					case kitdto.ImageEditsProtocolOpenAIJSONEdits:
+						if hasRefs {
+							normalizeImageEditBody(bodyMap)
+						}
+					case kitdto.ImageEditsProtocolNone, "":
+						// No edits protocol declared; keep payload free of edit rewrites.
+					}
+				} else if hasRefs {
+					normalizeImageEditBody(bodyMap)
 				}
 			} else if IsImageEditRequest(info) {
 				normalizeImageEditBody(bodyMap)

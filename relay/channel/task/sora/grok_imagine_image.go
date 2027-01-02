@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -168,6 +169,8 @@ func rejectNonJSONImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", seedreamImageModelName), "invalid_request", http.StatusBadRequest)
 	case isNanoBanana21ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana21ImageModelName), "invalid_request", http.StatusBadRequest)
+	case isNanoBanana2LiteImageName(modelName):
+		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", nanoBanana2LiteImageModelName), "invalid_request", http.StatusBadRequest)
 	case isGPTImage26ImageName(modelName):
 		return service.TaskErrorWrapperLocal(fmt.Errorf("%s only accepts application/json requests", gptImage26ImageModelName), "invalid_request", http.StatusBadRequest)
 	case isNanoBanana3ImageName(modelName):
@@ -403,14 +406,17 @@ const (
 )
 
 type gptImage26Params struct {
-	Prompt       string
-	Version      string
-	Resolution   string
-	Size         string
-	Quality      string
-	Complexity   string
-	OutputFormat string
-	ImageURLs    []string
+	Prompt             string
+	Version            string
+	ExplicitVersion    bool
+	Resolution         string
+	ExplicitResolution bool
+	Size               string
+	ExplicitSize       bool
+	Quality            string
+	Complexity         string
+	OutputFormat       string
+	ImageURLs          []string
 }
 
 var (
@@ -683,6 +689,7 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 		fixedVer = modelcontracts.GPTImage26FixedVersion(info.OriginModelName)
 	}
 	version := "flare"
+	explicitVersion := false
 	if fixedVer != "" {
 		version = fixedVer
 	}
@@ -700,10 +707,12 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 				return gptImage26Params{}, fmt.Errorf("%s does not accept version %q", strings.TrimSpace(info.OriginModelName), rawVer)
 			}
 			version = ver
+			explicitVersion = true
 		}
 	}
 
 	resolution := "1k"
+	explicitResolution := false
 	rawResValue, hasRawRes := raw["resolution"]
 	if hasRawRes && rawResValue != nil {
 		rawRes, ok := rawResValue.(string)
@@ -716,6 +725,7 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 				return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k")
 			}
 			resolution = res
+			explicitResolution = true
 		}
 	} else if trimmed := strings.TrimSpace(req.Resolution); trimmed != "" {
 		res := strings.ToLower(trimmed)
@@ -723,6 +733,7 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 			return gptImage26Params{}, fmt.Errorf("gpt-image-2.6 resolution must be one of 1k, 2k, 4k")
 		}
 		resolution = res
+		explicitResolution = true
 	}
 
 	var sizeParts [2]string
@@ -758,6 +769,7 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 	if size == "" {
 		size = sizeParts[1]
 	}
+	explicitSize := size != ""
 	if size == "" {
 		size = "auto"
 	}
@@ -820,14 +832,17 @@ func parseGPTImage26Params(raw map[string]any, info *relaycommon.RelayInfo, req 
 	}
 
 	return gptImage26Params{
-		Prompt:       prompt,
-		Version:      version,
-		Resolution:   resolution,
-		Size:         size,
-		Quality:      quality,
-		Complexity:   complexity,
-		OutputFormat: outputFormat,
-		ImageURLs:    refs,
+		Prompt:             prompt,
+		Version:            version,
+		ExplicitVersion:    explicitVersion,
+		Resolution:         resolution,
+		ExplicitResolution: explicitResolution,
+		Size:               size,
+		ExplicitSize:       explicitSize,
+		Quality:            quality,
+		Complexity:         complexity,
+		OutputFormat:       outputFormat,
+		ImageURLs:          refs,
 	}, nil
 }
 
@@ -980,9 +995,28 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		op := modelcontracts.ImageRouteIntent{
 			Model:          info.OriginModelName,
 			Operation:      kitdto.ImageOpTextToImage,
-			Version:        params.Version,
-			Resolution:     strings.ToLower(strings.TrimSpace(params.Resolution)),
+			Quality:        strings.ToLower(strings.TrimSpace(params.Quality)),
+			Complexity:     strings.ToLower(strings.TrimSpace(params.Complexity)),
+			OutputFormat:   strings.ToLower(strings.TrimSpace(params.OutputFormat)),
+			Count:          1,
+			HasSize:        params.ExplicitSize,
+			HasResolution:  params.ExplicitResolution,
+			HasVersion:     params.ExplicitVersion,
 			ReferenceCount: len(params.ImageURLs),
+		}
+		if params.ExplicitVersion {
+			op.Version = params.Version
+		}
+		if params.ExplicitResolution {
+			op.Resolution = strings.ToLower(strings.TrimSpace(params.Resolution))
+		}
+		if params.ExplicitSize {
+			op.AspectRatio = strings.ToLower(strings.TrimSpace(params.Size))
+		}
+		if raw != nil {
+			if seedVal, exists := raw["seed"]; exists && seedVal != nil {
+				op.HasSeed = true
+			}
 		}
 		if len(params.ImageURLs) > 0 {
 			op.Operation = kitdto.ImageOpImageToImage
@@ -2107,19 +2141,25 @@ func referenceURLsFromBody(body map[string]any) []string {
 			}
 		case map[string]any:
 			// Object reference spellings such as {"url": "..."} or
-			// {"image_url": "..."} must count as a reference too, otherwise a
-			// provider that accepts them would receive an image the MVP gate
-			// believed it had rejected.
+			// {"image_url": "..."} or {"image_url": {"url": "..."}} must count
+			// as a reference too.
 			for _, key := range []string{"url", "image_url"} {
-				if url, ok := typed[key].(string); ok {
-					if trimmed := strings.TrimSpace(url); trimmed != "" {
+				switch inner := typed[key].(type) {
+				case string:
+					if trimmed := strings.TrimSpace(inner); trimmed != "" {
 						refs = append(refs, trimmed)
+					}
+				case map[string]any:
+					if nestedURL, ok := inner["url"].(string); ok {
+						if trimmed := strings.TrimSpace(nestedURL); trimmed != "" {
+							refs = append(refs, trimmed)
+						}
 					}
 				}
 			}
 		}
 	}
-	for _, key := range []string{"images", "image_urls", "image", "input_reference"} {
+	for _, key := range []string{"images", "image_urls", "image", "image_url", "input_reference", "input_image", "input_images"} {
 		if value, ok := body[key]; ok {
 			appendValue(value)
 		}
@@ -2134,9 +2174,44 @@ func normalizeImageEditBody(body map[string]any) {
 	if refs := referenceURLsFromBody(body); len(refs) > 0 {
 		body["images"] = refs
 	}
-	for _, legacy := range []string{"image_urls", "input_reference", "image"} {
+	for _, legacy := range []string{"image_urls", "input_reference", "image", "image_url", "input_image", "input_images"} {
 		delete(body, legacy)
 	}
+}
+
+// normalizeImageURLsJSONEditBody canonicalizes reference images onto image_urls
+// for upstreams whose declared edits_protocol is image_urls_json.
+func normalizeImageURLsJSONEditBody(body map[string]any) error {
+	refKeys := []string{"images", "image_urls", "image", "image_url", "input_reference", "input_image", "input_images"}
+	hasRefPayload := false
+	for _, key := range refKeys {
+		val, exists := body[key]
+		if !exists || val == nil {
+			continue
+		}
+		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		if sl, ok := val.([]any); ok && len(sl) == 0 {
+			continue
+		}
+		if sl, ok := val.([]string); ok && len(sl) == 0 {
+			continue
+		}
+		hasRefPayload = true
+		break
+	}
+	refs := referenceURLsFromBody(body)
+	if hasRefPayload && len(refs) == 0 {
+		return fmt.Errorf("unrecognized reference image payload for image_urls_json edit")
+	}
+	if len(refs) > 0 {
+		body["image_urls"] = refs
+	}
+	for _, legacy := range []string{"images", "input_reference", "image", "image_url", "input_image", "input_images"} {
+		delete(body, legacy)
+	}
+	return nil
 }
 
 func normalizeEvoLinkGPTImageBody(body map[string]any) error {
@@ -2202,6 +2277,103 @@ func grokImagineImageUpstreamModel(name string) string {
 	}
 }
 
+const nanoBanana2LiteImageModelName = "nano-banana-2-lite"
+
+func isNanoBanana2LiteImageName(name string) bool {
+	return strings.EqualFold(strings.TrimSpace(name), nanoBanana2LiteImageModelName)
+}
+
+func IsNanoBanana2LiteImageModel(info *relaycommon.RelayInfo) bool {
+	if info == nil {
+		return false
+	}
+	return isNanoBanana2LiteImageName(info.OriginModelName) || isNanoBanana2LiteImageName(info.GetUpstreamModelName())
+}
+
+// validateNanoBanana2LiteImageRequest enforces the verified surface for
+// nano-banana-2-lite: optional aspect_ratio/size from the Gemini ratio set,
+// 1K-only output, optional seed/quality, and JSON reference edits.
+func validateNanoBanana2LiteImageRequest(c *gin.Context, info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) *dto.TaskError {
+	var raw map[string]any
+	if err := common.UnmarshalBodyReusable(c, &raw); err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	for _, m := range mvpPassthroughMaps(raw) {
+		if value, exists := m["resolution"]; exists && value != nil {
+			res, ok := value.(string)
+			if !ok || (strings.TrimSpace(res) != "" && !strings.EqualFold(strings.TrimSpace(res), "1k")) {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite only supports 1K resolution"), "invalid_request", http.StatusBadRequest)
+			}
+		}
+	}
+	var ratioParts [2]string
+	for idx, key := range []string{"size", "aspect_ratio"} {
+		value, exists := raw[key]
+		if !exists || value == nil {
+			continue
+		}
+		rawSize, ok := value.(string)
+		if !ok {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite %s must be auto or a supported aspect ratio", key), "invalid_request", http.StatusBadRequest)
+		}
+		norm := strings.ToLower(strings.TrimSpace(rawSize))
+		if norm == "" {
+			continue
+		}
+		if _, ok := nanoBanana21SupportedSizes[norm]; !ok && !(imageUsesGeminiPixelSize(info) && isGeminiPixelSize(norm)) {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite %s must be auto or a supported aspect ratio", key), "invalid_request", http.StatusBadRequest)
+		}
+		ratioParts[idx] = norm
+	}
+	if ratioParts[0] != "" && ratioParts[1] != "" && ratioParts[0] != ratioParts[1] {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("size and aspect_ratio must match when both are provided"), "invalid_request", http.StatusBadRequest)
+	}
+	for _, m := range mvpPassthroughMaps(raw) {
+		if value, exists := m["seed"]; exists && value != nil {
+			seed, ok := value.(float64)
+			if !ok || math.Trunc(seed) != seed || seed < 0 || seed > 2147483647 {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite seed must be an integer between 0 and 2147483647"), "invalid_request", http.StatusBadRequest)
+			}
+		}
+		if value, exists := m["n"]; exists && value != nil {
+			n, ok := value.(float64)
+			if !ok || math.Trunc(n) != n || n < 1 || n > 4 {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite n must be an integer between 1 and 4"), "invalid_request", http.StatusBadRequest)
+			}
+		}
+		if value, exists := m["quality"]; exists && value != nil {
+			q, ok := value.(string)
+			if !ok {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite quality must be low, medium, or high"), "invalid_request", http.StatusBadRequest)
+			}
+			switch strings.ToLower(strings.TrimSpace(q)) {
+			case "", "low", "medium", "high":
+			default:
+				return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-2-lite quality must be low, medium, or high"), "invalid_request", http.StatusBadRequest)
+			}
+		}
+	}
+	refs := referenceImageURLs(req)
+	if len(refs) == 0 {
+		refs = referenceURLsFromBody(raw)
+	}
+	if isImageEditRequestPath(c) && len(refs) == 0 {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("image_urls or images is required for image edit"), "invalid_request", http.StatusBadRequest)
+	}
+	if info != nil && info.TaskRelayInfo != nil {
+		if isImageEditRequestPath(c) || len(refs) > 0 {
+			info.Action = constant.TaskActionImageEdit
+		} else {
+			info.Action = constant.TaskActionGenerate
+		}
+		info.HasReferenceImages = len(refs) > 0
+	}
+	c.Set("task_request", req)
+	return nil
+}
+
+var capabilityAspectRatioRe = regexp.MustCompile(`^\d+:\d+$`)
+
 func validateChannelDeclaredImageCapability(c *gin.Context, info *relaycommon.RelayInfo, cap kitdto.ImageModelCapability, req relaycommon.TaskSubmitReq) *dto.TaskError {
 	var raw map[string]any
 	if c != nil {
@@ -2237,31 +2409,110 @@ func validateChannelDeclaredImageCapability(c *gin.Context, info *relaycommon.Re
 	if op == kitdto.ImageOpTextToImage && (isImageEditRequestPath(c) || refCount > 0) {
 		op = kitdto.ImageOpImageToImage
 	}
+	mapsToCheck := mvpPassthroughMaps(raw)
 	resolution := strings.ToLower(strings.TrimSpace(req.Resolution))
-	if resolution == "" && raw != nil {
-		if rawRes, ok := raw["resolution"].(string); ok {
-			resolution = strings.ToLower(strings.TrimSpace(rawRes))
+	hasResolution := resolution != ""
+	for _, m := range mapsToCheck {
+		if rawRes, ok := m["resolution"].(string); ok && strings.TrimSpace(rawRes) != "" {
+			if resolution == "" {
+				resolution = strings.ToLower(strings.TrimSpace(rawRes))
+			}
+			hasResolution = true
 		}
 	}
 	version := ""
+	hasVersion := false
 	if info != nil && IsGPTImage26Model(info) {
 		version = modelcontracts.GPTImage26FixedVersion(info.OriginModelName)
-		if raw != nil {
-			if rawVer, ok := raw["version"].(string); ok && strings.TrimSpace(rawVer) != "" {
+		for _, m := range mapsToCheck {
+			if rawVer, ok := m["version"].(string); ok && strings.TrimSpace(rawVer) != "" {
 				version = strings.ToLower(strings.TrimSpace(rawVer))
+				hasVersion = true
+				break
 			}
 		}
 	}
+	aspectRatio := ""
+	hasSize := false
+	for _, m := range mapsToCheck {
+		if sz, ok := m["size"].(string); ok && strings.TrimSpace(sz) != "" {
+			hasSize = true
+			if aspectRatio == "" {
+				szLower := strings.ToLower(strings.TrimSpace(sz))
+				if szLower == "auto" || capabilityAspectRatioRe.MatchString(szLower) {
+					aspectRatio = szLower
+				}
+			}
+		}
+		if ar, ok := m["aspect_ratio"].(string); ok && strings.TrimSpace(ar) != "" && aspectRatio == "" {
+			aspectRatio = strings.ToLower(strings.TrimSpace(ar))
+		}
+	}
+	quality, complexity, outputFormat, background, thinkingLevel, mediaResolution := "", "", "", "", "", ""
+	count := 0
+	hasSeed := false
+	for _, m := range mapsToCheck {
+		if quality == "" {
+			if v, ok := m["quality"].(string); ok {
+				quality = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if complexity == "" {
+			if v, ok := m["complexity"].(string); ok {
+				complexity = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if outputFormat == "" {
+			if v, ok := m["output_format"].(string); ok {
+				outputFormat = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if background == "" {
+			if v, ok := m["background"].(string); ok {
+				background = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if thinkingLevel == "" {
+			if v, ok := m["thinking_level"].(string); ok {
+				thinkingLevel = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if mediaResolution == "" {
+			if v, ok := m["media_resolution"].(string); ok {
+				mediaResolution = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if count == 0 {
+			if n, ok := m["n"].(float64); ok && n > 0 {
+				count = int(math.Ceil(n))
+			}
+		}
+		if val, exists := m["seed"]; exists && val != nil {
+			hasSeed = true
+		}
+	}
 	intent := &modelcontracts.ImageRouteIntent{
-		Model:          info.OriginModelName,
-		Operation:      op,
-		Version:        version,
-		Resolution:     resolution,
-		ReferenceCount: refCount,
+		Model:           info.OriginModelName,
+		Operation:       op,
+		Version:         version,
+		Resolution:      resolution,
+		AspectRatio:     aspectRatio,
+		Quality:         quality,
+		Complexity:      complexity,
+		OutputFormat:    outputFormat,
+		Background:      background,
+		ThinkingLevel:   thinkingLevel,
+		MediaResolution: mediaResolution,
+		Count:           count,
+		HasSeed:         hasSeed,
+		HasSize:         hasSize,
+		HasResolution:   hasResolution,
+		HasVersion:      hasVersion,
+		ReferenceCount:  refCount,
 	}
 	if !modelcontracts.ImageCapabilityAllows(cap, intent) {
 		return service.TaskErrorWrapperLocal(
-			fmt.Errorf("selected channel does not accept %s for %s", op, info.OriginModelName),
+			fmt.Errorf("selected channel does not accept %s or requested parameters for %s", op, info.OriginModelName),
 			string(dto.FilterImageCapability),
 			http.StatusBadRequest,
 		)
@@ -2313,6 +2564,9 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	}
 	if IsNanoBanana21ImageModel(info) {
 		return validateNanoBanana21ImageRequest(c, info, req)
+	}
+	if IsNanoBanana2LiteImageModel(info) {
+		return validateNanoBanana2LiteImageRequest(c, info, req)
 	}
 	if IsGPTImage26Model(info) {
 		return validateGPTImage26ImageRequest(c, info, req)
