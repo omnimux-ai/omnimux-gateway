@@ -1374,9 +1374,13 @@ func setupHDFailoverTestEnv(t *testing.T, groupRatioJSON string) (*gorm.DB, mode
 		var body map[string]any
 		_ = common.Unmarshal(raw, &body)
 		modelName, _ := body["model"].(string)
+		resName, _ := body["resolution"].(string)
 		mu.Lock()
 		recorded = append(recorded, body)
-		code := statusByModel[modelName]
+		code := statusByModel[modelName+":"+resName]
+		if code == 0 {
+			code = statusByModel[modelName]
+		}
 		mu.Unlock()
 		if code == 0 {
 			code = http.StatusOK
@@ -1391,7 +1395,7 @@ func setupHDFailoverTestEnv(t *testing.T, groupRatioJSON string) (*gorm.DB, mode
 	}))
 	t.Cleanup(upstream.Close)
 
-	pluginSrc := `export const meta={apiVersion:1,key:"902",channelTypes:[902],name:"HDFailover",version:"1.0.0",author:{name:"Test"},models:["seedance-2-6","seedance-2-5","seedance-2-6-flash"],protocols:["openai_video"],fetchMode:"per_task",usageSchema:{seconds:{type:"number",unit:"second"},resolution:{enum:["720p","1080p"]}}};export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",body:ctx.requestBody};}export function parseSubmitResponse(ctx,resp){if(resp.status===403){const e=new Error("upstream rejected");e.statusCode=403;throw e;}if(resp.status>=500){return {taskId:"",error:"upstream unavailable"};}return {taskId:resp.body.id,taskData:resp.body};}export function extractUsage(ctx){return {seconds:Number(ctx.requestBody.seconds||5),resolution:String(ctx.requestBody.resolution||"720p")};}export function listArtifacts(){return [];}export function buildContentRequest(){return {};}export function buildQueryRequest(){return {}}export function parseTaskResult(){return {status:"SUCCESS"}};const decodeRequest=function(ctx){return {kind:"submit",model:ctx.model,requestBody:ctx.body.value};};export const protocols={openai_video:{decodeRequest,render:function(){return {};}}};`
+	pluginSrc := `export const meta={apiVersion:1,key:"902",channelTypes:[902],name:"HDFailover",version:"1.0.0",author:{name:"Test"},models:["seedance-2-6","seedance-2-5","seedance-2-6-flash"],protocols:["openai_video"],fetchMode:"per_task",usageSchema:{seconds:{type:"number",unit:"second"},resolution:{enum:["480p","720p","1080p"]},input_media:{enum:["none","with_input"]},stage:{enum:["estimate","settled"]},credits:{type:"number",unit:"credit"}}};export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit",body:ctx.requestBody};}export function parseSubmitResponse(ctx,resp){if(resp.status===403){const e=new Error("upstream rejected");e.statusCode=403;throw e;}if(resp.status>=500){return {taskId:"",error:"upstream unavailable"};}return {taskId:resp.body.id,taskData:resp.body};}export function extractUsage(ctx){return {seconds:Number(ctx.requestBody.seconds||5),resolution:String(ctx.requestBody.resolution||"720p")};}export function listArtifacts(){return [];}export function buildContentRequest(){return {};}export function buildQueryRequest(){return {}}export function parseTaskResult(){return {status:"SUCCESS"}};const decodeRequest=function(ctx){return {kind:"submit",model:ctx.model,requestBody:ctx.body.value};};export const protocols={openai_video:{decodeRequest,render:function(){return {};}}};`
 	_, err = jsplugin.DefaultRegistry.Register(pluginSrc, jsplugin.Options{})
 	require.NoError(t, err)
 
@@ -1669,7 +1673,7 @@ func TestInfluencerHDVideoFailoverPlanAndOptions(t *testing.T) {
 			"seedance-2-6": `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.88) : tier("720p", u("seconds") * 0.35)`,
 			"seedance-2-5": `tier("base", 0.20)`,
 		})
-		assert.False(t, influencerVideoFallbackPriceSafe(newCtx(), "seedance-2-6", "inf-seedance-2-6-720p", "seedance-2-5", "inf-seedance-2-5-720p", "720p"))
+		assert.False(t, influencerVideoFallbackPriceSafe(newCtx(), "seedance-2-6", "inf-seedance-2-6-720p", "seedance-2-5", "inf-seedance-2-5-720p", "720p", "720p"))
 	})
 
 	t.Run("public_plus_group_ratio_never_bypasses_private_primary_price_parity", func(t *testing.T) {
@@ -1704,6 +1708,81 @@ func TestInfluencerHDVideoFailoverPlanAndOptions(t *testing.T) {
 		assert.Equal(t, "inf-seedance-2-5-720p", parityPlan.RouteGroup)
 		assert.Equal(t, "seedance-2-6", parityPlan.FallbackFromModel)
 		assert.Equal(t, "inf-seedance-2-6-720p", parityPlan.FallbackFromGroup)
+	})
+
+	t.Run("fast_720p_attaches_and_degrades_to_480p_with_price_guard", func(t *testing.T) {
+		db, _, _, _, _ := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625,
+			"inf-seedance-2-6-flash-480p": 0.625
+		}`)
+		withTieredBillingConfig(t, map[string]string{
+			"seedance-2-6-flash": "tiered_expr",
+		}, map[string]string{
+			"seedance-2-6-flash": `u("input_media") == "with_input" ? (u("stage") == "settled" ? tier("video_ref_settled", u("credits") * 1.5) : (u("resolution") == "1080p" ? tier("1080p_ref_hold", 7.5 + u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p_ref_hold", 3.75 + u("seconds") * 0.2) : tier("480p_ref_hold", 2.0 + u("seconds") * 0.1))) : (u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.2) : tier("480p", u("seconds") * 0.1))`,
+		})
+		ch480 := model.Channel{
+			Name:    "hd-inf-seedance-2-6-flash-480p",
+			Type:    902,
+			Status:  common.ChannelStatusEnabled,
+			Key:     "test-only",
+			Group:   "inf-seedance-2-6-flash-480p",
+			Models:  "seedance-2-6-flash",
+			BaseURL: common.GetPointer("https://fallback480.example.invalid"),
+			Setting: common.GetPointer(`{"task_plugin_key":"902"}`),
+		}
+		require.NoError(t, db.Create(&ch480).Error)
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "inf-seedance-2-6-flash-480p",
+			Model:     "seedance-2-6-flash",
+			ChannelId: ch480.Id,
+			Enabled:   true,
+		}).Error)
+		model.InitChannelCache()
+
+		c := newCtx()
+		plan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "fast", service.InfluencerSurfaceApp)
+		require.True(t, plan.Available)
+		assert.Equal(t, "seedance-2-6-flash", plan.RouteModel)
+		assert.Equal(t, "inf-seedance-2-6-flash-720p", plan.RouteGroup)
+		assert.Equal(t, "seedance-2-6-flash", plan.FallbackModel)
+		assert.Equal(t, "inf-seedance-2-6-flash-480p", plan.FallbackGroup)
+		assert.Equal(t, "480p", plan.FallbackResolution)
+
+		// Recreate mode must not attach or intake-degrade to cross-resolution 480p.
+		recreatePlan := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "recreate", "fast", service.InfluencerSurfaceApp)
+		assert.True(t, recreatePlan.Available)
+		assert.Empty(t, recreatePlan.FallbackModel)
+
+		// When 720p route is unavailable, intake degrades directly to 480p with 480p billing.
+		require.NoError(t, db.Model(&model.Channel{}).Where("`group` = ?", "inf-seedance-2-6-flash-720p").Update("status", common.ChannelStatusManuallyDisabled).Error)
+		require.NoError(t, db.Model(&model.Ability{}).Where("`group` = ?", "inf-seedance-2-6-flash-720p").Update("enabled", false).Error)
+		model.InitChannelCache()
+
+		degraded := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "fast", service.InfluencerSurfaceApp)
+		require.True(t, degraded.Available)
+		assert.Equal(t, "720p", degraded.TargetResolution)
+		assert.Equal(t, "480p", degraded.Stage1Resolution)
+		assert.Equal(t, "inf-seedance-2-6-flash-480p", degraded.RouteGroup)
+		assert.Equal(t, "inf-seedance-2-6-flash-480p", degraded.BillingGroup)
+		assert.Equal(t, "inf-seedance-2-6-flash-720p", degraded.FallbackFromGroup)
+
+		recreateDegraded := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "recreate", "fast", service.InfluencerSurfaceApp)
+		assert.False(t, recreateDegraded.Available)
+
+		// Raising 480p ratio above 720p ratio (even inside <=2x linear blind spot) must fail closed
+		// so with_input/settled credit multipliers can never invert upward on fallback.
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625,
+			"inf-seedance-2-6-flash-480p": 1.0
+		}`))
+		blocked := resolveInfluencerVideoExecutionPlanForTier(c, "720p", "motion", "fast", service.InfluencerSurfaceApp)
+		assert.False(t, blocked.Available)
 	})
 }
 
@@ -2014,5 +2093,125 @@ func TestInfluencerHDVideoFailoverDispatch(t *testing.T) {
 		val, err := (model.TaskPrivateData{FallbackFromModel: "seedance-2-6", FallbackFromGroup: "inf-seedance-2-6-720p"}).Value()
 		require.NoError(t, err)
 		require.NotNil(t, val)
+	})
+
+	t.Run("fast_720p_pre_submit_403_falls_back_to_480p_and_rewrites_resolution", func(t *testing.T) {
+		db, user, scanner, getRecorded, setStatus := setupHDFailoverTestEnv(t, `{
+			"default": 1,
+			"inf-seedance-2-6-720p": 0.609243,
+			"inf-seedance-2-5-720p": 0.266544,
+			"inf-seedance-2-6-flash-720p": 0.625,
+			"inf-seedance-2-6-flash-480p": 0.625
+		}`)
+		withTieredBillingConfig(t, map[string]string{
+			"seedance-2-6-flash": "tiered_expr",
+		}, map[string]string{
+			"seedance-2-6-flash": `u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.4) : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.2) : tier("480p", u("seconds") * 0.1)`,
+		})
+		var ch720 model.Channel
+		require.NoError(t, db.Where("`group` = ?", "inf-seedance-2-6-flash-720p").First(&ch720).Error)
+		ch480 := model.Channel{
+			Name:    "hd-inf-seedance-2-6-flash-480p",
+			Type:    902,
+			Status:  common.ChannelStatusEnabled,
+			Key:     "test-only",
+			Group:   "inf-seedance-2-6-flash-480p",
+			Models:  "seedance-2-6-flash",
+			BaseURL: ch720.BaseURL,
+			Setting: common.GetPointer(`{"task_plugin_key":"902"}`),
+		}
+		require.NoError(t, db.Create(&ch480).Error)
+		require.NoError(t, db.Create(&model.Ability{
+			Group:     "inf-seedance-2-6-flash-480p",
+			Model:     "seedance-2-6-flash",
+			ChannelId: ch480.Id,
+			Enabled:   true,
+		}).Error)
+		model.InitChannelCache()
+
+		setStatus("seedance-2-6-flash:720p", http.StatusForbidden)
+		setStatus("seedance-2-6-flash:480p", http.StatusOK)
+
+		videoURL := seedFrozenVideo(t, db, user.Id)
+		body, err := common.Marshal(map[string]any{
+			"model":        "seedance-2-6-flash",
+			"group":        "inf-seedance-2-6-flash-720p",
+			"operation":    "video_multi_ref",
+			"prompt":       "initial prompt",
+			"seconds":      "5",
+			"resolution":   "720p",
+			"aspect_ratio": "9:16",
+			"images":       []string{"https://files.example.test/subject.png"},
+			"video_urls":   []string{videoURL},
+		})
+		require.NoError(t, err)
+		task := &model.Task{
+			TaskID:   "task_fast_fb_480p",
+			UserId:   user.Id,
+			Group:    "inf-seedance-2-6-flash-720p",
+			Action:   ActionInfluencerMotion,
+			Status:   model.TaskStatusWaiting,
+			Progress: "0%",
+			Properties: model.Properties{
+				Input:           `{"mode":"motion","prompt":"initial prompt","duration_sec":5}`,
+				OriginModelName: "seedance-2-6-flash",
+			},
+			PrivateData: model.TaskPrivateData{
+				MotionPreparation: &model.GenerationMotionPreparation{
+					State:    model.GenerationMotionPlanReady,
+					Path:     model.GenerationMotionPathDepth,
+					VideoURL: videoURL,
+					Prompt:   "planned depth prompt",
+				},
+				GenerationQueue: &model.GenerationQueueRequest{
+					Path:           "/pg/video/generations",
+					Body:           body,
+					BillingSurface: "app",
+					FallbackRoute: &model.GenerationFallbackRoute{
+						Model:      "seedance-2-6-flash",
+						Group:      "inf-seedance-2-6-flash-480p",
+						Resolution: "480p",
+					},
+					Routing: &model.GenerationRoutingPolicy{
+						Mode:        model.GenerationRoutingGroup,
+						Groups:      []string{"inf-seedance-2-6-flash-720p"},
+						MaxAttempts: 1,
+					},
+				},
+			},
+		}
+		require.NoError(t, task.Insert())
+
+		claimed, err := model.ClaimGenerationTasks(context.Background(), user.Id, scanner.TaskID)
+		require.NoError(t, err)
+		require.Len(t, claimed, 1)
+		dispatchInfluencerGeneration(context.Background(), claimed[0], scanner, "hd-failover")
+
+		reqs := getRecorded()
+		require.Len(t, reqs, 2)
+		assert.Equal(t, "720p", reqs[0]["resolution"])
+		assert.Equal(t, "480p", reqs[1]["resolution"])
+		assert.Equal(t, "planned depth prompt", reqs[1]["prompt"])
+
+		stored, found, err := model.GetByTaskId(user.Id, task.TaskID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, model.TaskStatus(model.TaskStatusNotStart), stored.Status)
+		assert.Equal(t, "inf-seedance-2-6-flash-480p", stored.Group)
+		assert.Equal(t, "inf-seedance-2-6-flash-720p", stored.PrivateData.FallbackFromGroup)
+		assert.Equal(t, task.TaskID+":fallback", stored.PrivateData.AppBillingReservationKey)
+
+		var primaryResv, fallbackResv model.AppQuotaReservation
+		require.NoError(t, db.Where("reservation_key = ?", task.TaskID).First(&primaryResv).Error)
+		assert.Equal(t, model.AppReservationStatusSettled, primaryResv.Status)
+		assert.Zero(t, primaryResv.TotalQuota)
+		require.NoError(t, db.Where("reservation_key = ?", task.TaskID+":fallback").First(&fallbackResv).Error)
+		assert.Equal(t, model.AppReservationStatusReserved, fallbackResv.Status)
+		// 5s * ($0.1 * 0.625) = $0.3125 = 156,250 quota (half of primary 720p $0.625).
+		assert.Equal(t, int64(156250), fallbackResv.TotalQuota)
+		assert.Equal(t, fallbackResv.TotalQuota, int64(stored.Quota))
+		var wallet model.AppCreditWallet
+		require.NoError(t, db.Where("user_id = ?", user.Id).First(&wallet).Error)
+		assert.Equal(t, int64(5_000_000)-fallbackResv.TotalQuota, wallet.PermanentQuota)
 	})
 }

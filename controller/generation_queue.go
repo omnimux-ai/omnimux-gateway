@@ -748,12 +748,17 @@ func dispatchInfluencerGeneration(ctx context.Context, task *model.Task, scanner
 			!c.GetBool("generation_queue_safe_failure") &&
 			c.GetString("generation_queue_preflight_failure") == "" &&
 			c.Writer.Status() == http.StatusServiceUnavailable &&
-			request.FallbackRoute != nil && !request.FallbackAttempt &&
-			influencerVideoFallbackPriceSafe(c, task.Properties.OriginModelName, task.Group, request.FallbackRoute.Model, request.FallbackRoute.Group, "720p") {
-			if fbTask, fbErr := model.AdvanceGenerationToFallbackRoute(ctx, task); fbErr == nil && fbTask != nil {
-				common.CleanupBodyStorage(c)
-				task = fbTask
-				continue
+			request.FallbackRoute != nil && !request.FallbackAttempt {
+			fallbackResolution := strings.TrimSpace(request.FallbackRoute.Resolution)
+			if fallbackResolution == "" {
+				fallbackResolution = "720p"
+			}
+			if influencerVideoFallbackPriceSafe(c, task.Properties.OriginModelName, task.Group, request.FallbackRoute.Model, request.FallbackRoute.Group, "720p", fallbackResolution) {
+				if fbTask, fbErr := model.AdvanceGenerationToFallbackRoute(ctx, task); fbErr == nil && fbTask != nil {
+					common.CleanupBodyStorage(c)
+					task = fbTask
+					continue
+				}
 			}
 		}
 		if !c.GetBool("generation_queue_attempt_started") || c.GetBool("generation_queue_safe_failure") {

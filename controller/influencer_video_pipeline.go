@@ -99,6 +99,7 @@ type influencerVideoExecutionPlan struct {
 	Stage2BitrateLevel string
 	FallbackModel      string
 	FallbackGroup      string
+	FallbackResolution string
 	FallbackFromModel  string
 	FallbackFromGroup  string
 }
@@ -241,7 +242,7 @@ func resolveInfluencerQuoteUnitUSD(quote *model.BillingQuote, group, resolution 
 	return 0, false
 }
 
-func influencerVideoFallbackPriceSafe(c *gin.Context, primaryModel, primaryGroup, fallbackModel, fallbackGroup, resolution string) bool {
+func influencerVideoFallbackPriceSafe(c *gin.Context, primaryModel, primaryGroup, fallbackModel, fallbackGroup, primaryResolution, fallbackResolution string) bool {
 	ratios := influencerQuoteGroupRatios(c)
 	pQuote := model.ResolveModelBillingQuoteForGroup(primaryModel, primaryGroup, ratios)
 	fQuote := model.ResolveModelBillingQuoteForGroup(fallbackModel, fallbackGroup, ratios)
@@ -251,27 +252,45 @@ func influencerVideoFallbackPriceSafe(c *gin.Context, primaryModel, primaryGroup
 	if pQuote.Unit != fQuote.Unit || pQuote.QuantityField != fQuote.QuantityField {
 		return false
 	}
-	primaryUSD, pOK := resolveInfluencerQuoteUnitUSD(pQuote, primaryGroup, resolution)
-	fallbackUSD, fOK := resolveInfluencerQuoteUnitUSD(fQuote, fallbackGroup, resolution)
-	return pOK && fOK && primaryUSD > 0 && fallbackUSD > 0 && fallbackUSD <= primaryUSD+1e-6
+	primaryUSD, pOK := resolveInfluencerQuoteUnitUSD(pQuote, primaryGroup, primaryResolution)
+	fallbackUSD, fOK := resolveInfluencerQuoteUnitUSD(fQuote, fallbackGroup, fallbackResolution)
+	if !pOK || !fOK || primaryUSD <= 0 || fallbackUSD <= 0 || fallbackUSD > primaryUSD+1e-6 {
+		return false
+	}
+	// Multi-branch task expressions (e.g. with_input settled credits * multiplier)
+	// collapse to the linear none-input rate in ResolveModelBillingQuoteForGroup, so
+	// cross-resolution same-model fallbacks must also guard against a higher group ratio.
+	if primaryModel == fallbackModel && !strings.EqualFold(strings.TrimSpace(primaryResolution), strings.TrimSpace(fallbackResolution)) {
+		if ratios[fallbackGroup] > ratios[primaryGroup]+1e-9 {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveInfluencerVideoExecutionPlanForTier chooses native single-stage routing when
 // available (honoring optional App/Web 720p quality_tier), attaches a price-guarded
-// Seedance 2.5 fallback for App/Web 720p pro requests, and synthesizes 1080p
-// motion/replace via Stage-1 720p generation plus Stage-2 volc-video-upscale-standard
-// when no direct 1080p reference-video route exists.
+// single-hop fallback for App/Web 720p requests (Seedance 2.5 720p for pro; Seedance
+// 2.6 Flash 480p for non-recreate fast), and synthesizes 1080p motion/replace via
+// Stage-1 720p generation plus Stage-2 volc-video-upscale-standard when no direct
+// 1080p reference-video route exists.
 func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode, qualityTier string, surface service.InfluencerSurface) influencerVideoExecutionPlan {
 	requireRefVideo := mode != influencerMotionModeRecreate
 	directModel := service.ResolveInfluencerVideoModelForTier(resolution, qualityTier, surface)
 	directGroup := resolveInfluencerVideoRouteGroupForTier(c, resolution, mode, qualityTier, surface, requireRefVideo)
 	directAvail := influencerCLIVideoRouteAvailable(c, directModel, directGroup, resolution, requireRefVideo)
+	allowCrossResFlashFallback := directModel == service.InfluencerVideoModelSeedance26Flash && mode != influencerMotionModeRecreate
 	if (surface == service.InfluencerSurfaceApp || surface == service.InfluencerSurfaceWeb) &&
 		strings.EqualFold(strings.TrimSpace(resolution), "720p") &&
-		directModel == service.InfluencerVideoModelSeedance26 {
+		(directModel == service.InfluencerVideoModelSeedance26 || allowCrossResFlashFallback) {
 		fallbackModel := service.InfluencerVideoModelSeedance25
-		fallbackGroup := resolveInfluencerVideoRouteGroupForModel(c, fallbackModel, "720p", mode, requireRefVideo)
-		fallbackAvail := influencerCLIVideoRouteAvailable(c, fallbackModel, fallbackGroup, "720p", requireRefVideo)
+		fallbackResolution := "720p"
+		if directModel == service.InfluencerVideoModelSeedance26Flash {
+			fallbackModel = service.InfluencerVideoModelSeedance26Flash
+			fallbackResolution = "480p"
+		}
+		fallbackGroup := resolveInfluencerVideoRouteGroupForModel(c, fallbackModel, fallbackResolution, mode, requireRefVideo)
+		fallbackAvail := influencerCLIVideoRouteAvailable(c, fallbackModel, fallbackGroup, fallbackResolution, requireRefVideo)
 		priceBaseGroup := directGroup
 		ratios := influencerQuoteGroupRatios(c)
 		if !service.IsInfluencerInternalGroup(priceBaseGroup) || ratios[priceBaseGroup] <= 0 {
@@ -287,7 +306,7 @@ func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode
 				}
 			}
 		}
-		fallbackPriceOK := fallbackAvail && influencerVideoFallbackPriceSafe(c, directModel, priceBaseGroup, fallbackModel, fallbackGroup, "720p")
+		fallbackPriceOK := fallbackAvail && influencerVideoFallbackPriceSafe(c, directModel, priceBaseGroup, fallbackModel, fallbackGroup, "720p", fallbackResolution)
 		if directAvail {
 			plan := influencerVideoExecutionPlan{
 				Available:        true,
@@ -301,6 +320,9 @@ func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode
 			if fallbackPriceOK {
 				plan.FallbackModel = fallbackModel
 				plan.FallbackGroup = fallbackGroup
+				if !strings.EqualFold(fallbackResolution, resolution) {
+					plan.FallbackResolution = fallbackResolution
+				}
 			}
 			return plan
 		}
@@ -309,7 +331,7 @@ func resolveInfluencerVideoExecutionPlanForTier(c *gin.Context, resolution, mode
 				Available:         true,
 				TargetResolution:  resolution,
 				QualityTier:       qualityTier,
-				Stage1Resolution:  resolution,
+				Stage1Resolution:  fallbackResolution,
 				RouteModel:        fallbackModel,
 				RouteGroup:        fallbackGroup,
 				BillingGroup:      fallbackGroup,
@@ -385,8 +407,9 @@ func attachInfluencerVideoPlan(c *gin.Context, task *model.Task) {
 	if !plan.Synthesized1080p {
 		if plan.FallbackModel != "" && plan.FallbackGroup != "" {
 			task.PrivateData.GenerationQueue.FallbackRoute = &model.GenerationFallbackRoute{
-				Model: plan.FallbackModel,
-				Group: plan.FallbackGroup,
+				Model:      plan.FallbackModel,
+				Group:      plan.FallbackGroup,
+				Resolution: plan.FallbackResolution,
 			}
 		}
 		if plan.FallbackFromModel != "" {
