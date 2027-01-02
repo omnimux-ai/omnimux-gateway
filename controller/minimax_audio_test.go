@@ -230,6 +230,40 @@ func TestMiniMaxVoiceManagementIsolationAndAudioOwnership(t *testing.T) {
 		assert.Equal(t, "minimax-speech-2.8-hd", resp["model"])
 		assert.Equal(t, "/v1/audio/speech/async/async_str_file_1/content", resp["content_url"])
 	})
+
+	t.Run("ListAudioVoices and DeleteAudioVoice fail closed on non-2xx JSON without base_resp", func(t *testing.T) {
+		errUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"error":"gateway timeout"}`)
+		}))
+		defer errUpstream.Close()
+
+		require.NoError(t, model.ConfirmVoiceCloneOwner(101, "omnimux_mm_vc_keepalive", "t_keep_1"))
+
+		recList := httptest.NewRecorder()
+		cList, _ := gin.CreateTestContext(recList)
+		cList.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/voices?voice_type=system", nil)
+		cList.Set("id", 101)
+		common.SetContextKey(cList, constant.ContextKeyChannelBaseUrl, errUpstream.URL)
+		common.SetContextKey(cList, constant.ContextKeyChannelKey, "test-key")
+		ListAudioVoices(cList)
+		assert.Equal(t, http.StatusBadGateway, recList.Code)
+
+		recDel := httptest.NewRecorder()
+		cDel, _ := gin.CreateTestContext(recDel)
+		cDel.Request = httptest.NewRequest(http.MethodDelete, "/v1/audio/voices/omnimux_mm_vc_keepalive", nil)
+		cDel.Params = gin.Params{{Key: "voice_id", Value: "omnimux_mm_vc_keepalive"}}
+		cDel.Set("id", 101)
+		common.SetContextKey(cDel, constant.ContextKeyChannelBaseUrl, errUpstream.URL)
+		common.SetContextKey(cDel, constant.ContextKeyChannelKey, "test-key")
+		DeleteAudioVoice(cDel)
+		assert.Equal(t, http.StatusBadGateway, recDel.Code)
+
+		allowed, err := model.CheckVoiceCloneAccess(101, "omnimux_mm_vc_keepalive")
+		require.NoError(t, err)
+		assert.True(t, allowed, "non-2xx delete response without base_resp must not soft-delete voice")
+	})
 }
 
 func TestMiniMaxSpeechWebSocketSyncAndBidi(t *testing.T) {

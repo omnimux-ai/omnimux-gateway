@@ -484,6 +484,19 @@ func ListAudioVoices(c *gin.Context) {
 			videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to read system voice response")
 			return
 		}
+		if resp.StatusCode/100 != 2 {
+			msg := fmt.Sprintf("Upstream returned HTTP %d", resp.StatusCode)
+			var errResp struct {
+				BaseResp struct {
+					StatusMsg string `json:"status_msg"`
+				} `json:"base_resp"`
+			}
+			if common.Unmarshal(body, &errResp) == nil && strings.TrimSpace(errResp.BaseResp.StatusMsg) != "" {
+				msg = errResp.BaseResp.StatusMsg
+			}
+			videoProxyError(c, resp.StatusCode, "upstream_error", msg)
+			return
+		}
 		var upstream map[string]any
 		if err := common.Unmarshal(body, &upstream); err != nil {
 			videoProxyError(c, http.StatusBadGateway, "upstream_error", "Invalid system voice response")
@@ -620,6 +633,19 @@ func DeleteAudioVoice(c *gin.Context) {
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to read delete voice response")
+		return
+	}
+	if resp.StatusCode/100 != 2 {
+		msg := fmt.Sprintf("Upstream returned HTTP %d", resp.StatusCode)
+		var errResp struct {
+			BaseResp struct {
+				StatusMsg string `json:"status_msg"`
+			} `json:"base_resp"`
+		}
+		if common.Unmarshal(respBody, &errResp) == nil && strings.TrimSpace(errResp.BaseResp.StatusMsg) != "" {
+			msg = errResp.BaseResp.StatusMsg
+		}
+		videoProxyError(c, resp.StatusCode, "upstream_error", msg)
 		return
 	}
 	var upstream struct {
