@@ -62,25 +62,31 @@ func seedPrivateInfControlPlaneFixture(t *testing.T) (*gin.Engine, *model.User, 
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","gpt-image-2.6-eco":"Standard Eco","seedance-2-5-720p-plus":"Video 720p"}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt-image-2.6-eco":0.5,"seedance-2-5-720p-plus":1,"inf-gpt-image-2.6":0.8,"inf-volc-image-upscale":2,"inf-planner-multimodal":1}`))
 
+	gpt26FullCaps := `{"image_capabilities":{"gpt-image-2.6":{"operations":["text_to_image","image_to_image"],"edits_protocol":"image_urls_json","size_mode":"ratio"}}}`
+	upscaleCaps := `{"image_capabilities":{"` + service.ModelVolcImageUpscale + `":{"operations":["image_upscale"],"edits_protocol":"none"}}}`
 	chPrivateImgPrimary := model.Channel{
 		Id: 21, Name: "inf-img-primary", Type: constant.ChannelTypeOpenAI,
 		Status: common.ChannelStatusEnabled, Models: "gpt-image-2.6",
 		Group: "gpt-image-2.6-eco,inf-gpt-image-2.6", Key: "k-img-1", Priority: common.GetPointer(int64(30)),
+		OtherSettings: gpt26FullCaps,
 	}
 	chPrivateImgBackup := model.Channel{
 		Id: 22, Name: "inf-img-backup", Type: constant.ChannelTypeOpenAI,
 		Status: common.ChannelStatusEnabled, Models: "gpt-image-2.6",
 		Group: "inf-gpt-image-2.6", Key: "k-img-2", Priority: common.GetPointer(int64(20)),
+		OtherSettings: gpt26FullCaps,
 	}
 	chPublicImg := model.Channel{
 		Id: 23, Name: "desktop-public-img", Type: constant.ChannelTypeOpenAI,
 		Status: common.ChannelStatusEnabled, Models: "gpt-image-2.6",
 		Group: "default", Key: "k-pub-1", Priority: common.GetPointer(int64(20)),
+		OtherSettings: gpt26FullCaps,
 	}
 	chUpscale := model.Channel{
 		Id: 24, Name: "upscale-sync-line", Type: constant.ChannelTypeJimeng,
 		Status: common.ChannelStatusEnabled, Models: service.ModelVolcImageUpscale,
 		Group: "default,inf-volc-image-upscale", Key: "test_ak|test_sk",
+		OtherSettings: upscaleCaps,
 	}
 	chVideo := model.Channel{
 		Id: 25, Name: "video-720p-line", Type: constant.ChannelTypeOpenAI,

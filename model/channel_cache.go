@@ -145,6 +145,7 @@ func GetRandomSatisfiedChannel(
 	// First, try to find channels with the exact model name.
 	channels, rejected := filterCandidateIDs(group2model2channels[group][model], model, filters)
 	videoMismatch := rejected == dto.FilterVideoCapability
+	imageMismatch := rejected == dto.FilterImageCapability
 
 	// If no channels found, try to find channels with the normalized model name.
 	if len(channels) == 0 {
@@ -152,10 +153,14 @@ func GetRandomSatisfiedChannel(
 		if normalizedModel != model {
 			channels, rejected = filterCandidateIDs(group2model2channels[group][normalizedModel], model, filters)
 			videoMismatch = videoMismatch || rejected == dto.FilterVideoCapability
+			imageMismatch = imageMismatch || rejected == dto.FilterImageCapability
 		}
 	}
 
 	if len(channels) == 0 {
+		if imageMismatch {
+			return nil, ErrImageCapabilityMismatch
+		}
 		if videoMismatch {
 			return nil, ErrVideoCapabilityMismatch
 		}

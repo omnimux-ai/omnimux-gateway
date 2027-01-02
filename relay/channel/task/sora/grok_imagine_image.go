@@ -975,22 +975,40 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			modelName = gptImage26ImageModelName
 		}
 	}
+	cap, hasCap := lookupChannelImageCapability(info)
+	if hasCap {
+		op := modelcontracts.ImageRouteIntent{
+			Model:          info.OriginModelName,
+			Operation:      kitdto.ImageOpTextToImage,
+			Version:        params.Version,
+			Resolution:     strings.ToLower(strings.TrimSpace(params.Resolution)),
+			ReferenceCount: len(params.ImageURLs),
+		}
+		if len(params.ImageURLs) > 0 {
+			op.Operation = kitdto.ImageOpImageToImage
+		}
+		if !modelcontracts.ImageCapabilityAllows(cap, &op) {
+			return nil, fmt.Errorf("image channel does not accept requested operation or parameters")
+		}
+	}
 	spec, err := modelcontracts.ParseGPTImage26Mapping(modelName)
 	if err != nil {
 		return nil, err
 	}
-	intent := &modelcontracts.GPTImage26RouteIntent{
-		Version:       params.Version,
-		Resolution:    params.Resolution,
-		HasReferences: len(params.ImageURLs) > 0,
-	}
-	if !spec.Allows(intent) {
-		if len(params.ImageURLs) > 0 && spec.Edits == "none" {
-			return nil, fmt.Errorf("upstream mapping does not support reference image edits")
+	if !hasCap {
+		intent := &modelcontracts.GPTImage26RouteIntent{
+			Version:       params.Version,
+			Resolution:    params.Resolution,
+			HasReferences: len(params.ImageURLs) > 0,
 		}
-		return nil, fmt.Errorf("upstream mapping does not accept requested variant or resolution")
+		if !spec.Allows(intent) {
+			if len(params.ImageURLs) > 0 && spec.Edits == "none" {
+				return nil, fmt.Errorf("upstream mapping does not support reference image edits")
+			}
+			return nil, fmt.Errorf("upstream mapping does not accept requested variant or resolution")
+		}
 	}
-	if spec.IsNativeExt() {
+	if !hasCap && spec.IsNativeExt() {
 		payload := map[string]any{
 			"model":      spec.Template,
 			"version":    params.Version,
@@ -1013,10 +1031,23 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		}
 		return common.Marshal(payload)
 	}
-	if strings.ContainsAny(modelName, "{|#") {
+	useOpenAIPayload := strings.ContainsAny(modelName, "{|#") || (hasCap && cap.SizeMode == kitdto.ImageSizeModePixel) || (hasCap && cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits)
+	if hasCap && spec.IsNativeExt() && cap.SizeMode != kitdto.ImageSizeModePixel && cap.EditsProtocol != kitdto.ImageEditsProtocolOpenAIJSONEdits {
+		useOpenAIPayload = false
+	}
+	if useOpenAIPayload {
 		resolved, dedicatedLowTier, openaiJSONEdits, err := resolveGPTImage26VariantModel(modelName, params.Version, params.Resolution)
 		if err != nil {
 			return nil, err
+		}
+		if hasCap {
+			openaiJSONEdits = cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits
+		}
+		sizeMode := spec.SizeMode
+		size4K := spec.Size4K
+		if hasCap && cap.SizeMode != "" {
+			sizeMode = cap.SizeMode
+			size4K = cap.Size4K
 		}
 		payload := map[string]any{
 			"model":           resolved,
@@ -1026,7 +1057,7 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 		}
 		res := strings.ToLower(strings.TrimSpace(params.Resolution))
 		size := strings.ToLower(strings.TrimSpace(params.Size))
-		if dedicatedLowTier || spec.SizeMode == "ratio" {
+		if dedicatedLowTier || sizeMode == kitdto.ImageSizeModeRatio {
 			payload["size"] = params.Size
 			if dedicatedLowTier {
 				payload["resolution"] = "1k"
@@ -1035,7 +1066,7 @@ func buildGPTImage26UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, mo
 			}
 		} else {
 			pixelSize := gptImage26SplitPixelSizes[res][size]
-			if res == "4k" && spec.Size4K == "4096" {
+			if res == "4k" && size4K == "4096" {
 				pixelSize = gptImage26SplitPixelSizes4K4096[size]
 			}
 			if pixelSize == "" {
@@ -1600,7 +1631,7 @@ func validateNanoBanana3ImageRequest(c *gin.Context, info *relaycommon.RelayInfo
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	if geminiImageNeedsPixelSize(info) && (params.Mode == nanoBanana3ModeUpscale || params.Mode == nanoBanana3ModeLayerDecomposition) {
+	if imageUsesGeminiPixelSize(info) && (params.Mode == nanoBanana3ModeUpscale || params.Mode == nanoBanana3ModeLayerDecomposition) {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("nano-banana-3 %s is not supported by this image channel", params.Mode), "invalid_request", http.StatusBadRequest)
 	}
 	if info != nil && info.TaskRelayInfo != nil {
@@ -1729,7 +1760,7 @@ func buildNanoBanana3UpstreamBody(c *gin.Context, info *relaycommon.RelayInfo, m
 	if params.OutputFormat != "" {
 		payload["output_format"] = params.OutputFormat
 	}
-	if geminiImageNeedsPixelSize(info) {
+	if imageUsesGeminiPixelSize(info) {
 		if err := rewriteGeminiImagePixelSize(payload); err != nil {
 			return nil, err
 		}
@@ -2171,6 +2202,73 @@ func grokImagineImageUpstreamModel(name string) string {
 	}
 }
 
+func validateChannelDeclaredImageCapability(c *gin.Context, info *relaycommon.RelayInfo, cap kitdto.ImageModelCapability, req relaycommon.TaskSubmitReq) *dto.TaskError {
+	var raw map[string]any
+	if c != nil {
+		_ = common.UnmarshalBodyReusable(c, &raw)
+	}
+	op := kitdto.ImageOpTextToImage
+	refCount := len(referenceImageURLs(req))
+	if refCount == 0 && raw != nil {
+		refCount = len(referenceURLsFromBody(raw))
+	}
+	if info != nil && strings.EqualFold(strings.TrimSpace(info.OriginModelName), "volc-image-upscale") {
+		op = kitdto.ImageOpImageUpscale
+	} else {
+		for _, m := range mvpPassthroughMaps(raw) {
+			if enabled, ok := m["layer_decomposition"].(bool); ok && enabled {
+				op = kitdto.ImageOpLayerDecomposition
+				break
+			}
+			for _, key := range []string{"mode", "generation_type", "task"} {
+				val, _ := m[key].(string)
+				switch strings.ToLower(strings.TrimSpace(val)) {
+				case "upscale", "image_upscale":
+					op = kitdto.ImageOpImageUpscale
+				case "layer_decomposition", "image_layer_decomposition":
+					op = kitdto.ImageOpLayerDecomposition
+				}
+			}
+			if op != kitdto.ImageOpTextToImage {
+				break
+			}
+		}
+	}
+	if op == kitdto.ImageOpTextToImage && (isImageEditRequestPath(c) || refCount > 0) {
+		op = kitdto.ImageOpImageToImage
+	}
+	resolution := strings.ToLower(strings.TrimSpace(req.Resolution))
+	if resolution == "" && raw != nil {
+		if rawRes, ok := raw["resolution"].(string); ok {
+			resolution = strings.ToLower(strings.TrimSpace(rawRes))
+		}
+	}
+	version := ""
+	if info != nil && IsGPTImage26Model(info) {
+		version = modelcontracts.GPTImage26FixedVersion(info.OriginModelName)
+		if raw != nil {
+			if rawVer, ok := raw["version"].(string); ok && strings.TrimSpace(rawVer) != "" {
+				version = strings.ToLower(strings.TrimSpace(rawVer))
+			}
+		}
+	}
+	intent := &modelcontracts.ImageRouteIntent{
+		Model:          info.OriginModelName,
+		Operation:      op,
+		Version:        version,
+		Resolution:     resolution,
+		ReferenceCount: refCount,
+	}
+	if !modelcontracts.ImageCapabilityAllows(cap, intent) {
+		return service.TaskErrorWrapperLocal(
+			fmt.Errorf("selected channel does not accept %s for %s", op, info.OriginModelName),
+			string(dto.FilterImageCapability),
+			http.StatusBadRequest,
+		)
+	}
+	return nil
+}
+
 // validateGrokImageRequest validates and parses OpenAI-compatible /v1/images/generations request into task context.
 func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
 	if taskErr := rejectNonJSONImageRequest(c, info); taskErr != nil {
@@ -2195,6 +2293,11 @@ func validateGrokImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.
 	}
 	if taskErr := validateGeminiPixelSizeImageRequest(c, info); taskErr != nil {
 		return taskErr
+	}
+	if cap, hasCap := lookupChannelImageCapability(info); hasCap {
+		if taskErr := validateChannelDeclaredImageCapability(c, info, cap, req); taskErr != nil {
+			return taskErr
+		}
 	}
 	if IsNanoBanana3Model(info) {
 		return validateNanoBanana3ImageRequest(c, info, req)

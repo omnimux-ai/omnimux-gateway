@@ -1530,12 +1530,13 @@ func setupInfluencerCharacterDesignAPI(t *testing.T) *gin.Engine {
 	}
 
 	designChannel := model.Channel{
-		Id:     2,
-		Name:   "design-test-channel",
-		Type:   constant.ChannelTypeOpenAI,
-		Status: common.ChannelStatusEnabled,
-		Models: "nano-banana-3,gpt-image-2.6,seedream-5-5",
-		Group:  "default",
+		Id:            2,
+		Name:          "design-test-channel",
+		Type:          constant.ChannelTypeOpenAI,
+		Status:        common.ChannelStatusEnabled,
+		Models:        "nano-banana-3,gpt-image-2.6,seedream-5-5",
+		Group:         "default",
+		OtherSettings: `{"image_capabilities":{"nano-banana-3":{"operations":["text_to_image","image_to_image","image_upscale"],"edits_protocol":"image_urls_json","size_mode":"ratio"},"gpt-image-2.6":{"operations":["text_to_image","image_to_image"],"edits_protocol":"image_urls_json","size_mode":"ratio"},"seedream-5-5":{"operations":["text_to_image"],"edits_protocol":"none","size_mode":"tier_only"}}}`,
 	}
 	require.NoError(t, db.Create(&designChannel).Error)
 	for _, modelName := range []string{"nano-banana-3", "gpt-image-2.6", "seedream-5-5"} {
@@ -2005,12 +2006,13 @@ func TestInfluencerCLILiveNanoBananaModelsOptionsAndDispatch(t *testing.T) {
 	// nano-banana-2-lite + nano-banana-2-1 enabled; nano-banana-3/2/pro disabled.
 	require.NoError(t, model.DB.Where("model IN ?", []string{"nano-banana-3", "nano-banana-2", "nano-banana-pro"}).Delete(&model.Ability{}).Error)
 	liveChannel := model.Channel{
-		Id:     3,
-		Name:   "live-nano-banana-channel",
-		Type:   constant.ChannelTypeOpenAI,
-		Status: common.ChannelStatusEnabled,
-		Models: "nano-banana-2-lite,nano-banana-2-1",
-		Group:  "default",
+		Id:            3,
+		Name:          "live-nano-banana-channel",
+		Type:          constant.ChannelTypeOpenAI,
+		Status:        common.ChannelStatusEnabled,
+		Models:        "nano-banana-2-lite,nano-banana-2-1",
+		Group:         "default",
+		OtherSettings: `{"image_capabilities":{"nano-banana-2-lite":{"operations":["text_to_image","image_to_image"],"edits_protocol":"image_urls_json","size_mode":"ratio"},"nano-banana-2-1":{"operations":["text_to_image"],"edits_protocol":"none","size_mode":"ratio"}}}`,
 	}
 	require.NoError(t, model.DB.Create(&liveChannel).Error)
 	for _, modelName := range []string{"nano-banana-2-lite", "nano-banana-2-1"} {

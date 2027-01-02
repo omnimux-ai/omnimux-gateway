@@ -261,51 +261,52 @@ func TestAttemptExclusionPreservesRemainingSupplierOrder(t *testing.T) {
 }
 
 func TestImageCapabilityFilterMatchesGPTImage26MappingDirectives(t *testing.T) {
+	t.Setenv(ImageCapabilityEnforcementEnv, "compat")
 	hdMapping := `{"gpt-image-2.6-sunburst":"gpt-image-2.6-sunburst#res=2k,4k"}`
 	t2iOnlyMapping := `{"gpt-image-2.6-flare":"gpt-image-2.6-flare-new#res=1k&ver=flare&edits=none&size=ratio"}`
 	badMapping := `{"gpt-image-2.6-flare":"gpt-image-2.6-flare#bad=1"}`
-	hdChan := &Channel{Id: 1, Type: constant.ChannelTypeOpenAI, ModelMapping: &hdMapping}
-	t2iChan := &Channel{Id: 2, Type: constant.ChannelTypeOpenAI, ModelMapping: &t2iOnlyMapping}
-	badChan := &Channel{Id: 3, Type: constant.ChannelTypeOpenAI, ModelMapping: &badMapping}
+	hdChan := &Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, ModelMapping: &hdMapping}
+	t2iChan := &Channel{Id: 2, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, ModelMapping: &t2iOnlyMapping}
+	badChan := &Channel{Id: 3, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, ModelMapping: &badMapping}
 
 	ok, kind := ChannelSatisfiesFilters(hdChan, "gpt-image-2.6-sunburst", []dto.ChannelFilter{{
 		Kind:         dto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "sunburst", Resolution: "1k"},
+		ImageRequest: &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-sunburst", Operation: "text_to_image", Version: "sunburst", Resolution: "1k"},
 	}})
 	assert.False(t, ok)
 	assert.Equal(t, dto.FilterImageCapability, kind)
 
 	ok, _ = ChannelSatisfiesFilters(hdChan, "gpt-image-2.6-sunburst", []dto.ChannelFilter{{
 		Kind:         dto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "sunburst", Resolution: "2k", HasReferences: true},
+		ImageRequest: &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-sunburst", Operation: "image_to_image", Version: "sunburst", Resolution: "2k", ReferenceCount: 1},
 	}})
 	assert.True(t, ok)
 
 	ok, _ = ChannelSatisfiesFilters(t2iChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
 		Kind:         dto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k", HasReferences: false},
+		ImageRequest: &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-flare", Operation: "text_to_image", Version: "flare", Resolution: "1k"},
 	}})
 	assert.True(t, ok)
 
 	ok, kind = ChannelSatisfiesFilters(t2iChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
 		Kind:         dto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k", HasReferences: true},
+		ImageRequest: &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-flare", Operation: "image_to_image", Version: "flare", Resolution: "1k", ReferenceCount: 1},
 	}})
 	assert.False(t, ok)
 	assert.Equal(t, dto.FilterImageCapability, kind)
 
 	ok, kind = ChannelSatisfiesFilters(badChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
 		Kind:         dto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k"},
+		ImageRequest: &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-flare", Operation: "text_to_image", Version: "flare", Resolution: "1k"},
 	}})
 	assert.False(t, ok)
 	assert.Equal(t, dto.FilterImageCapability, kind)
 
 	nullMapping := "null"
-	nullChan := &Channel{Id: 4, Type: constant.ChannelTypeOpenAI, ModelMapping: &nullMapping}
+	nullChan := &Channel{Id: 4, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, ModelMapping: &nullMapping}
 	ok, kind = ChannelSatisfiesFilters(nullChan, "gpt-image-2.6-flare", []dto.ChannelFilter{{
 		Kind:         dto.FilterImageCapability,
-		ImageRequest: &modelcontracts.GPTImage26RouteIntent{Version: "flare", Resolution: "1k"},
+		ImageRequest: &modelcontracts.ImageRouteIntent{Model: "gpt-image-2.6-flare", Operation: "text_to_image", Version: "flare", Resolution: "1k"},
 	}})
 	assert.False(t, ok)
 	assert.Equal(t, dto.FilterImageCapability, kind)

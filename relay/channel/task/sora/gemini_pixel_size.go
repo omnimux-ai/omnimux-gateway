@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
@@ -85,11 +86,27 @@ func isGeminiPixelSize(value string) bool {
 	return true
 }
 
+func lookupChannelImageCapability(info *relaycommon.RelayInfo) (kitdto.ImageModelCapability, bool) {
+	if info == nil || info.ChannelMeta == nil {
+		return kitdto.ImageModelCapability{}, false
+	}
+	return info.ChannelOtherSettings.LookupImageCapability(info.OriginModelName)
+}
+
+// imageUsesGeminiPixelSize prefers the declarative channel capability and falls
+// back to the legacy host check only while a channel lacks image_capabilities.
+func imageUsesGeminiPixelSize(info *relaycommon.RelayInfo) bool {
+	if cap, ok := lookupChannelImageCapability(info); ok {
+		return cap.SizeMode == kitdto.ImageSizeModeGeminiPixel
+	}
+	return geminiImageNeedsPixelSize(info)
+}
+
 // validateGeminiPixelSizeImageRequest rejects size/aspect_ratio values the
 // pixel-size host cannot translate. It runs before pre-consumption so an
 // unsupported value is a readable local 400 instead of a build-stage 500.
 func validateGeminiPixelSizeImageRequest(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
-	if !geminiImageNeedsPixelSize(info) {
+	if !imageUsesGeminiPixelSize(info) {
 		return nil
 	}
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(info.GetUpstreamModelName())), "gemini-") {

@@ -509,7 +509,11 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	}
 	if IsGrokImagineImage(info) {
 		if IsGPTImage26Model(info) {
-			if gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName()) &&
+			usesOpenAIJSONEdits := gptImage26UsesOpenAIJSONEdits(info.GetUpstreamModelName())
+			if cap, hasCap := lookupChannelImageCapability(info); hasCap {
+				usesOpenAIJSONEdits = cap.EditsProtocol == kitdto.ImageEditsProtocolOpenAIJSONEdits
+			}
+			if usesOpenAIJSONEdits &&
 				(IsImageEditRequest(info) || (info.TaskRelayInfo != nil && info.HasReferenceImages)) {
 				return fmt.Sprintf("%s/v1/images/edits", strings.TrimRight(a.baseURL, "/")), nil
 			}
@@ -668,7 +672,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			} else if IsImageEditRequest(info) {
 				normalizeImageEditBody(bodyMap)
 			}
-			if geminiImageNeedsPixelSize(info) {
+			if imageUsesGeminiPixelSize(info) {
 				if err := rewriteGeminiImagePixelSize(bodyMap); err != nil {
 					return nil, err
 				}

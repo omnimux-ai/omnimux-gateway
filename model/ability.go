@@ -224,13 +224,19 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 
 	filtered := make([]Ability, 0, len(abilities))
 	videoMismatch := false
+	imageMismatch := false
 	for _, ability := range abilities {
 		channel := channelsByID[ability.ChannelId]
 		if ok, rejected := ChannelSatisfiesFilters(channel, modelName, filters); ok {
 			filtered = append(filtered, ability)
 		} else if rejected == dto.FilterVideoCapability {
 			videoMismatch = true
+		} else if rejected == dto.FilterImageCapability {
+			imageMismatch = true
 		}
+	}
+	if len(filtered) == 0 && imageMismatch {
+		return nil, ErrImageCapabilityMismatch
 	}
 	if len(filtered) == 0 && videoMismatch {
 		return nil, ErrVideoCapabilityMismatch

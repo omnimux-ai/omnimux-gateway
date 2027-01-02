@@ -407,6 +407,11 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	}
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
 	if err != nil {
+		if errors.Is(err, model.ErrImageCapabilityMismatch) {
+			return nil, types.NewErrorWithStatusCode(
+				errors.New(i18n.T(c, i18n.MsgDistributorImageCapabilityMismatch)),
+				types.ErrorCode(taskdto.FilterImageCapability), http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		}
 		if errors.Is(err, model.ErrVideoCapabilityMismatch) {
 			return nil, types.NewErrorWithStatusCode(
 				errors.New(i18n.T(c, i18n.MsgDistributorVideoCapabilityMismatch)),
@@ -1443,6 +1448,9 @@ func shouldExcludeTaskChannelOnRetry(c *gin.Context, channel *model.Channel, tas
 func taskChannelSelectionError(previous *taskdto.TaskError, channelErr *types.NewAPIError) *taskdto.TaskError {
 	if previous != nil {
 		return previous
+	}
+	if channelErr.GetErrorCode() == types.ErrorCode(taskdto.FilterImageCapability) {
+		return service.TaskErrorWrapperLocal(channelErr.Err, string(taskdto.FilterImageCapability), channelErr.StatusCode)
 	}
 	if channelErr.GetErrorCode() == types.ErrorCode(taskdto.FilterVideoCapability) {
 		return service.TaskErrorWrapperLocal(channelErr.Err, string(taskdto.FilterVideoCapability), channelErr.StatusCode)
