@@ -160,6 +160,23 @@ For commercial licensing, please contact support@quantumnous.com
 .omc .sheet .sheet-signout:hover {background:rgba(255,255,255,.05)}
 .omc .menu-btn {display:none;width:40px;height:40px;border-radius:999px;align-items:center;justify-content:center}
 .omc .sheet {display:none}
+/* fork: 窄桌面（1021-1160px）收紧顶栏留白并防换行，1021-1080px 收起品牌副徽标避免西语/印尼语裁切 */
+.omc .nav-links a,
+.omc .nav-links button {white-space:nowrap}
+.omc .nav-end {flex:none}
+@media (min-width:1021px) and (max-width:1160px) {
+.omc .nav-in {padding:0 8px 0 12px;gap:4px}
+.omc .brand {gap:8px;margin-right:8px}
+.omc .nav-links {gap:0}
+.omc .nav-links a,
+.omc .nav-links button {padding:0 8px;font-size:14px}
+.omc .nav-end {gap:4px}
+.omc .nav-end .cn-lang-trigger {min-width:32px;padding:0 8px}
+.omc .nav-end .btn-sm {padding:0 12px;gap:4px;font-size:14px}
+}
+@media (min-width:1021px) and (max-width:1080px) {
+.omc .brand small {display:none}
+}
 @media (max-width:1020px) {
 .omc .nav-links,
 .omc .nav-end .login {display:none}

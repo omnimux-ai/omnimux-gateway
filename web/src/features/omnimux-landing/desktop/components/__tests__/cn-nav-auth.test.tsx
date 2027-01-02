@@ -275,4 +275,39 @@ describe('desktop CN nav auth state', () => {
       '.omc .sheet > *,\n.omc .sheet-group > * {flex-shrink:0}'
     )
   })
+
+  it('compacts narrow-desktop header spacing and hides brand badge before the mobile breakpoint', () => {
+    const css = readFileSync(
+      resolve('src/features/omnimux-landing/desktop/desktop-cn.css'),
+      'utf8'
+    )
+    const mobileStart = css.indexOf('@media (max-width:1020px)')
+    const narrowStart = css.indexOf(
+      '@media (min-width:1021px) and (max-width:1160px)'
+    )
+    const tightStart = css.indexOf(
+      '@media (min-width:1021px) and (max-width:1080px)'
+    )
+    expect(mobileStart).toBeGreaterThan(-1)
+    expect(narrowStart).toBeGreaterThan(-1)
+    expect(tightStart).toBeGreaterThan(narrowStart)
+    expect(tightStart).toBeLessThan(mobileStart)
+
+    const beforeMobile = css.slice(0, mobileStart)
+    expect(beforeMobile).toContain(
+      '.omc .nav-links a,\n.omc .nav-links button {white-space:nowrap}'
+    )
+    expect(beforeMobile).toContain('.omc .nav-end {flex:none}')
+
+    const narrowBlock = css.slice(narrowStart, tightStart)
+    expect(narrowBlock).toContain(
+      '.omc .nav-links a,\n.omc .nav-links button {padding:0 8px;font-size:14px}'
+    )
+    expect(narrowBlock).toContain(
+      '.omc .nav-end .btn-sm {padding:0 12px;gap:4px;font-size:14px}'
+    )
+
+    const tightBlock = css.slice(tightStart, mobileStart)
+    expect(tightBlock).toContain('.omc .brand small {display:none}')
+  })
 })
