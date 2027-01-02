@@ -1,10 +1,13 @@
 package controller
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -263,6 +266,103 @@ func TestMiniMaxVoiceManagementIsolationAndAudioOwnership(t *testing.T) {
 		allowed, err := model.CheckVoiceCloneAccess(101, "omnimux_mm_vc_keepalive")
 		require.NoError(t, err)
 		assert.True(t, allowed, "non-2xx delete response without base_resp must not soft-delete voice")
+	})
+
+	t.Run("GetAsyncSpeechContent streams full known-length and chunked bodies", func(t *testing.T) {
+		const chunkSize = 64 * 1024
+		const chunkCount = 4
+		fullPayload := bytes.Repeat([]byte("minimax-audio-01"), (chunkSize*chunkCount)/16)
+		require.Len(t, fullPayload, chunkSize*chunkCount)
+
+		contentUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/v1/files/retrieve_content", r.URL.Path)
+			assert.Equal(t, "Bearer upstream-key", r.Header.Get("Authorization"))
+			flusher, ok := w.(http.Flusher)
+			require.True(t, ok)
+
+			switch r.URL.Query().Get("file_id") {
+			case "999002":
+				w.Header().Set("Content-Type", "audio/mpeg")
+				w.Header().Set("Content-Disposition", `attachment; filename="speech.mp3"`)
+				w.Header().Set("Content-Length", strconv.Itoa(len(fullPayload)))
+				w.WriteHeader(http.StatusOK)
+				for i := range chunkCount {
+					_, err := w.Write(fullPayload[i*chunkSize : (i+1)*chunkSize])
+					require.NoError(t, err)
+					flusher.Flush()
+				}
+			case "999003":
+				w.Header().Set("Content-Type", "audio/wav")
+				w.WriteHeader(http.StatusOK)
+				for i := range chunkCount {
+					_, err := w.Write(fullPayload[i*chunkSize : (i+1)*chunkSize])
+					require.NoError(t, err)
+					flusher.Flush()
+				}
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer contentUpstream.Close()
+
+		contentCh := &model.Channel{
+			Id:      910,
+			Type:    constant.ChannelTypeMiniMax,
+			Name:    "minimax-content-test",
+			Key:     "upstream-key",
+			Status:  common.ChannelStatusEnabled,
+			Models:  "minimax-speech-2.8-hd",
+			Group:   "default",
+			BaseURL: &contentUpstream.URL,
+		}
+		require.NoError(t, db.Create(contentCh).Error)
+		model.InitChannelCache()
+
+		require.NoError(t, db.Create(&model.Task{
+			TaskID:    "async_known_len",
+			UserId:    101,
+			ChannelId: contentCh.Id,
+			Platform:  constant.TaskPlatformMiniMaxSpeech,
+			Action:    constant.TaskActionAsyncTTS,
+			Status:    model.TaskStatusSuccess,
+			Data:      json.RawMessage(`{"file_id":999002}`),
+		}).Error)
+		require.NoError(t, db.Create(&model.Task{
+			TaskID:    "async_chunked",
+			UserId:    101,
+			ChannelId: contentCh.Id,
+			Platform:  constant.TaskPlatformMiniMaxSpeech,
+			Action:    constant.TaskActionAsyncTTS,
+			Status:    model.TaskStatusSuccess,
+			Data:      json.RawMessage(`{"file_id":999003}`),
+		}).Error)
+
+		recKnown := httptest.NewRecorder()
+		cKnown, _ := gin.CreateTestContext(recKnown)
+		cKnown.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/speech/async/async_known_len/content", nil)
+		cKnown.Params = gin.Params{{Key: "task_id", Value: "async_known_len"}}
+		cKnown.Set("id", 101)
+		GetAsyncSpeechContent(cKnown)
+		require.Equal(t, http.StatusOK, recKnown.Code)
+		assert.Equal(t, "audio/mpeg", recKnown.Header().Get("Content-Type"))
+		assert.Equal(t, `attachment; filename="speech.mp3"`, recKnown.Header().Get("Content-Disposition"))
+		assert.Equal(t, strconv.Itoa(len(fullPayload)), recKnown.Header().Get("Content-Length"))
+		assert.Equal(t, "nosniff", recKnown.Header().Get("X-Content-Type-Options"))
+		assert.Equal(t, "private, no-store", recKnown.Header().Get("Cache-Control"))
+		assert.Equal(t, fullPayload, recKnown.Body.Bytes())
+
+		recChunked := httptest.NewRecorder()
+		cChunked, _ := gin.CreateTestContext(recChunked)
+		cChunked.Request = httptest.NewRequest(http.MethodGet, "/v1/audio/speech/async/async_chunked/content", nil)
+		cChunked.Params = gin.Params{{Key: "task_id", Value: "async_chunked"}}
+		cChunked.Set("id", 101)
+		GetAsyncSpeechContent(cChunked)
+		require.Equal(t, http.StatusOK, recChunked.Code)
+		assert.Equal(t, "audio/wav", recChunked.Header().Get("Content-Type"))
+		assert.Empty(t, recChunked.Header().Get("Content-Length"))
+		assert.Equal(t, "nosniff", recChunked.Header().Get("X-Content-Type-Options"))
+		assert.Equal(t, "private, no-store", recChunked.Header().Get("Cache-Control"))
+		assert.Equal(t, fullPayload, recChunked.Body.Bytes())
 	})
 }
 
@@ -739,5 +839,37 @@ func TestMiniMaxSpeechWebSocketSyncAndBidi(t *testing.T) {
 			strictMu.Unlock()
 			return ru.Quota == 50 && calls == 1
 		}, 2*time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("idle client times out waiting for task_start with 2201 and closes promptly", func(t *testing.T) {
+		idleEngine := gin.New()
+		idleEngine.GET("/v1/audio/speech/ws", func(c *gin.Context) {
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 150*time.Millisecond)
+			defer cancel()
+			c.Request = c.Request.WithContext(ctx)
+			MiniMaxSpeechWebSocket(c)
+		})
+		idleGW := httptest.NewServer(idleEngine)
+		defer idleGW.Close()
+
+		conn, _, dialErr := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(idleGW.URL, "http")+"/v1/audio/speech/ws", nil)
+		require.NoError(t, dialErr)
+		defer conn.Close()
+
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+		var connected map[string]any
+		require.NoError(t, conn.ReadJSON(&connected))
+		assert.Equal(t, "connected_success", connected["event"])
+
+		// Pings must not extend the initial task_start deadline.
+		require.NoError(t, conn.WriteControl(websocket.PingMessage, []byte("keepalive"), time.Now().Add(time.Second)))
+
+		var failed map[string]any
+		require.NoError(t, conn.ReadJSON(&failed))
+		assert.Equal(t, "task_failed", failed["event"])
+		assert.Equal(t, float64(2201), failed["base_resp"].(map[string]any)["status_code"])
+
+		_, _, closeErr := conn.ReadMessage()
+		require.Error(t, closeErr, "connection should close promptly after task_start timeout")
 	})
 }

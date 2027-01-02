@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 const (
 	miniMaxWSMaxIdleDuration = 150 * time.Second
 	miniMaxWSWriteTimeout    = 30 * time.Second
+	miniMaxWSStartTimeout    = 30 * time.Second
 )
 
 type miniMaxWSBaseResp struct {
@@ -124,6 +126,14 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 	// Send initial connected_success per MiniMax protocol contract.
 	sendClientEvent("connected_success", 0, "success")
 
+	// Bound the wait for the mandatory task_start frame so idle unstarted
+	// sockets cannot stay open indefinitely (Ping frames do not extend it).
+	startDeadline := time.Now().Add(miniMaxWSStartTimeout)
+	if ctxDeadline, ok := c.Request.Context().Deadline(); ok && ctxDeadline.Before(startDeadline) {
+		startDeadline = ctxDeadline
+	}
+	_ = client.SetReadDeadline(startDeadline)
+
 	// Wait for the mandatory task_start event before allocating a channel.
 	var (
 		startRaw []byte
@@ -132,6 +142,10 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 	for {
 		msgType, raw, err := client.ReadMessage()
 		if err != nil {
+			var netErr net.Error
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				sendClientEvent("task_failed", 2201, "timed out waiting for task_start")
+			}
 			return nil
 		}
 		if msgType != websocket.TextMessage {
@@ -149,6 +163,7 @@ func MiniMaxSpeechWebSocketHelper(c *gin.Context, client *websocket.Conn, upstre
 		startRaw = raw
 		break
 	}
+	_ = client.SetReadDeadline(time.Time{})
 
 	modelName := strings.TrimSpace(startEnv.Model)
 	if modelName == "" {

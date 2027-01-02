@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	taskdto "github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
@@ -23,8 +25,6 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
-
-const maxAsyncSpeechContentBytes = 128 << 20
 
 // GetAsyncSpeechTask returns the status and artifact URL of a caller-owned
 // MiniMax async long-text TTS job.
@@ -133,8 +133,14 @@ func GetAsyncSpeechContent(c *gin.Context) {
 		videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to initialize HTTP client")
 		return
 	}
-	resp, err := client.Do(req)
+	streamClient := *client
+	streamClient.Timeout = 0
+	resp, err := doTaskMediaRequest(&streamClient, req, taskMediaResponseHeaderTimeout)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			videoProxyError(c, http.StatusGatewayTimeout, "upstream_error", "Timed out fetching async speech content")
+			return
+		}
 		videoProxyError(c, http.StatusBadGateway, "upstream_error", "Failed to fetch async speech content")
 		return
 	}
@@ -150,8 +156,17 @@ func GetAsyncSpeechContent(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Content-Type", ct)
+	if resp.ContentLength >= 0 {
+		c.Header("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	}
+	if cd := strings.TrimSpace(resp.Header.Get("Content-Disposition")); cd != "" {
+		c.Header("Content-Disposition", cd)
+	}
 	c.Status(http.StatusOK)
-	_, _ = io.Copy(c.Writer, io.LimitReader(resp.Body, maxAsyncSpeechContentBytes))
+	c.Writer.WriteHeaderNow()
+	if _, copyErr := io.Copy(c.Writer, resp.Body); copyErr != nil {
+		logger.LogError(c.Request.Context(), common.LogText("failed to stream async speech content: %v", copyErr))
+	}
 }
 
 type ownedVoiceEntry struct {
