@@ -9,6 +9,7 @@ function flags(scope) {
     cli: scope.cli,
     cli_installer: scope.cli_installer,
     model_contract: scope.model_contract,
+    python_services: scope.python_services,
   }
 }
 
@@ -18,6 +19,7 @@ const ALL_TRUE = {
   cli: true,
   cli_installer: true,
   model_contract: true,
+  python_services: true,
 }
 
 const ALL_FALSE = {
@@ -26,6 +28,7 @@ const ALL_FALSE = {
   cli: false,
   cli_installer: false,
   model_contract: false,
+  python_services: false,
 }
 
 test('classifies pure frontend and pure backend diffs narrowly', () => {
@@ -54,6 +57,18 @@ test('classifies pure frontend and pure backend diffs narrowly', () => {
     backend: true,
   })
   assert.deepEqual(flags(classifyChangedFiles(['tokenkit/count.go'])), {
+    ...ALL_FALSE,
+    backend: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['services/motion-depth/depth_service.py'])), {
+    ...ALL_FALSE,
+    python_services: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['services/motion-face-lock/face_lock_service.py'])), {
+    ...ALL_FALSE,
+    python_services: true,
+  })
+  assert.deepEqual(flags(classifyChangedFiles(['services/inspiration/main.go'])), {
     ...ALL_FALSE,
     backend: true,
   })
@@ -143,7 +158,7 @@ test('classifies CLI and installer parity files accurately', () => {
   })
 })
 
-test('skips all five optional scopes on docs-only changes and unions mixed diffs', () => {
+test('skips all six optional scopes on docs-only changes and unions mixed diffs', () => {
   assert.deepEqual(flags(classifyChangedFiles(['AGENTS.md', 'docs/brand/README.md'])), ALL_FALSE)
   assert.deepEqual(flags(classifyChangedFiles(['web/src/a.tsx', 'cli/src/b.js'])), {
     ...ALL_FALSE,
