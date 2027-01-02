@@ -67,6 +67,7 @@ const (
 	ChannelTypeTypeSafe       = 67 // deprecated/reserved (migrated to Task Plugin "typesafe"; keep slot 67 so 68-69 do not shift)
 	ChannelTypeVLLM           = 68 // upstream 62, remapped: fork 61-67 are production-bound
 	ChannelTypeSGLang         = 69 // upstream 63, remapped: fork 61-67 are production-bound
+	ChannelTypeMonid          = 70 // Monid unified web-reader and social/e-commerce data gateway
 	ChannelTypeDummy               // this one is only for count, do not add any channel after this
 
 )
@@ -144,6 +145,7 @@ var ChannelBaseURLs = []string{
 	"",                                          //67 deprecated/reserved (TypeSafe migrated to Task Plugin)
 	"",                                          //68 vLLM
 	"",                                          //69 SGLang
+	"https://api.monid.ai",                      //70 Monid
 }
 
 func GetChannelBaseURL(channelType int) string {
@@ -220,6 +222,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeTypeSafe:       "TypeSafe",
 	ChannelTypeVLLM:           "vLLM",
 	ChannelTypeSGLang:         "SGLang",
+	ChannelTypeMonid:          "Monid",
 }
 
 func GetChannelTypeName(channelType int) string {

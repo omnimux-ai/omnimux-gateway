@@ -1,0 +1,56 @@
+{
+  "model_id": "pinterest-pin",
+  "display_name": "Pinterest Pin Detail",
+  "family": "data",
+  "vendor": "Pinterest",
+  "vendor_model_id": "pinterest-pin",
+  "capability": "读取 Pinterest 单个图钉详情",
+  "operations": [
+    "read_pin"
+  ],
+  "endpoints": [
+    {
+      "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    }
+  ],
+  "auth": "bearer",
+  "rate_limit": null,
+  "pagination": null,
+  "response_fields": [],
+  "status": "partial",
+  "checked_at": "2027-01-02",
+  "sources": [
+    {
+      "claim": "对外入口为 POST /v1/chat/completions",
+      "url": "repo:router/relay-router.go",
+      "quote": "\t\thttpRouter.POST(\"/chat/completions\", func(c *gin.Context) {\n\t\t\tcontroller.Relay(c, types.RelayFormatOpenAI)\n\t\t})",
+      "retrieved_at": "2027-01-02"
+    },
+    {
+      "claim": "Monid 适配器白名单登记模型 pinterest-pin",
+      "url": "repo:relay/channel/monid/routes.go",
+      "quote": "ModelPinterestPin      = \"pinterest-pin\"",
+      "retrieved_at": "2027-01-02"
+    }
+  ],
+  "unknowns": [
+    "响应字段随上游数据源返回并经统一 { code, data } 信封透传，具体字段未固化进静态 schema。",
+    "速率限制与分页上限按上游实时状态约束。"
+  ],
+  "notes": "读取 Pinterest 单个图钉详情。网关层执行白名单路由、参数清洗与单次费用上限校验，仅在上游返回成功且非空时按次结算。",
+  "billing": {
+    "unit": "per_request",
+    "unit_label": {
+      "zh": "每次",
+      "en": "per request"
+    },
+    "pricing_basis": "request_count",
+    "unit_price_usd": 0.002,
+    "notes": {
+      "zh": "按请求次数计费，与返回用量无关",
+      "en": "Charged per request, independent of usage"
+    }
+  }
+}

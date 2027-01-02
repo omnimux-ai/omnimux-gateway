@@ -52,7 +52,15 @@
     "x-posts",
     "x-search",
     "x-tweet",
-    "x-user"
+    "x-user",
+    "web-reader-",
+    "facebook-",
+    "reddit-",
+    "threads-",
+    "pinterest-",
+    "amazon-",
+    "shopify-",
+    "wechat-oa-"
   ],
   "models": [
     {

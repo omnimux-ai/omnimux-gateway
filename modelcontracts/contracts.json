@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "version": "bb95710c67c20a8d",
+  "version": "f55b0f8b5b240211",
   "defaults": {
     "chat": "gemini-4-hydrogen",
     "speech_to_text": "whisper-1",
@@ -14,6 +14,10 @@
       "id": "alibaba",
       "name": "Alibaba"
     },
+    "amazon": {
+      "id": "amazon",
+      "name": "Amazon"
+    },
     "anthropic": {
       "id": "anthropic",
       "name": "Anthropic"
@@ -25,6 +29,10 @@
     "deepseek": {
       "id": "deepseek",
       "name": "DeepSeek"
+    },
+    "facebook": {
+      "id": "facebook",
+      "name": "Facebook"
     },
     "google": {
       "id": "google",
@@ -66,18 +74,38 @@
       "id": "muse",
       "name": "Muse"
     },
+    "omnimux": {
+      "id": "omnimux",
+      "name": "OmniMux"
+    },
     "openai": {
       "id": "openai",
       "name": "OpenAI"
+    },
+    "pinterest": {
+      "id": "pinterest",
+      "name": "Pinterest"
+    },
+    "reddit": {
+      "id": "reddit",
+      "name": "Reddit"
     },
     "sand-ai": {
       "id": "sand-ai",
       "name": "Sand AI",
       "icon_path": "M19.208 19.288C19.208 20.237 19.208 20.712 19.023 21.075C18.861 21.393 18.601 21.653 18.282 21.815C17.919 22 17.444 22 16.495 22H7.505C7.446 22 7.389 22 7.333 22C6.497 21.999 6.058 21.988 5.718 21.815C5.399 21.653 5.139 21.393 4.977 21.075C4.792 20.712 4.792 20.237 4.792 19.288V17.977C4.792 16.528 4.792 15.804 5.124 15.197C5.385 14.718 6.018 14.245 6.872 13.683C7.222 13.453 7.397 13.337 7.598 13.336C7.8 13.335 7.979 13.45 8.338 13.68L9.23 14.254C9.63 14.511 9.83 14.639 9.83 14.824C9.83 15.009 9.63 15.138 9.23 15.395L6.717 17.009C6.363 17.237 6.149 17.629 6.149 18.05C6.149 18.734 6.703 19.288 7.387 19.288H16.613C17.297 19.288 17.851 18.734 17.851 18.05C17.851 17.629 17.637 17.237 17.283 17.009L7.284 10.586C6.065 9.803 5.455 9.411 5.124 8.803C4.792 8.196 4.792 7.472 4.792 6.023V4.712C4.792 3.763 4.792 3.288 4.977 2.925C5.139 2.607 5.399 2.347 5.718 2.185C6.081 2 6.556 2 7.505 2L16.495 2C17.444 2 17.919 2 18.282 2.185C18.601 2.347 18.861 2.607 19.023 2.925C19.208 3.288 19.208 3.763 19.208 4.712V6.023C19.208 7.472 19.208 8.196 18.877 8.803C18.615 9.282 17.982 9.755 17.128 10.317C16.778 10.548 16.603 10.663 16.402 10.664C16.2 10.665 16.021 10.55 15.662 10.32L14.77 9.746C14.37 9.489 14.17 9.361 14.17 9.176C14.17 8.991 14.37 8.862 14.77 8.606L17.282 6.991C17.637 6.764 17.851 6.371 17.851 5.95C17.851 5.266 17.297 4.712 16.613 4.712L7.387 4.712C6.703 4.712 6.149 5.266 6.149 5.95C6.149 6.371 6.363 6.764 6.717 6.991L16.716 13.414C17.935 14.198 18.545 14.589 18.877 15.197C19.208 15.804 19.208 16.528 19.208 17.977V19.288Z"
     },
+    "shopify": {
+      "id": "shopify",
+      "name": "Shopify"
+    },
     "suno": {
       "id": "suno",
       "name": "Suno"
+    },
+    "threads": {
+      "id": "threads",
+      "name": "Threads"
     },
     "tiktok": {
       "id": "tiktok",
@@ -86,6 +114,10 @@
     "typesafe-ai": {
       "id": "typesafe-ai",
       "name": "TypeSafe AI"
+    },
+    "wechat": {
+      "id": "wechat",
+      "name": "WeChat"
     },
     "x": {
       "id": "x",
@@ -101,6 +133,110 @@
     }
   },
   "models": {
+    "amazon-product": {
+      "model_id": "amazon-product",
+      "display_name": "Amazon Product Detail",
+      "schemaVersion": "2.0",
+      "contractVersion": "3ae3d8f9937194f0",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "amazon",
+      "brand_name": "Amazon",
+      "status": "partial",
+      "operation_ids": [
+        "read_product"
+      ],
+      "operations": [
+        {
+          "id": "read_product",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.001,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
+    "amazon-search": {
+      "model_id": "amazon-search",
+      "display_name": "Amazon Search",
+      "schemaVersion": "2.0",
+      "contractVersion": "a02e66d7cf9ed2b2",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "amazon",
+      "brand_name": "Amazon",
+      "status": "partial",
+      "operation_ids": [
+        "search_products"
+      ],
+      "operations": [
+        {
+          "id": "search_products",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.001,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
     "bigasr-auc": {
       "model_id": "bigasr-auc",
       "display_name": "BigASR AUC",
@@ -1406,6 +1542,110 @@
         "notes": {
           "en": "Charged by reported token usage; price is USD per 1M tokens",
           "zh": "按上游返回的词元用量计费，单价为每百万词元美元价"
+        }
+      }
+    },
+    "facebook-page-posts": {
+      "model_id": "facebook-page-posts",
+      "display_name": "Facebook Page Posts",
+      "schemaVersion": "2.0",
+      "contractVersion": "629020b8a6b7de36",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "facebook",
+      "brand_name": "Facebook",
+      "status": "partial",
+      "operation_ids": [
+        "read_page_posts"
+      ],
+      "operations": [
+        {
+          "id": "read_page_posts",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.001,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
+    "facebook-reel": {
+      "model_id": "facebook-reel",
+      "display_name": "Facebook Reel",
+      "schemaVersion": "2.0",
+      "contractVersion": "1639bc6f7f4535a9",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "facebook",
+      "brand_name": "Facebook",
+      "status": "partial",
+      "operation_ids": [
+        "read_video"
+      ],
+      "operations": [
+        {
+          "id": "read_video",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.001,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
         }
       }
     },
@@ -8460,14 +8700,14 @@
     },
     "jina-reader-v1": {
       "model_id": "jina-reader-v1",
-      "display_name": "Jina Reader V1",
+      "display_name": "Web Reader (Legacy Alias)",
       "schemaVersion": "2.0",
-      "contractVersion": "ea3e578726862e9e",
+      "contractVersion": "a853ab2b2939ee10",
       "execution_status": "live",
       "family": "data",
       "brand_id": "jina",
       "brand_name": "Jina",
-      "status": "documented",
+      "status": "partial",
       "operation_ids": [
         "read_webpage"
       ],
@@ -8493,55 +8733,7 @@
               "default": "markdown",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "网关 Jina Reader 适配器依据 return_format 选择 text/markdown 或 application/json"
-              }
-            },
-            {
-              "name": "retain_images",
-              "type": "string",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-Retain-Images 请求头（如 none 移除图片）"
-              }
-            },
-            {
-              "name": "with_links_summary",
-              "type": "boolean",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-With-Links-Summary 请求头"
-              }
-            },
-            {
-              "name": "with_images_summary",
-              "type": "boolean",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-With-Images-Summary 请求头"
-              }
-            },
-            {
-              "name": "with_generated_alt",
-              "type": "boolean",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-With-Generated-Alt 请求头"
-              }
-            },
-            {
-              "name": "no_cache",
-              "type": "boolean",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-No-Cache 请求头"
-              }
-            },
-            {
-              "name": "respond_with",
-              "type": "string",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-Respond-With 请求头（如 readerlm-v2）"
+                "note": "网关支持 markdown（默认）或 json 输出"
               }
             },
             {
@@ -8549,7 +8741,7 @@
               "type": "string",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "透传为 X-Remove-Selector 请求头"
+                "note": "可选剔除元素选择器"
               }
             },
             {
@@ -8557,23 +8749,15 @@
               "type": "string",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "透传为 X-Target-Selector 请求头"
+                "note": "可选目标元素选择器"
               }
             },
             {
-              "name": "wait_for_selector",
-              "type": "string",
+              "name": "no_cache",
+              "type": "boolean",
               "limitSource": {
                 "kind": "official_docs",
-                "note": "透传为 X-Wait-For-Selector 请求头"
-              }
-            },
-            {
-              "name": "timeout",
-              "type": "string",
-              "limitSource": {
-                "kind": "official_docs",
-                "note": "透传为 X-Timeout 请求头（秒）"
+                "note": "可选禁用上游缓存"
               }
             }
           ],
@@ -8592,16 +8776,16 @@
       "auth": "bearer",
       "pagination": "none",
       "billing": {
-        "unit": "per_token",
+        "unit": "per_request",
         "unit_label": {
-          "en": "per 1M tokens",
-          "zh": "每百万词元"
+          "en": "per request",
+          "zh": "每次"
         },
-        "unit_price_usd": 0.1,
-        "pricing_basis": "reported_tokens",
+        "unit_price_usd": 0.002,
+        "pricing_basis": "request_count",
         "notes": {
-          "en": "Charged by reported reader token usage (USD 0.10 per 1M tokens; final charges include group and membership multipliers; use the platform quote before submission).",
-          "zh": "按上游返回的读取词元用量计费（每百万词元 0.10 美元，实际费用受分组与会员倍率影响，以平台提交前报价为准）。"
+          "en": "Charged per request, independent of page length (final charges include group and membership multipliers; use the platform quote before submission).",
+          "zh": "按请求次数计费，与返回网页字数无关（实际费用受分组与会员倍率影响，以平台提交前报价为准）。"
         }
       }
     },
@@ -14356,6 +14540,110 @@
         }
       }
     },
+    "pinterest-pin": {
+      "model_id": "pinterest-pin",
+      "display_name": "Pinterest Pin Detail",
+      "schemaVersion": "2.0",
+      "contractVersion": "e02bc861d7991ba4",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "pinterest",
+      "brand_name": "Pinterest",
+      "status": "partial",
+      "operation_ids": [
+        "read_pin"
+      ],
+      "operations": [
+        {
+          "id": "read_pin",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
+    "pinterest-search": {
+      "model_id": "pinterest-search",
+      "display_name": "Pinterest Search",
+      "schemaVersion": "2.0",
+      "contractVersion": "00b16624a01544ca",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "pinterest",
+      "brand_name": "Pinterest",
+      "status": "partial",
+      "operation_ids": [
+        "search_pins"
+      ],
+      "operations": [
+        {
+          "id": "search_pins",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.0015,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
     "qwen-audio-3.0-asr-flash": {
       "model_id": "qwen-audio-3.0-asr-flash",
       "display_name": "Qwen Audio 3.0 ASR Flash",
@@ -14661,6 +14949,110 @@
           "gif"
         ],
         "max_bytes_each": 10485760
+      }
+    },
+    "reddit-post": {
+      "model_id": "reddit-post",
+      "display_name": "Reddit Post Detail",
+      "schemaVersion": "2.0",
+      "contractVersion": "c153c96845d48337",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "reddit",
+      "brand_name": "Reddit",
+      "status": "partial",
+      "operation_ids": [
+        "read_post"
+      ],
+      "operations": [
+        {
+          "id": "read_post",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.0015,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
+    "reddit-search": {
+      "model_id": "reddit-search",
+      "display_name": "Reddit Search",
+      "schemaVersion": "2.0",
+      "contractVersion": "5468ec5de7135564",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "reddit",
+      "brand_name": "Reddit",
+      "status": "partial",
+      "operation_ids": [
+        "search_posts"
+      ],
+      "operations": [
+        {
+          "id": "search_posts",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.001,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
       }
     },
     "seed-evolving": {
@@ -19193,6 +19585,58 @@
         }
       }
     },
+    "shopify-products": {
+      "model_id": "shopify-products",
+      "display_name": "Shopify Store Products",
+      "schemaVersion": "2.0",
+      "contractVersion": "fa7c1256e2a5a00d",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "shopify",
+      "brand_name": "Shopify",
+      "status": "partial",
+      "operation_ids": [
+        "list_products"
+      ],
+      "operations": [
+        {
+          "id": "list_products",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.0015,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
+    },
     "suno": {
       "model_id": "suno",
       "display_name": "Suno",
@@ -19335,6 +19779,58 @@
         "notes": {
           "en": "Charged per sound effect generation task at USD 0.010667 per generation",
           "zh": "按音效生成任务次数计费，单次生成 0.010667 美元"
+        }
+      }
+    },
+    "threads-profile": {
+      "model_id": "threads-profile",
+      "display_name": "Threads Profile",
+      "schemaVersion": "2.0",
+      "contractVersion": "9891efa3d34b1cb3",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "threads",
+      "brand_name": "Threads",
+      "status": "partial",
+      "operation_ids": [
+        "read_profile"
+      ],
+      "operations": [
+        {
+          "id": "read_profile",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
         }
       }
     },
@@ -22335,6 +22831,149 @@
         "max_bytes_each": 15728640
       },
       "prompt_max_chars": 20000
+    },
+    "web-reader-v1": {
+      "model_id": "web-reader-v1",
+      "display_name": "Web Reader V1",
+      "schemaVersion": "2.0",
+      "contractVersion": "6213e9c1bb98e770",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "omnimux",
+      "brand_name": "OmniMux",
+      "status": "documented",
+      "operation_ids": [
+        "read_webpage"
+      ],
+      "operations": [
+        {
+          "id": "read_webpage",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [
+            {
+              "name": "return_format",
+              "type": "enum",
+              "enum": [
+                "markdown",
+                "json"
+              ],
+              "default": "markdown",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "网关支持 markdown（默认）或 json 输出"
+              }
+            },
+            {
+              "name": "remove_selector",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "可选剔除元素选择器"
+              }
+            },
+            {
+              "name": "target_selector",
+              "type": "string",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "可选目标元素选择器"
+              }
+            },
+            {
+              "name": "no_cache",
+              "type": "boolean",
+              "limitSource": {
+                "kind": "official_docs",
+                "note": "可选禁用上游缓存"
+              }
+            }
+          ],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "网页读取（URL 转 Markdown / JSON）",
+          "method": "POST",
+          "path": "/v1/reader"
+        }
+      ],
+      "auth": "bearer",
+      "pagination": "none",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.002,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of page length (final charges include group and membership multipliers; use the platform quote before submission).",
+          "zh": "按请求次数计费，与返回网页字数无关（实际费用受分组与会员倍率影响，以平台提交前报价为准）。"
+        }
+      }
+    },
+    "wechat-oa-search": {
+      "model_id": "wechat-oa-search",
+      "display_name": "WeChat OA Article Search",
+      "schemaVersion": "2.0",
+      "contractVersion": "5d529d854734d8c4",
+      "execution_status": "live",
+      "family": "data",
+      "brand_id": "wechat",
+      "brand_name": "WeChat",
+      "status": "partial",
+      "operation_ids": [
+        "search_articles"
+      ],
+      "operations": [
+        {
+          "id": "search_articles",
+          "executable": true,
+          "inputs": [
+            {
+              "slot": "prompt",
+              "type": "text",
+              "required": true
+            }
+          ],
+          "parameters": [],
+          "output": {
+            "type": "text"
+          }
+        }
+      ],
+      "endpoints": [
+        {
+          "name": "客户入口（OmniMux 公开接口，OpenAI 兼容）",
+          "method": "POST",
+          "path": "/v1/chat/completions"
+        }
+      ],
+      "auth": "bearer",
+      "billing": {
+        "unit": "per_request",
+        "unit_label": {
+          "en": "per request",
+          "zh": "每次"
+        },
+        "unit_price_usd": 0.015,
+        "pricing_basis": "request_count",
+        "notes": {
+          "en": "Charged per request, independent of usage",
+          "zh": "按请求次数计费，与返回用量无关"
+        }
+      }
     },
     "whisper-1": {
       "model_id": "whisper-1",
