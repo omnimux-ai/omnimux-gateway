@@ -877,6 +877,10 @@ func TestDeviceLoginRecentInteractiveSessionApproval(t *testing.T) {
 				}).Error)
 			},
 		},
+		{
+			name:        "sms",
+			loginMethod: "sms",
+		},
 	}
 
 	for _, tc := range cases {
@@ -1045,6 +1049,46 @@ func TestDeviceLoginRecentSessionBypassRejected(t *testing.T) {
 					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).Update("login_method", "wechat").Error)
 					_, code := deviceLoginTestCodes(t)
 					return identity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "stale sms session",
+				setup: func(t *testing.T, u *model.User, _ service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					bundle, err := service.CreateLoginSession(u.Id, "sms", "127.0.0.1", "cli-recent-sms-stale")
+					require.NoError(t, err)
+					smsIdentity, err := service.ParseAccessToken(bundle.AccessToken)
+					require.NoError(t, err)
+					stale := time.Now().Unix() - int64(service.CliDeviceRecentLoginWindow/time.Second) - 1
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", smsIdentity.SessionID).Update("created_at", stale).Error)
+					_, code := deviceLoginTestCodes(t)
+					return smsIdentity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "mutated auth version sms session",
+				setup: func(t *testing.T, u *model.User, _ service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					bundle, err := service.CreateLoginSession(u.Id, "sms", "127.0.0.1", "cli-recent-sms-rotated")
+					require.NoError(t, err)
+					smsIdentity, err := service.ParseAccessToken(bundle.AccessToken)
+					require.NoError(t, err)
+					rotated, err := service.AdvanceCurrentSessionSecurity(smsIdentity, "test_security_change")
+					require.NoError(t, err)
+					nextIdentity, err := service.ParseAccessToken(rotated.AccessToken)
+					require.NoError(t, err)
+					_, code := deviceLoginTestCodes(t)
+					return nextIdentity, deviceLoginTestOperation(t, code)
+				},
+			},
+			{
+				name: "sms session without available baseline method",
+				setup: func(t *testing.T, u *model.User, _ service.AuthIdentity) (service.AuthIdentity, service.VerificationOperation) {
+					require.NoError(t, model.DB.Model(u).Update("password", "").Error)
+					bundle, err := service.CreateLoginSession(u.Id, "sms", "127.0.0.1", "cli-recent-sms-no-baseline")
+					require.NoError(t, err)
+					smsIdentity, err := service.ParseAccessToken(bundle.AccessToken)
+					require.NoError(t, err)
+					_, code := deviceLoginTestCodes(t)
+					return smsIdentity, deviceLoginTestOperation(t, code)
 				},
 			},
 			{
